@@ -262,7 +262,8 @@ let lastRecipeTrigger = null;
 let lastRecipeSource = 'page';
 
 const graphCache = { key: '', layout: null };
-const graphView = { scale: 1, tx: 0, ty: 0, width: 0, height: 0, dragging: false, moved: false, suppressClick: false, pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0 };
+const graphView = { scale: 1, tx: 0, ty: 0, width: 0, height: 0, dragging: false, moved: false, suppressClick: false, pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0, mode: 'pan', nodeId: null };
+const NODE_PADDING = 5;
 let lastStageWidth = 0;
 let lastStageHeight = 0;
 
@@ -479,6 +480,52 @@ function resetGraphView() {
   applyGraphTransform();
 }
 
+function edgeGeometry(a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const x1 = a.x + ux * (a.radius + 2);
+  const y1 = a.y + uy * (a.radius + 2);
+  const x2 = b.x - ux * (b.radius + 2);
+  const y2 = b.y - uy * (b.radius + 2);
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
+
+function clampNodePosition(node, x, y) {
+  const minX = node.radius + NODE_PADDING;
+  const maxX = Math.max(minX, graphView.width - node.radius - NODE_PADDING);
+  const minY = node.radius + NODE_PADDING;
+  const maxY = Math.max(minY, graphView.height - node.radius - NODE_PADDING);
+  return { x: Math.min(maxX, Math.max(minX, x)), y: Math.min(maxY, Math.max(minY, y)) };
+}
+
+// Move one graph node and redraw its labels and every connected edge.
+function moveGraphNode(nodeId, x, y) {
+  const layout = graphCache.layout;
+  if (!layout) return null;
+  const node = layout.nodes.find((item) => item.id === nodeId);
+  if (!node) return null;
+  const position = clampNodePosition(node, x, y);
+  node.x = Math.round(position.x * 10) / 10;
+  node.y = Math.round(position.y * 10) / 10;
+  const nodeEl = Array.from(el.graphStage.querySelectorAll('[data-node-id]')).find((item) => item.dataset.nodeId === nodeId);
+  if (nodeEl) nodeEl.setAttribute('transform', `translate(${node.x} ${node.y})`);
+  const labelEl = Array.from(el.graphStage.querySelectorAll('[data-label-node-id]')).find((item) => item.dataset.labelNodeId === nodeId);
+  if (labelEl) labelEl.setAttribute('transform', `translate(${node.x} ${node.y})`);
+  const byId = new Map(layout.nodes.map((item) => [item.id, item]));
+  layout.edges.forEach((edge, index) => {
+    if (edge.source !== nodeId && edge.target !== nodeId) return;
+    const a = byId.get(edge.source);
+    const b = byId.get(edge.target);
+    if (!a || !b) return;
+    const path = el.graphStage.querySelector(`.gedge[data-edge-index="${index}"]`);
+    if (path) path.setAttribute('d', edgeGeometry(a, b));
+  });
+  return node;
+}
+
 function renderGraph() {
   const picks = state.selectedIngredients.map((item) => item.key);
   const pickSet = new Set(picks);
@@ -530,19 +577,10 @@ function renderGraph() {
 
   const positionById = new Map(layout.nodes.map((node) => [node.id, node]));
   const edgesHtml = layout.edges
-    .map((edge) => {
+    .map((edge, index) => {
       const a = positionById.get(edge.source);
       const b = positionById.get(edge.target);
       if (!a || !b) return '';
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const ux = dx / dist;
-      const uy = dy / dist;
-      const x1 = a.x + ux * (a.radius + 2);
-      const y1 = a.y + uy * (a.radius + 2);
-      const x2 = b.x - ux * (b.radius + 2);
-      const y2 = b.y - uy * (b.radius + 2);
       const isBest = Boolean(bestDishId) && edge.dishId === bestDishId;
       const touchesPick = pickSet.has(edge.ingredientKey) && (bestDishId ? edge.dishId === bestDishId : activeDishes.has(edge.dishId));
       const active = hasFocus && (isBest || touchesPick);
@@ -551,7 +589,7 @@ function renderGraph() {
       else if (active) classes.push('is-active');
       if (hasFocus && !active) classes.push('is-dim');
       if (!hasFocus && popularDishIds.has(edge.dishId)) classes.push('is-popular');
-      return `<path class="${classes.join(' ')}" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" data-edge-ingredient="${escapeHtml(edge.ingredientKey)}" data-edge-dish="${escapeHtml(edge.dishId)}"/>`;
+      return `<path class="${classes.join(' ')}" d="${edgeGeometry(a, b)}" data-edge-index="${index}" data-edge-ingredient="${escapeHtml(edge.ingredientKey)}" data-edge-dish="${escapeHtml(edge.dishId)}"/>`;
     })
     .join('');
 
@@ -576,8 +614,8 @@ function renderGraph() {
     if (isBest) classes.push('is-best');
     if (isPopular) classes.push('is-popular');
     const aria = isDish
-      ? `${node.label}. Dish. Open recipe.`
-      : `${node.label}. Ingredient. ${isSelected ? 'Selected. Activate to remove.' : 'Activate to add.'}`;
+      ? `${node.label}. Dish. Open recipe. Drag or use arrow keys to move.`
+      : `${node.label}. Ingredient. ${isSelected ? 'Selected. Activate to remove.' : 'Activate to add.'} Drag or use arrow keys to move.`;
     const actionAttrs = isDish
       ? `data-open-recipe="${escapeHtml(node.dishId)}"`
       : `data-ingredient="${escapeHtml(node.key)}"`;
@@ -601,7 +639,7 @@ function renderGraph() {
     if (isSelected) labelClasses.push('is-selected');
     if (isBest) labelClasses.push('is-best');
     if (isPopular) labelClasses.push('is-popular');
-    labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})">${labelSvg}</g>`);
+    labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})" data-label-node-id="${escapeHtml(node.id)}">${labelSvg}</g>`);
   }
 
   el.graphStage.classList.toggle('is-compact', layout.compact);
@@ -1343,21 +1381,47 @@ function bindEvents() {
     true,
   );
   el.graphStage.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
     const node = event.target.closest?.('[data-graph-node]');
     if (!node) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      return;
+    }
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = arrows[event.key];
+    if (!direction) return;
     event.preventDefault();
-    node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const stepX = direction[0] * (event.shiftKey ? 3 : 1);
+    const stepY = direction[1] * (event.shiftKey ? 3 : 1);
+    const current = graphCache.layout?.nodes.find((item) => item.id === node.dataset.nodeId);
+    if (current) moveGraphNode(node.dataset.nodeId, current.x + stepX * 12, current.y + stepY * 12);
   });
   el.graphStage.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !event.isPrimary) return;
+    const node = event.target.closest?.('[data-graph-node]');
     graphView.dragging = true;
     graphView.moved = false;
     graphView.pointerId = event.pointerId;
     graphView.startX = event.clientX;
     graphView.startY = event.clientY;
-    graphView.originX = graphView.tx;
-    graphView.originY = graphView.ty;
+    graphView.mode = node ? 'node' : 'pan';
+    graphView.nodeId = node?.dataset.nodeId ?? null;
+    if (node) {
+      const current = graphCache.layout?.nodes.find((item) => item.id === graphView.nodeId);
+      graphView.originX = current?.x ?? 0;
+      graphView.originY = current?.y ?? 0;
+    } else {
+      graphView.originX = graphView.tx;
+      graphView.originY = graphView.ty;
+    }
+    if (node) {
+      try {
+        el.graphStage.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture can fail if the pointer already ended.
+      }
+    }
   });
   el.graphStage.addEventListener('pointermove', (event) => {
     if (!graphView.dragging || event.pointerId !== graphView.pointerId) return;
@@ -1373,6 +1437,11 @@ function bindEvents() {
       }
     }
     if (!graphView.moved) return;
+    if (graphView.mode === 'node' && graphView.nodeId) {
+      const scale = graphView.scale || 1;
+      moveGraphNode(graphView.nodeId, graphView.originX + dx / scale, graphView.originY + dy / scale);
+      return;
+    }
     graphView.tx = graphView.originX + dx;
     graphView.ty = graphView.originY + dy;
     applyGraphTransform();
@@ -1383,12 +1452,14 @@ function bindEvents() {
     graphView.dragging = false;
     graphView.moved = false;
     graphView.pointerId = null;
+    graphView.mode = 'pan';
+    graphView.nodeId = null;
     el.graphStage.classList.remove('is-dragging');
     if (wasMoved) {
       graphView.suppressClick = true;
       window.setTimeout(() => {
         graphView.suppressClick = false;
-      }, 120);
+      }, 160);
     }
   };
   el.graphStage.addEventListener('pointerup', endGraphDrag);

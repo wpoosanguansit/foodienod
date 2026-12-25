@@ -1,7 +1,7 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-024)
-- **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
+- **Date:** 2026-12-25 (updated after P-030)
+- **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
 ## 1. Automated checks
@@ -220,13 +220,14 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-024 in order with prompt quotes and R1–R36 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown).
-- `doc/thinking-log.md` has T-001 to T-016 in order.
-- `doc/assumptions.md` has A-001 to A-036.
-- `doc/decisions.md` has D-001 to D-024.
+- `doc/requirements.md` has P-001 to P-030 in order with prompt quotes and R1–R46 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster).
+- `doc/thinking-log.md` has T-001 to T-018 in order.
+- `doc/assumptions.md` has A-001 to A-047.
+- `doc/decisions.md` has D-001 to D-031.
+- `doc/database-guide.md` exists for P-025 to P-029: keyspace, complexity, WAL/snapshots, cluster, operation commands, backup/restore, promotion, security, scale plan, breakdown.
 - `doc/recipe-submission-spec.md` exists for P-024 (12 sections: goal, stack, data model, image rules, form/procedure, API, moderation, publishing side effects, security/privacy, acceptance criteria, migration, open questions).
-- `doc/task-plan.md` and `doc/board-tasks.csv` contain the plan and 34 task rows (27 baseline + UX-03, UX-04, UX-05 done; REC-01 to REC-04 backlog from the P-024 spec).
-- `README.md` and `doc/README.md` point to the docs, run commands, and spec.
+- `doc/task-plan.md` and `doc/board-tasks.csv` contain the plan and 44 task rows (34 earlier + DB-01 to DB-06 done, DB-07 to DB-09 backlog, UX-06 done).
+- `README.md` and `doc/README.md` point to the docs, run commands, database guide, and spec.
 
 ## 6. Not verified / blocked
 
@@ -250,3 +251,128 @@ Visual findings after the final layout tuning:
 - Remote: `origin` = `https://github.com/wpoosanguansit/foodienod.git`.
 - Repository: public, `https://github.com/wpoosanguansit/foodienod`, default branch `main`.
 - Login: GitHub CLI as `wpoosanguansit` through device login; token is stored in the system keyring and refreshes automatically.
+- The P-025 to P-029 change was committed and pushed on `main`; see the latest `git log` for the commit hash.
+
+## 8. Database verification (P-025 to P-029)
+
+### 8.1 Rust unit tests and build
+
+Command: `cargo test --manifest-path database/Cargo.toml`
+
+Result: **exit 0; 11 tests passed, 0 failed.**
+
+```text
+btree::tests::insert_get_and_replace_work ... ok
+btree::tests::range_and_prefix_scans_are_ordered_and_bounded ... ok
+btree::tests::remove_rebalances_and_preserves_order ... ok
+btree::tests::small_degree_handles_many_removals ... ok
+btree::tests::tree_stays_shallow_and_comparisons_are_logarithmic ... ok
+store::tests::normalization_matches_the_browser_rules ... ok
+store::tests::put_match_search_neighbors_and_metadata ... ok
+store::tests::persistence_replays_wal_and_snapshots ... ok
+store::tests::update_replaces_old_edges_and_terms_and_delete_cleans_up ... ok
+store::tests::invalid_dishes_are_rejected ... ok
+store::tests::snapshot_install_replaces_state ... ok
+```
+
+`cargo build --release --manifest-path database/Cargo.toml` built `database/target/release/foodienod-db` (about 1.3 MB) with no warnings.
+
+### 8.2 Catalog fetch
+
+Command: `node scripts/fetch-catalog.mjs`
+
+Result: exit 0; 26 TheMealDB letter calls plus the ingredient list and Wikidata SPARQL; no failed letters. Observed counts:
+
+| Field | Count |
+| --- | --- |
+| `themealdbMealsMapped` | 790 |
+| `wikidataRows` → `wikidataDishes` | 9,249 rows → 7,970 unique dishes |
+| `seedDishes` | 11 |
+| `dishes` | 8,771 |
+| `dishesWithImages` | 4,873 |
+| `dishesWithIngredients` | 801 |
+| `ingredients` | 1,003 |
+| `ingredientsWithImages` | 986 |
+| `themealdbIngredientRows` | 992 |
+| `skippedMeals`, `failedLetters` | 0, 0 |
+
+### 8.3 Full cluster import
+
+Three nodes were started with `bash scripts/db-cluster.sh up`: leader `127.0.0.1:7101`, followers `127.0.0.1:7102` and `127.0.0.1:7103`. The catalog was imported through the leader:
+
+`database/target/release/foodienod-db import --catalog data/catalog/catalog.json --endpoint 127.0.0.1:7101`
+
+Result: 1,003 ingredients and 8,771 dishes in 89 batches; wall time about 3.8 seconds. All three nodes reported the same final state after the failure tests and cleanup:
+
+```json
+{"dishes":8771,"ingredients":1003,"links":7932,"steps":5447,"searchTerms":221227,"seq":92,"lastBatchId":"92-1798241320494544000","dishesWithImages":4873,"ingredientsWithImages":986}
+```
+
+Read checks on followers:
+
+- `stats` on 7102 and 7103 matched the leader.
+- `match tomato basil --limit 5` on 7102 returned Margherita Pizza first (`missingCount 4`, `totalIngredients 6`), then Charred Corn Ragu, Ratatouille, and Summer Pistou.
+- `neighbors tomato --limit 3` returned Charred Corn Ragu, Crispy Halloumi Couscous, and Margherita Pizza.
+- `neighbors charred-corn-ragu --kind dish` returned the 8 ingredient lines in recipe order (pasta, corn, tomato, chilli, garlic, olive oil, …).
+- `get-dish wikidata-q152088` on 7103 returned “fries”, country Belgium, description “deep-fried potatoes”, and a Commons `Special:FilePath/...?width=800` image URL.
+- `get-ingredient tomato` on 7102 returned description, `imageUrl` (`TheMealDB .../Tomatoes.png`), and aliases.
+- `metadata charred-corn-ragu` returned the tip, chef object, theme, and fictional-demo marker.
+- `search "miso soup"` and `get-dish margherita-pizza` worked on follower nodes.
+
+### 8.4 Failure and recovery runs
+
+Test dish: `examples/dish-example.json` (id `db-example-tomato-basil-pasta`). Raw sequence and results:
+
+| Step | Command / action | Observed result |
+| --- | --- | --- |
+| 1 | Write example dish with all 3 nodes up | `seq 90`, `ops 47`, `replicas 3`, no errors; node3 read returned the dish and metadata |
+| 2 | Kill node3; write again through leader | `seq 91`, `replicas 2`, errors listed only `127.0.0.1:7103: Connection refused`; leader and node2 had it |
+| 3 | Restart node3 | Log: `follower synced from 127.0.0.1:7101 at seq 91`; node3 read returned the dish; startup took about 15 seconds for 300k keys |
+| 4 | Kill node2 and node3; write a different dish (`db-quorum-fail`) through leader | Exit 1: `quorum not reached: need 1 follower ack(s), got 0`; both errors were connection refused; leader `get-dish db-quorum-fail` returned `null` |
+| 5 | Restart node2 and node3 | Both synced to `seq 91`; `get-dish db-quorum-fail` returned `null` on both (no ghost write) |
+| 6 | Delete example dish through leader | `seq 92`, `replicas 3`, no errors; both followers returned `null` for the id |
+| 7 | Kill leader; read Margherita Pizza from node2 | Succeeded: id, name, 6 ingredients, 5 steps |
+| 8 | Write through node2 while leader was down | Exit 1: `forward to leader failed: connect 127.0.0.1:7101: Connection refused` |
+| 9 | Restart leader; check all nodes | All healthy; identical counts, `seq 92`, same `lastBatchId` |
+
+During the first recovery attempt, a diagnostic check queried node3 while it was still replaying its WAL and syncing; this was a timing mistake in the test command, not a data error. A standalone restart measured about 15 seconds to sync, and the cluster script wait for followers was raised from 30 seconds to 60 seconds.
+
+### 8.5 Picture checks
+
+- TheMealDB ingredient URLs checked with HTTP HEAD: `Chicken`, `Chicken_Breast`, `Olive_Oil`, `Tomatoes`, `Tomato`, `Eggs`, `Egg` — all seven returned HTTP 200 `image/png`.
+- Commons URL check: `https://commons.wikimedia.org/wiki/Special:FilePath/Papas%20fritas%20%28plato%29.jpg?width=800` followed redirects and returned HTTP 200 `image/jpeg`, 235,091 bytes.
+- Coverage: 4,873 of 8,771 dishes and 986 of 1,003 ingredients have picture URLs. All 5,859 URLs were **not** checked one by one.
+
+### 8.6 Not checked in the database work
+
+| Item | Status | Reason / next step |
+| --- | --- | --- |
+| Automatic leader election and failover | Not built | Fixed leader; manual promotion in `doc/database-guide.md` section 6.8. DB-08. |
+| Multi-host / multi-zone replication | Not built | All three nodes ran on loopback on one machine. DB-08. |
+| TLS, authentication, rate limits | Not built | Plain JSON over loopback only. Do not expose ports 7101–7103. DB-08. |
+| Millions-of-rows load test | Not run | Verified 8,771 dishes / 300k keys. Sharding and disk-page plan is documented, not implemented. DB-07. |
+| Every source picture URL and license | Not verified | Sample checks only; 5,859 URLs and per-image license review are DB-09. |
+| Browser UI connected to the Rust database | Not built | The page still uses the 11 seed dishes and `localStorage`; DB/API integration is a follow-up task. |
+| Formal Lean proof of the Rust B-tree or server | Not done | 11 Rust tests and cluster failure runs cover the engine; see A-046. |
+
+## 9. Graph node dragging verification (P-030)
+
+Script: `/tmp/foodienod-node-drag-check.mjs` plus `/tmp/foodienod-node-pan-check.mjs`, run in headless Chrome 159 through CDP against `http://127.0.0.1:4173/` with cache disabled. Result: **all checks passed; zero console errors; cache `foodienod-shell-v7`.**
+
+| Check | Observed |
+| --- | --- |
+| Desktop 1440 × 1000, scale 1 | Dragged `ingredient:tomato` by +72 × +48 screen px: transform (855.2, 519.7) → (927.2, 567.7), delta 72 × 48 |
+| Label follows | Label group transform equal to node transform after drag |
+| Connected edges follow | 4 edge `d` paths changed; unrelated edges stayed the same |
+| Drag does not click | `.chip.is-selected` count stayed 0; 23 popular nodes stayed highlighted; no recipe dialog opened |
+| Empty-space pan | On-screen empty SVG point (24, 479): viewport `translate(0.0 0.0) scale(1.000)` → `translate(40.0 20.0) scale(1.000)`; all node positions unchanged; selected chips 0 |
+| Fit | Viewport restored to `translate(0.0 0.0) scale(1.000)`; moved node stayed at its user position |
+| Arrow key | With node focused, ArrowRight moved it +12 layout units (x 927.2 → 939.2) |
+| Drag while zoomed | At scale 1.220, a 61 × 30.5 screen drag moved `ingredient:olive oil` by 50 × 25 layout units (expected 50 × 25) |
+| Mobile 390 × 844 | Dragged `ingredient:olive oil` by +28 × +20; transform delta 28 × 20; selected chips 0; `scrollWidth` 390 = `innerWidth` 390 |
+| Cache and help | `caches.keys()` = `["foodienod-shell-v7"]`; help text now says “Drag a node to move it” and mentions arrow keys |
+| Screenshot | `doc/screenshots/graph-node-dragged.jpg` (graph stage after the desktop drag) |
+
+First pan attempt: the test used a point at y = 1233, below the 1000 px viewport, so no pointer event reached the graph; the rerun picked an on-screen empty SVG point and passed. The R34/R35 click checks were also rechecked here: dragging an ingredient did not select it, and no recipe opened.
+
+**Not checked:** dragging with a physical touch finger on a real phone (mobile viewport was tested with emulated mouse pointer events; `.gnode` has `touch-action: none`); persistence of moved positions across reload (by design session-only); a separate “reset node layout” control (not built; Fit is view-only).

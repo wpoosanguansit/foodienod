@@ -714,7 +714,8 @@ img, svg { display: block; }
 .gedge.is-dim { opacity: 0.16; }
 .gedge.is-popular { stroke: rgba(196, 150, 74, 0.85); stroke-width: 2; }
 
-.gnode { cursor: pointer; outline: none; transition: opacity 0.16s ease; }
+.gnode { cursor: grab; outline: none; touch-action: none; transition: opacity 0.16s ease; }
+.graph-stage.is-dragging .gnode { cursor: grabbing; }
 .gnode-halo { fill: transparent; stroke: transparent; stroke-width: 3; transition: fill 0.16s ease, stroke 0.16s ease; }
 .gnode-disc { stroke: rgba(28, 40, 34, 0.3); stroke-width: 1; transition: fill 0.16s ease, stroke 0.16s ease, stroke-width 0.16s ease; }
 .gnode--ingredient .gnode-disc { fill: #ffffff; }

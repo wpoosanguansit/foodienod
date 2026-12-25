@@ -1,0 +1,31 @@
+{
+  "id": "db-example-tomato-basil-pasta",
+  "name": "Tomato Basil Pasta",
+  "country": "Test Kitchen",
+  "origin": "Foodienod database guide",
+  "cuisine": "Italian-inspired",
+  "meal": "Dinner",
+  "category": "Dinner",
+  "description": "A small example dish for trying put-dish, metadata, match, and graph neighbours.",
+  "story": "Created as a safe sample record for the database operations guide.",
+  "ingredients": [
+    { "name": "tomato", "label": "Ripe tomatoes", "amount": "3, chopped" },
+    { "name": "basil", "label": "Fresh basil", "amount": "a handful" },
+    { "name": "pasta", "label": "Pasta", "amount": "200 g" }
+  ],
+  "steps": [
+    "Cook the pasta in salted water until tender.",
+    "Warm the tomatoes with olive oil and a pinch of salt.",
+    "Toss the pasta with the tomatoes and finish with fresh basil."
+  ],
+  "tags": ["Example", "Vegetarian"],
+  "time": "20 min",
+  "difficulty": "Easy",
+  "servings": 2,
+  "source": "user",
+  "license": "CC-BY-4.0",
+  "metadata": {
+    "example": true,
+    "note": "Safe to delete with delete-dish."
+  }
+}

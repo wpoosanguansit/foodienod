@@ -28,6 +28,13 @@ Durable design choices for Foodienod. Each decision links to the thinking entry 
 | D-022 | Add a “Show on the graph” button to the recipe dialog. It closes the dialog, opens the Graph tab, selects all ingredients of that dish, sets the dish as the preferred/best match, focuses its node, and announces the selection. Driven by the tested `dishIngredientKeys` helper. | P-022 asks for a button on the recipe popup that goes to the graph with that recipe selected. | T-014 |
 | D-023 | Remove the Actions dropdown button, its menu, data list, handlers, and styles. Keep only the map-style + / − / Fit pad, as static markup over the graph. Search stays in the recipe finder and on the `/` shortcut. | P-023 asks to remove the action button; leaving hidden menu code would be dead code and an accessibility risk. | T-015 |
 | D-024 | User pictures and database submissions are specified in `doc/recipe-submission-spec.md`: Postgres tables, object-storage uploads with presigned URLs, a worker that strips EXIF/GPS and makes 320/640/1280/2048 WebP variants, a small JSON API, a review lifecycle, and graph/search/feed side effects on publish. Nothing is implemented; Render is one candidate host for the API and managed Postgres, and no provider is connected. | P-024 asks for the specs, not the build. | T-016 |
+| D-025 | Build the database on a custom Rust B-tree (`database/src/btree.rs`), not an external SQL engine. Store graph nodes, both edge directions, steps, aliases, and search terms as prefixed keys in one ordered tree. Point operations are O(log n); adjacency, match, and prefix search are O(log n + k) and never scan all dishes. PostgreSQL/CockroachDB were considered early and dropped (no `pg`, no downloaded engine). | P-025 asks for O(log n) graph operations; P-027 asks for a custom data structure in Rust and to build the database with it. An indexed ordered keyspace makes every query path explicit and testable. | T-017 |
+| D-026 | Persist the tree with an fsynced write-ahead log (`wal.log`) and an atomically renamed `snapshot.json`; replay the snapshot and complete WAL batches on open; snapshot every 1000 batches and truncate the WAL. | P-025 asks for a persistent database. WAL + snapshot gives crash recovery with no external service and is small enough to audit. | T-017 |
+| D-027 | Run one leader and two followers over TCP JSON lines. Followers hold full copies, serve local reads, forward writes, and sync from a leader snapshot on start. The leader replicates a planned batch to both followers and commits locally only after 2-of-3 quorum; gaps/conflicts get a snapshot repair. Single leader, manual promotion, loopback only. | P-025 asks for high redundancy and distribution. Quorum replication on three persistent nodes is real redundancy that can be failure-tested locally; automatic election and multi-zone hardening are explicitly left to DB-08. | T-017 |
+| D-028 | Fetch a real catalog from TheMealDB (790 meals with recipes and pictures) and Wikidata (7,970 dishes, 4,083 pictures, metadata) and merge the 11 seed dishes. Keep source, license, source URL, and per-source metadata on every record; leave missing origin/story as “Not stated by source”. Store real picture URLs for dishes and ingredients instead of hotlink-free placeholders. | P-025, P-028, and P-029 ask for many real ingredients, dishes, recipes, metadata, and pictures. Open official endpoints give the largest honest snapshot within the build; limitations are counted in the catalog metadata. | T-017 |
+| D-029 | Document database operation in `doc/database-guide.md`: keyspace, complexity, WAL/snapshot, cluster model, quick start, import, queries, writes, backups, restore, manual promotion, follower rebuild, security notes, and the scale plan for more web sources and images. | P-025 asks how to operate the database; P-026 asks for the breakdown; P-028 asks to think big. | T-017 |
+| D-030 | Add Phase 6 and board rows DB-01 to DB-09 for the database work; mark the six built steps Done and leave large-source connectors, production hardening, and image audit in Backlog. CSV row count grows from 34 to 43. | P-026 asks to distribute work and document steps; the existing board CSV pattern keeps tasks import-ready. External board posting stays blocked. | T-017 |
+| D-031 | Make graph nodes draggable in the SVG graph: pointer/touch drag moves one node in layout coordinates (screen delta divided by zoom scale), clamps it inside the stage, and updates its label and connected edges; a drag over 5 px suppresses the click so it does not select a dish/ingredient. Empty-space drag still pans. A focused node also moves with arrow keys (12 units, Shift ×3). Node positions are session-only; Fit resets the view, not node positions. | P-030 asks to make the node moveable. Moving layout nodes directly keeps edges, labels, and the existing highlight states correct without a new layout engine. | T-018 |
 
 ## Architecture at a glance
 
@@ -52,7 +59,17 @@ proofs/
   README.md                proof-to-code map and limits
 tests/
   logic.test.js            node:test unit tests for pure helpers
-doc/                       project records (incl. recipe-submission-spec.md for P-024)
+doc/                       project records (incl. recipe-submission-spec.md for P-024, database-guide.md for P-025–P-029)
+database/                  Rust crate `foodienod-db`:
+  src/btree.rs             custom B-tree, ordered range/prefix scans, comparison counter, tests
+  src/store.rs             graph keyspace, matching, search, metadata, WAL, snapshots, tests
+  src/server.rs            TCP JSON-lines leader/follower server, quorum writes, sync/repair
+  src/main.rs              CLI: serve, import, snapshot, put/delete, queries
+scripts/
+  fetch-catalog.mjs        TheMealDB + Wikidata + seed snapshot builder
+  db-cluster.sh            local 3-node cluster manager
+data/catalog/catalog.json  committed open catalog snapshot (8,771 dishes, 1,003 ingredients)
+examples/dish-example.json safe sample record for put-dish/delete-dish
 ```
 
 ## State keys

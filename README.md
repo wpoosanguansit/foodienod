@@ -1,94 +1,138 @@
 # Foodienod
 
-**Where foodies, chefs, and kitchens meet.** Foodienod is an early web and mobile-ready prototype that turns 2 or more ingredients into a dish, opens full recipes with clear steps, and connects foodies, chefs, and local kitchens.
+**Where foodies, chefs, and kitchens meet.** Foodienod is a web and mobile-ready prototype plus a custom Rust graph database for a world food catalog. The browser app turns 2 or more ingredients into a dish and connects foodies, chefs, and local kitchens. The Rust database stores ingredients, dishes, recipes, metadata, and real picture URLs with indexed O(log n) graph operations, WAL persistence, and a three-node quorum-replicated cluster.
 
 ![Ingredient studio graph](doc/screenshots/studio-graph.jpg)
 
 ## What is in this version
 
-- **Graph-first front page:** the Graph tab is the default view on a white full-page background. The sample graph of all 11 dishes, 46 ingredients, and 80 links floats directly on the page at full viewport width, with tabs for **Graph**, **Community**, and **Local offers** (`#studio`, `#community`, `#local`).
-- **Popular now at display time:** when the graph opens with no picks, the top 3 dishes by current feed likes and chef backs (plus this browser’s own like/back) are highlighted in gold and listed under “Popular right now”.
-- **Ingredient studio:** click ingredient nodes, pick chips below the graph, or add your own. Pick 2 or more ingredients; the graph highlights the dish that uses every pick. Click a dish node to open its recipe. Drag to pan; a floating map-style **+ / − / Fit** pad zooms and resets.
-- **Show on the graph:** every recipe dialog has a “Show on the graph →” button that closes the popup, opens the Graph tab, selects all of that dish’s ingredients, makes it the best match, and focuses it.
-- **Recipe dialog:** ingredients with amounts, numbered steps, chef’s note, country, origin, and story.
-- **Recipe finder:** search by dish, cuisine, country, origin, story, tag, or ingredient. Keyboard: `/` focuses search, Enter opens the first result, ArrowDown moves through results, Escape closes.
-- **Community feed:** Popular and New tabs, likes, “Back this dish” for chef tests, a tasting-note composer tied to real recipes, and Chef of the week/month cards.
-- **Share a recipe:** submit a dish with country, origin, story, ingredients, and steps. It is saved in this browser and joins the New feed, search, the dish list, and graph matching. The spec for server-backed recipes with pictures is in [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md).
-- **Local kitchens and offers:** filter by fictional area, save offers, and copy promo codes. Every offer is marked “Demo offer”.
-- **Installable PWA:** responsive layout from 320 px phones to 1920 px desktops (including short landscape phones), manifest, icons, service worker, safe-area viewport. No build step and no runtime dependencies.
+### Browser app (PWA)
 
-## Run it
+- **Graph-first front page:** the Graph tab is the default view on a white full-page background. The sample graph of 11 dishes, 46 ingredients, and 80 links floats directly on the page at full viewport width, with tabs for **Graph**, **Community**, and **Local offers** (`#studio`, `#community`, `#local`).
+- **Popular now at display time:** when the graph opens with no picks, the top 3 dishes by current feed likes and chef backs are highlighted in gold and listed under “Popular right now”.
+- **Ingredient studio:** click ingredient nodes, pick chips, or add your own. Pick 2 or more ingredients; the graph highlights the dish that uses every pick. Drag any node to move it (its label and edges follow), or drag empty space to pan; arrow keys move a focused node. A floating **+ / − / Fit** pad zooms and resets.
+- **Show on the graph:** every recipe dialog has a “Show on the graph →” button that closes the popup, opens the Graph tab, selects all of that dish’s ingredients, and focuses the dish.
+- **Recipe dialog, finder, feed, offers, recipe sharing, chef highlights, installable PWA:** described in `doc/requirements.md` P-003 to P-024. Browser state stays in `localStorage` for now; the Rust database is not yet wired to the page.
 
-Requirements: Python 3 for the built-in static server; a modern browser. Node 20+ is only needed for checks.
+### Rust graph database (P-025 to P-029)
+
+- **Custom B-tree in Rust:** `database/src/btree.rs` is written for this project. Point reads, inserts, updates, and deletes are O(log n); ordered adjacency, match, and prefix search are O(log n + k) for k returned rows and never scan the whole catalog.
+- **Graph keyspace:** ingredient nodes, dish records, both edge directions, ordered recipe steps, aliases, dish metadata, and prefix-search terms are typed keys in one ordered tree.
+- **Persistence:** every write batch is appended to `wal.log` and fsynced, then applied. Snapshots are written to a temp file, fsynced, renamed, and the WAL is truncated. Reload replays snapshot plus complete WAL batches.
+- **Three-node replicated cluster:** one leader and two followers, each with its own data directory and full copy. A write commits only after a 2-of-3 quorum. Followers serve reads, forward writes, sync from the leader on start, and get snapshot repair if they fall behind.
+- **World catalog snapshot:** **8,771 dishes** and **1,003 ingredients** — 790 TheMealDB meals with full recipes, 7,970 Wikidata dishes with country/description, and 11 seed dishes. **4,873 dishes** and **986 ingredients** carry real picture URLs (TheMealDB and Wikimedia Commons). **7,932** graph links, **5,447** steps, **221,227** search terms.
+- **Honest limits:** “every dish on the web” is not a finite list; this is a real snapshot plus a connector and sharding plan. Wikidata rows have no recipe text, so only 801 dishes have graph edges. Pictures are hotlinked source URLs, not copied files. The local cluster runs on one host and has no automatic leader election or TLS/auth yet.
+
+The full database guide, keyspace, complexity table, operational commands, backup and recovery steps, and scale plan are in [`doc/database-guide.md`](doc/database-guide.md).
+
+## Run the web app
+
+Requirements: Python 3 for the static server; a modern browser. Node 20+ is only needed for checks.
 
 ```bash
 npm start
 # open http://127.0.0.1:4173/
 ```
 
-There is no install step. Any static file server works. PWA install requires HTTPS or `localhost`; the local server binds to `127.0.0.1` only. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v6`.
+There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v7`.
+
+## Run the database
+
+Requirements: Rust and Cargo (tested with 1.100.1), Node 20+ for the catalog script, a POSIX shell. No external database server is used.
+
+```bash
+npm run db:test     # 11 Rust unit tests: B-tree, WAL, snapshots, graph queries
+npm run db:build    # release binary database/target/release/foodienod-db
+npm run db:up       # start leader 127.0.0.1:7101 and followers 7102, 7103
+npm run db:import -- --endpoint 127.0.0.1:7101   # load 8,771 dishes through the leader
+npm run db:status   # health, counts, seq, and lastBatchId from all nodes
+npm run db:down     # stop the cluster; data stays in .data/cluster/
+```
+
+Quick queries:
+
+```bash
+DB=database/target/release/foodienod-db
+$DB match tomato basil --limit 5 --endpoint 127.0.0.1:7102
+$DB search "pizza" --limit 5 --endpoint 127.0.0.1:7103
+$DB neighbors charred-corn-ragu --kind dish --endpoint 127.0.0.1:7101
+$DB metadata wikidata-q152088 --endpoint 127.0.0.1:7101
+$DB put-dish examples/dish-example.json --endpoint 127.0.0.1:7101
+$DB delete-dish db-example-tomato-basil-pasta --endpoint 127.0.0.1:7101
+```
+
+Refresh the open catalog with `npm run catalog:fetch`. It calls TheMealDB and Wikidata and writes `data/catalog/catalog.json`. See `doc/database-guide.md` for backup, restore, manual leader promotion, follower rebuild, security notes, and the plan for more sources and pictures.
 
 ## Checks
 
 ```bash
-npm run check   # node --check on src/*.js + 14 node:test unit tests
-npm run proof   # Lean 4 model proofs (proofs/Foodienod.lean)
+npm run check       # node --check on src/*.js + 14 node:test unit tests
+npm run proof       # Lean 4 model proofs (proofs/Foodienod.lean)
+npm run db:test     # 11 Rust unit tests for the custom B-tree and store
+npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 14/14 tests pass, Lean exits 0, and the headless Chrome runs pass with no page console errors and no horizontal overflow from 320 px to 1920 px, including 844 × 390 landscape.
+Latest results are recorded in `doc/verification.md`: 14/14 JS tests, Lean exit 0, 11/11 Rust tests, and the full database cluster run with failure and recovery checks.
 
 ## Project structure
 
 ```text
 index.html                 page shell, tabs, graph controls pad, recipe dialog, submit dialog
-assets/
-  styles.css               base, header, tabs, front bar, studio, floating graph, map pad, match panel
-  sections.css             community, highlights, offers, dialogs, footer
-  favicon.svg, icon-192.png, icon-512.png
+assets/                    styles.css, sections.css, favicon, icons
 src/
-  data.js                  re-export point for data
+  data.js                  re-export point for seed data
   ingredients.js           featured chips + starter pairings
   dishes.js                11 seed recipes with country/origin/story + chef highlights
   community.js             feed seeds + local offers
-  logic.js                 pure helpers + graph build/layout + section map + popular ranking (tested; core rules modelled in Lean)
-  app.js                   state, storage, rendering, events, PWA registration
+  logic.js                 pure helpers + graph build/layout + section map + popular ranking
+  app.js                   state, browser storage, rendering, events, PWA registration
+database/                  Rust crate `foodienod-db`
+  Cargo.toml, Cargo.lock
+  src/btree.rs             custom B-tree, ordered scans, comparison counter, tests
+  src/store.rs             graph keyspace, matching, search, metadata, WAL, snapshots, tests
+  src/server.rs            TCP leader/follower server, quorum writes, sync/repair
+  src/main.rs              CLI: serve, import, snapshot, put/delete, queries
+scripts/
+  fetch-catalog.mjs        TheMealDB + Wikidata + seed snapshot builder
+  db-cluster.sh            local 3-node cluster manager
+data/catalog/catalog.json  committed open catalog snapshot
+examples/dish-example.json safe sample record for put-dish/delete-dish
 manifest.webmanifest       PWA metadata
-sw.js                      app-shell cache (v6)
-tests/logic.test.js        unit tests
-proofs/Foodienod.lean      Lean 4 proofs for the pure rule model
-proofs/README.md           proof-to-code map and limits
-doc/                       requirements, thinking log, assumptions, decisions, plan, verification, submission spec
+sw.js                      app-shell cache (v7)
+tests/logic.test.js        JS unit tests
+proofs/                    Lean 4 proofs and proof-to-code map
+doc/                       requirements, thinking log, assumptions, decisions,
+                           database-guide, task plan, verification, submission spec, screenshots
 ```
 
 ## Data and storage
 
-All seed people, chefs, kitchens, dishes, stories, and offers are **fictional**. Nothing is sent to a server. Browser state uses versioned `localStorage` keys:
+**Browser:** all seed people, chefs, kitchens, dishes, stories, and offers are fictional. Browser state uses versioned `localStorage` keys: `foodienod:local-recipes:v1`, `foodienod:local-feed:v1`, `foodienod:feed-support:v1`, `foodienod:saved-offers:v1`.
 
-| Key | Contents |
-| --- | --- |
-| `foodienod:local-recipes:v1` | Recipes submitted through “Share a recipe” |
-| `foodienod:local-feed:v1` | Local tasting notes and new-recipe posts |
-| `foodienod:feed-support:v1` | Feed items liked or backed |
-| `foodienod:saved-offers:v1` | Saved demo offers |
-
-If storage is unavailable, the app still works in memory for the session.
+**Database:** `.data/cluster/node{1,2,3}/` holds `wal.log` and, after a snapshot, `snapshot.json`; logs are in `.data/cluster/logs/`. The catalog combines real open data with fictional seed dishes. Source, license, source URL, and per-source metadata are kept on every record. Missing origin/story fields say “Not stated by source”.
 
 ## Limits
 
-- No accounts, backend, real multi-user sync, photo uploads, payments, moderation, or real offer redemption yet. User-submitted pictures and database recipes are specified in [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) but not built.
-- Mobile is delivered as a responsive installable PWA, not a native store app.
-- “Lean proofs for all code” is handled in layers: Lean proofs for the pure rule model, JS unit tests for every exported pure helper (including graph building and layout), and headless browser checks for UI integration. DOM/CSS/browser APIs and the force layout are not formally proved in Lean. See `doc/assumptions.md` (A-014, A-015, A-025) and `proofs/README.md`.
-- The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`). External board distribution is still blocked because no task-board integration is connected. See `doc/verification.md` and `doc/task-plan.md`.
+- **Not every dish on the web.** The snapshot has 8,771 dishes and 1,003 ingredients. Wikidata has no recipe text for its 7,970 dishes, so they are searchable dish rows but do not join the ingredient graph until a recipe is added. More connectors, dedupe, and sharding are planned (DB-07).
+- **Pictures are URLs.** 4,873 dishes and 986 ingredients have real source URLs; not all URLs were checked one by one, images are not copied, and licenses differ per picture. A full audit is DB-09.
+- **Local cluster, not production.** Three processes on one machine with three copies and quorum writes; no automatic leader election, TLS, auth, multi-zone deployment, or load test yet (DB-08). Keep the ports on loopback.
+- **Browser UI is not wired to the database.** The page still uses the 11 seed dishes and local submissions. The Rust database is a separate service with its own CLI and tests.
+- **No accounts, photo uploads, payments, moderation, or real offer redemption yet.** User pictures and server-backed submissions remain a spec in `doc/recipe-submission-spec.md`.
+- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 14 JS tests cover browser helpers; 11 Rust tests and cluster runs cover the database; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
+- **Task boards are not connected.** The plan and 44-row CSV are ready; posting to an external board is blocked.
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-024, requirements R1–R36, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — thinking/decision log T-001 to T-016.
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-036.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-024 and architecture.
-- [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — specs for user pictures, recipes, and procedures in the database (P-024).
-- [`doc/task-plan.md`](doc/task-plan.md) — step-by-step execution plan, owners, board status.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (34 rows).
-- [`doc/verification.md`](doc/verification.md) — checks, screenshots, and unverified items.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-030, requirements R1–R46 (R1–R36 from earlier prompts, R37–R45 from P-025–P-029, R46 from P-030), status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-018, including why PostgreSQL and CockroachDB were dropped in favour of the custom Rust engine.
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-047.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-031 and architecture.
+- [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, operation commands, backup/restore, scale plan (P-025 to P-029).
+- [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
+- [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (44 data rows, including DB-01 to DB-09 and UX-06).
+- [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
+
+The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

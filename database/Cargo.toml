@@ -1,0 +1,18 @@
+[package]
+name = "foodienod-db"
+version = "0.1.0"
+edition = "2021"
+description = "Foodienod custom B-tree graph database with WAL, snapshots, and quorum replication."
+license = "MIT"
+
+[lib]
+name = "foodienod_db"
+path = "src/lib.rs"
+
+[[bin]]
+name = "foodienod-db"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

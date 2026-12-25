@@ -1,6 +1,8 @@
 # Requirements Log
 
-This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-025`, and keep the numbering sequential.
+This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-031`, and keep the numbering sequential.
+
+- P-025 to P-029 (2026-12-25) moved the data layer from browser-only `localStorage` to a custom Rust graph database. The P-024 submission spec remains a future API/upload design; the Rust database now holds the world catalog.
 
 - "doc folder" means the `doc/` directory at the project root. This is assumption A-002 in `doc/assumptions.md`.
 - Status key: **Done** (built and checked here), **Partial** (part is built, gap is stated), **Blocked** (cannot complete with the current tools or access), **Planned** (recorded for a later phase).
@@ -45,6 +47,16 @@ This file records every user prompt in order, with the requirements taken from i
 | R34 | The recipe popup has a button that goes to the graph and selects that recipe on the graph | P-022 | Done | “Show on the graph” in the recipe dialog closes it, opens the Graph tab, selects all of that dish’s ingredients, makes it the best match, and focuses its node |
 | R35 | The Actions button on the graph is removed | P-023 | Done | Graph overlay shows only the + / − / Fit pad; no Actions button, menu, or action items remain in the DOM or code; help text no longer mentions Actions |
 | R36 | Provide the specs for how users provide pictures, recipes, and procedures to add to the database | P-024 | Done (spec) | `doc/recipe-submission-spec.md`: data model, image rules and pipeline, form, API, moderation, security, acceptance criteria, migration; implementation is planned (tasks REC-01 to REC-04) |
+| R37 | Build a graph data structure where every operation is O(log n) | P-025, P-027 | Done (point ops); scans are O(log n + k) | Custom Rust B-tree in `database/src/btree.rs`; test inserts 20,000 keys in a degree-8 tree, asserts height ≤ 6 and at most 4 comparisons per level. Returning k rows cannot be faster than O(k); see A-037 |
+| R38 | List food ingredients, dishes, and recipes from the open web | P-025, P-028 | Partial | Snapshot: 8,771 dishes (790 TheMealDB with full recipes, 7,970 Wikidata, 11 seed), 1,003 ingredients, 790 ingredient graphs; Wikidata rows have no recipe text. Not exhaustive; scale plan in `doc/database-guide.md` section 8 |
+| R39 | Keep dish metadata inside the database | P-025 | Done | Country, origin, story, cuisine, tags, time, source, license, picture, and per-source `metadata` JSON, stored in `D`/`M` rows and read with `metadata`; missing source fields say “Not stated by source” |
+| R40 | Document how to operate the database | P-025 | Done | `doc/database-guide.md` (architecture, keyspace, complexity, commands, backup, failover, scale) |
+| R41 | Make the database persistent, highly redundant, and distributed | P-025 | Done (local 3-node cluster) | WAL + fsync + atomic snapshots; 3 nodes, 3 copies, quorum 2 of 3, follower sync and snapshot repair. Failure tests passed. Single host, no auto-election or TLS; production hardening is DB-08 |
+| R42 | Always break the work into steps, distribute it, and document the breakdown | P-026 | Done (plan); external boards still blocked | Phase 6 and DB-01–DB-09 in `doc/task-plan.md` and `doc/board-tasks.csv`; step table in `doc/database-guide.md` section 9; no board is connected |
+| R43 | Create a custom data structure in Rust and build the database with it | P-027 | Done | `database/` Rust crate: custom B-tree, WAL/snapshots, graph keyspace, matching, search, TCP server, CLI. No external database engine or driver is used |
+| R44 | Think big: cover every meal and dish ever created on the web | P-028 | Partial | Snapshot of 8,771 dishes plus a connector, dedupe, sharding, and image pipeline plan. An exhaustive list of every dish online is impossible and is not claimed; see A-038 |
+| R45 | Real pictures of ingredients and dishes, as many as possible | P-029 | Partial (snapshot) | 4,873 dish picture URLs (790 TheMealDB + 4,083 Wikimedia Commons) and 986 ingredient picture URLs (TheMealDB pattern). URLs are hotlinked, not copied; spot-checked, not all 5,859 verified; license review is DB-09 |
+| R46 | Make graph nodes moveable | P-030 | Done | Drag any ingredient or dish node with pointer/touch; its label and connected edges follow. Positions stay through selection and zoom; Fit resets the view, not node positions. Arrow keys move a focused node by 12 units (Shift ×3). Tested desktop (72 × 48 drag), zoomed (scale 1.22 → layout delta 50 × 25), mobile (28 × 20), pan, keyboard; zero console errors |
 
 ## Gaps and interpretations
 
@@ -56,7 +68,12 @@ This file records every user prompt in order, with the requirements taken from i
 - **R21 (GitHub push).** At first there was no Git repository, no remote, and no GitHub login or token. Local commits were made. In P-015 the user completed the GitHub device login, the public repository `wpoosanguansit/foodienod` was created, `origin` was added, and `main` was pushed. See T-011.
 - **R28 (popular now).** “Popular at the moment of display” is computed from the data this browser has when the graph is shown: the seed feed likes and chef backs, plus one for a like or back from this browser. There is no server, so it is not a live global trend. The choice is recorded in assumption A-029.
 - **R33 (graph actions dropdown).** P-021 asked for a map-style zoom control and an extensible actions dropdown. Both were built (T-014), then P-023 asked to remove the action button, so the Actions dropdown and its code were removed and the + / − / Fit pad stays (T-015, D-023). Search remains in the recipe finder and on the `/` shortcut. R33 is therefore recorded as partial.
-- **R36 (submission spec).** P-024 asks for specs, not code. `doc/recipe-submission-spec.md` is the full specification; no server, database, or upload pipeline is built yet. The prototype still stores text-only recipes in `localStorage` (A-011, A-013, A-036).
+- **R36 (submission spec).** P-024 asks for specs, not code. `doc/recipe-submission-spec.md` is the full specification; no upload pipeline or moderation API is built yet. The web prototype still stores text-only local recipes in `localStorage` (A-011, A-013, A-036). The P-025 Rust database is separate from that browser UI and is not wired into it yet.
+- **R37 (O(log n) for every operation).** B-tree point reads and writes are O(log n). Range scans, adjacency, match, and search return k rows, so their lower bound is O(log n + k); bulk export, snapshots, and `stats` are O(n). No query scans the whole catalog. The proof applies to this B-tree implementation and is tested, not formally verified in Lean (A-037).
+- **R38/R44 (every dish and recipe on the web).** The snapshot has 8,771 dishes and 1,003 ingredients. Only TheMealDB (790) and seed dishes (11) have recipes with ingredients and steps; Wikidata adds 7,970 dish identities, countries, descriptions, and pictures but no recipe text. “Every dish ever created on the web” is not a finite collectable set. The scale plan covers more connectors, deduplication, sharding, and picture storage, but it is not built (A-038).
+- **R41 (distributed, high redundancy).** The verified cluster is three processes on one machine with three data directories and quorum writes. It tolerates one node process stopping; it is not safe against losing the host or disk, and it has no automatic leader election, TLS, or authentication. Treat it as a single-host replicated database; multi-zone production deployment is DB-08.
+- **R45 (real pictures).** Picture URLs come from real public sources. TheMealDB picture URLs and one Commons URL returned HTTP 200 in spot checks. All 5,859 URLs were not checked one by one, images are not copied locally, and licenses differ per picture. See A-041 and DB-09.
+- **R42 (task distribution).** The breakdown is documented and board-ready, but no external task board is connected (same limit as R20).
 
 ## P-001 — Start the Foodienod project and document it
 
@@ -441,11 +458,99 @@ This file records every user prompt in order, with the requirements taken from i
   - AC88. The spec defines the publish lifecycle, moderation reasons, security and privacy rules, side effects on graph/search/feed, acceptance criteria for the build, migration from `localStorage`, and open questions.
 - **Result:** Spec written; nothing implemented. The prototype remains text-only and local (A-011, A-013, A-036). See T-016 and D-024.
 
+## P-025 — Graph data structure, world catalog with metadata, operations guide, persistent distributed database
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > build a datastructure that support the graph. make every operation log n in time.  and go out and list all the food ingredients in the world and the dishes and receipe.  also have the meta data about those dishes along inside the database.  please document how to operate the database.  make sure the database is persistent and has high redundency and distributed.
+- **Requirements taken from this prompt:**
+  - R37. Build a data structure that supports the ingredient/dish graph with O(log n) operations.
+  - R38. Go out and list food ingredients, dishes, and recipes from the open web.
+  - R39. Keep metadata about dishes inside the database.
+  - R40. Document how to operate the database.
+  - R41. Make the database persistent, highly redundant, and distributed.
+- **Acceptance criteria:**
+  - AC89. A custom ordered index stores ingredient nodes, dish nodes, both edge directions, steps, aliases, and search terms.
+  - AC90. Point reads, writes, adjacency scans, and match/search queries use ordered B-tree lookups, not full scans; complexity is documented.
+  - AC91. A real open catalog is fetched and loaded with ingredient lists, dishes, recipes, pictures, and metadata.
+  - AC92. The database writes a WAL and snapshots, survives restart, and runs as a replicated cluster with quorum writes.
+  - AC93. An operations guide gives build, start, import, query, write, backup, recovery, and failover commands.
+- **Result:** Done for the built scope. The first working data layer was then replaced by the Rust custom engine requested in P-027. Final counts and limits are in P-027 to P-029.
+
+## P-026 — Break the work into steps, distribute it, and document the breakdown
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > always distribute the work and document by breaking down the steps and document.
+- **Requirements taken from this prompt:**
+  - R42. Break work into steps, assign owners, put tasks on boards, and document it.
+- **Acceptance criteria:**
+  - AC94. Each work item has a step number, owner role, output, and status.
+  - AC95. Board-ready rows exist for every database task, with dependencies and acceptance checks.
+- **Result:** Phase 6 and DB-01–DB-09 are in `doc/task-plan.md` and `doc/board-tasks.csv` (43 data rows at that point; 44 after UX-06 in P-030); the step table is in `doc/database-guide.md` section 9. External board posting is still blocked because no board is connected.
+
+## P-027 — Use a custom data structure in Rust for the database
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > can you create custom datastructure in rust and use that to create the database?
+- **Requirement taken from this prompt:**
+  - R43. Create a custom data structure in Rust and use it as the database engine.
+- **What changed:** The earlier managed-SQL idea (including a short try with PostgreSQL and CockroachDB) was dropped before it became part of the build. `pg` was uninstalled and the downloaded CockroachDB binary was removed. No external database engine is used.
+- **Acceptance criteria:**
+  - AC96. A Rust crate contains a custom B-tree with ordered range and prefix scans.
+  - AC97. A keyspace layer on the B-tree stores graph nodes, both edge directions, recipe steps, search terms, aliases, and metadata.
+  - AC98. The Rust engine adds a WAL, fsync, atomic snapshots, and recovery.
+  - AC99. A three-node leader/follower cluster replicates writes with a 2-of-3 quorum and survives a follower loss, a failed quorum write, and a leader restart.
+- **Result:** Done. `cargo test` passes 11/11; the full 8,771-dish catalog imports through the leader in 89 batches; all nodes end at the same counts, `seq 92`, and `lastBatchId`. See `doc/database-guide.md` and `doc/verification.md` section 8.
+
+## P-028 — Think big: every meal and dish ever created on the web
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > i want to think big - every meal and dishes ever created so far on the world wide web.
+- **Requirement taken from this prompt:**
+  - R44. Aim at the full web-scale set of meals and dishes, not a small sample.
+- **Interpretation and limit:** No finite complete list of every dish online exists. The snapshot now holds 8,771 dishes from TheMealDB and Wikidata, and the guide gives the scale path: more connectors (Recipe1M+, RecipeNLG, Food.com, schema.org Recipe crawl), dedupe, sharding, and an image pipeline. Exhaustive collection is not claimed (A-038).
+- **Result:** Partial. Catalog grew from 11 to 8,771 dishes and from 46 to 1,003 ingredients; connector and sharding plan documented.
+
+## P-029 — Real pictures of ingredients and dishes, as many as possible
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > and i like to have real pictures of the ingredients and dishes as many as possible
+- **Requirement taken from this prompt:**
+  - R45. Add real pictures of ingredients and dishes wherever the sources provide them.
+- **Acceptance criteria:**
+  - AC100. Dish records carry a real picture URL when the source has one.
+  - AC101. Ingredient records carry a real picture URL when the source has one.
+  - AC102. Picture gaps are counted and stated, not hidden.
+- **Result:** Partial (snapshot). 4,873 of 8,771 dishes and 986 of 1,003 ingredients have picture URLs. Dishes with pictures: 790 TheMealDB and 4,083 Wikidata/Wikimedia Commons. Images are hotlinked source URLs, not copied files; sample URL checks passed; license and full URL audit is DB-09.
+
+## P-030 — Make graph nodes moveable
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > make the node moveable as well.
+- **Requirement taken from this prompt:**
+  - R46. Graph nodes can be moved by the user.
+- **Interpretation:** “nodes” are the SVG ingredient and dish nodes in the Graph tab. Dragging a node moves that node (not the whole view); dragging empty space still pans. Node positions live in the page session, follow selection and zoom, and reset when the graph is re-laid out on a stage-size change or reload. “Fit” resets zoom/pan and keeps the user’s node positions.
+- **Acceptance criteria:**
+  - AC103. Pressing a node and dragging more than 5 px moves that node with the pointer; its label and every connected edge update with it.
+  - AC104. Moving a node does not select an ingredient or open a recipe; a click without movement keeps the existing click behaviour.
+  - AC105. Dragging empty graph space still pans the view, and the + / − / Fit controls still work.
+  - AC106. A focused node moves with ArrowLeft, ArrowRight, ArrowUp, and ArrowDown (12 layout units; Shift moves 36 units).
+  - AC107. Dragging while zoomed converts screen movement by the current scale, and dragging works on a phone-width layout with no horizontal overflow.
+- **Result:** Done. In headless Chrome at 1440 × 1000, dragging `ingredient:tomato` by 72 × 48 moved it from (855.2, 519.7) to (927.2, 567.7); its label matched and 4 edge paths changed; it stayed unselected and 23 popular nodes remained. Empty-space drag changed the viewport from `translate(0.0 0.0) scale(1.000)` to `translate(40.0 20.0) scale(1.000)` with node positions unchanged. Fit restored the viewport and kept the moved node; ArrowRight moved it +12. At scale 1.22, a 61 × 30.5 screen drag produced a 50 × 25 layout move. At 390 × 844, a 28 × 20 drag moved the node, selected chips stayed 0, and `scrollWidth` 390 = `innerWidth` 390. Cache `foodienod-shell-v7`; zero console errors. See T-018, D-031, A-047 and `doc/verification.md` section 9.
+
 ## Coverage and gaps
 
 | Area | In this prototype | Needed for the real online service |
 | --- | --- | --- |
-| Ingredient graph | Graph tab is the front page: full sample graph (11 dishes, 46 ingredients, 80 links) floating full width on a white page, 2+ picks with no upper limit, graph nodes, featured chips below the graph, custom input, matched dish, alternative matches, pan/zoom, map-style + / − / Fit pad over the graph (the P-021 Actions dropdown was removed by P-023), “Popular now” highlight at display time, and “Show on the graph” from any recipe popup | Larger ingredient ontology, synonyms, allergens, dietary rules, personalisation, graph clustering, live server-side popularity |
+| Ingredient graph (browser UI) | Graph tab is the front page: full sample graph (11 dishes, 46 ingredients, 80 links) floating full width on a white page, 2+ picks with no upper limit, graph nodes (draggable with pointer/touch or arrow keys; labels and connected edges follow), featured chips below the graph, custom input, matched dish, alternative matches, pan/zoom, map-style + / − / Fit pad over the graph (the P-021 Actions dropdown was removed by P-023), “Popular now” highlight at display time, and “Show on the graph” from any recipe popup | Wire the browser graph and recipe UI to the Rust database; larger ingredient ontology, allergens, dietary rules, personalisation, clustering, live popularity |
+| Graph database engine | Rust custom B-tree with graph keyspace: 8,771 dishes, 1,003 ingredients, 7,932 links, 5,447 steps, 221,227 search terms, 1,024 aliases; WAL + snapshots; 3-node replicated cluster with quorum 2 of 3 | Sharding for millions of rows, disk-backed pages, automatic failover, multi-zone deployment, TLS/auth, load tests |
+| World catalog and pictures | 790 TheMealDB full recipes + 7,970 Wikidata dishes + 11 seed dishes; 4,873 dish picture URLs and 986 ingredient picture URLs | More connectors, dedupe, canonical dish ids, verified image copies and CDN, license register, exhaustive crawl policy |
+| Database operations and distribution | `doc/database-guide.md`, cluster script, 9 DB board rows, phase plan; local cluster tested including node loss and recovery | Board import (still blocked), production deployment, monitoring, backup automation, restore drills |
 | Recipes and search | 11 seed recipes plus local submissions, search, shared recipe dialog, country/origin/story | Server-backed recipes, picture uploads, versioning, moderation, review workflow — spec in `doc/recipe-submission-spec.md` |
 | Community feed | Popular/New tabs, likes, chef backing, local tasting notes | Accounts, shared feed, comments, follows, reporting and moderation |
 | Chef tools | Chef test posts, backs, chef highlights, recipe submission for all users | Verified chef profiles, authoring studio, structured feedback, scheduling for highlights |
@@ -453,5 +558,5 @@ This file records every user prompt in order, with the requirements taken from i
 | Web and mobile | Responsive web app, PWA manifest, icons, service worker | HTTPS hosting, install testing on real devices, native packaging if needed |
 | Proofs and tests | Lean model proofs, 14 unit tests, headless browser run | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout and ranking |
 | Accounts and safety | None | Auth, privacy policy, content rules, rate limits, data deletion, legal review |
-| User pictures and database submissions | Spec only (`doc/recipe-submission-spec.md`); prototype saves text recipes in the browser | Implement REC-01 to REC-04: schema, image upload pipeline, submission API, moderation, client wizard |
+| User pictures and database submissions | Spec only (`doc/recipe-submission-spec.md`); browser prototype saves text recipes in `localStorage`; Rust database stores catalog metadata and picture URLs | Implement REC-01 to REC-04 and connect the Rust engine to the submission API and image pipeline |
 | Delivery | GitHub repository at https://github.com/wpoosanguansit/foodienod | CI pipeline, hosting, monitoring |

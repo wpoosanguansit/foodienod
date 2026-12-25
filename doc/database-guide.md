@@ -1,0 +1,449 @@
+# Foodienod Database Guide — Rust B-tree Graph Store and Replicated Cluster
+
+- **Status:** Built and verified on 2026-12-25 (P-025 to P-029).
+- **Code:** `database/` (Rust crate `foodienod-db`), `scripts/fetch-catalog.mjs`, `scripts/db-cluster.sh`.
+- **Catalog:** `data/catalog/catalog.json`.
+- **Related records:** requirements R37–R45, assumptions A-037–A-045, decisions D-025–D-030, thinking log T-017, tasks DB-01 to DB-09 in `doc/board-tasks.csv`.
+
+This guide explains the data structure, the on-disk format, the cluster model, the real data snapshot, and every command needed to run the database.
+
+> **Scope note.** “Every meal and dish ever created on the web” is not a finite list that can be fully collected. There is no complete public index of every recipe page, many pages are private or blocked, and text and pictures carry different licenses. This build takes a large real snapshot (8,771 dishes, 1,003 ingredients) and adds a connector and scale plan for growing it. It does not claim to be exhaustive. See section 8.
+
+---
+
+## 1. What is in the snapshot
+
+Snapshot fetched on 2026-12-25 by `npm run catalog:fetch`. Source file: `data/catalog/catalog.json` (about 14 MB).
+
+| Measure | Count | Notes |
+| --- | --- | --- |
+| Dishes | **8,771** | 790 TheMealDB meals, 7,970 Wikidata dishes, 11 Foodienod seed dishes |
+| Dishes with real pictures | **4,873** | 790 TheMealDB meal pictures plus 4,083 Wikimedia Commons pictures via Wikidata |
+| Dishes with an ingredient list and graph links | **801** | 790 TheMealDB meals + 11 seed dishes |
+| Ingredient catalog rows | **1,003** | Normalized keys; 992 TheMealDB list rows + seed/dishes extras |
+| Ingredients with real pictures | **986** | TheMealDB ingredient image URLs |
+| Recipe ingredient links | **7,932** | Each link has both an ingredient → dish and a dish → ingredient edge |
+| Recipe steps | **5,447** | Free-text instruction lines |
+| Search index terms | **221,227** | `term → dish` rows in the ordered index |
+| Spelling aliases | **1,024** | Alias → canonical ingredient key |
+
+**What is complete and what is missing**
+
+- **TheMealDB** gives a full recipe: name, area, category, tags, ingredients with measures, steps, picture, source URL, and YouTube link. Country/story/origin are uneven in the source; where they are missing, the catalog says “Not stated by source” instead of inventing them.
+- **Wikidata** gives dish identity (QID), English label, country, a short description, and a Commons picture when one exists. It does **not** give an ingredient list or steps. These 7,970 dish rows are searchable and have metadata and pictures, but they are not connected to the ingredient graph until a recipe is added. This is why 8,771 dishes exist but only 801 have graph edges.
+- **Seed dishes** are fictional demo content and keep their existing origin/story text.
+- Pictures are stored as **source URLs** in the catalog and database. Files are not copied into the repository. Before commercial use, review each source's terms and image license.
+
+Attribution for the fetched data: `Recipe data and imagery: TheMealDB (https://themealdb.com/)`; dish identity and pictures also from Wikidata (`https://www.wikidata.org/`) and Wikimedia Commons. TheMealDB's free key `1` is for development and educational use; check its terms before a public release.
+
+---
+
+## 2. Quick start
+
+Requirements: Rust and Cargo (tested with Rust 1.100.1), Node 20+ for the catalog script, a POSIX shell. No external database server is needed.
+
+```bash
+# 1. Build the Rust database binary and run its unit tests.
+npm run db:build
+npm run db:test
+
+# 2. Start three persistent nodes: one leader and two followers.
+npm run db:up
+
+# 3. Load the catalog through the leader. Every batch is replicated.
+npm run db:import -- --endpoint 127.0.0.1:7101
+
+# 4. Check all three copies.
+npm run db:status
+
+# 5. Stop the cluster. Data stays on disk.
+npm run db:down
+```
+
+The three nodes listen only on loopback: `127.0.0.1:7101` (leader), `127.0.0.1:7102` and `127.0.0.1:7103` (followers). Data lives in `.data/cluster/node1`, `node2`, and `node3`. Each directory holds `wal.log` and, after the first snapshot, `snapshot.json`. A fresh node can recover from the WAL alone.
+
+If the shell that runs `npm run db:up` closes child processes, start it as a kept-alive background job. Do not run `db:down` while an import is running.
+
+---
+
+## 3. Data structure
+
+### 3.1 Custom B-tree
+
+`database/src/btree.rs` is a B-tree written for this project. It uses string keys and string values, minimum degree 8 by default, and at most 15 keys per node. Every node except the root keeps at least 7 keys after a delete. Split, borrow, and merge use the standard B-tree rules.
+
+- **Point operations** (`get`, insert, remove) follow one root-to-leaf path: **O(log n)**.
+- **Ordered range and prefix scans** find the first key in O(log n), then walk k adjacent keys: **O(log n + k)**.
+- The test `tree_stays_shallow_and_comparisons_are_logarithmic` inserts 20,000 keys in a degree-8 tree, asserts height ≤ 6, and asserts every sampled lookup uses at most four comparisons per level.
+- The tree is an in-memory index. Persistence comes from the WAL and snapshot layer in `database/src/store.rs`; a production shard uses one process and one tree per shard (section 8).
+
+The `B-tree` is not a generic key-value cache. Graph edges, recipe lines, step order, ingredient aliases, and search terms are all keys in this one ordered tree.
+
+### 3.2 Keyspace layout
+
+Keys are strings joined with the ASCII unit separator `\x1f` (shown as `|` below for readability).
+
+| Key pattern | Value | Why it exists |
+| --- | --- | --- |
+| `I|ingredient_key` | Ingredient JSON (`key`, `name`, `description`, `type`, `imageUrl`, `source`, `aliases`) | Ingredient node |
+| `A|alias_key` | Canonical ingredient key | Spelling lookup and plurals |
+| `D|dish_id` | Full Dish JSON including story, country, origin, picture, tags, metadata | Dish node and document row |
+| `M|dish_id` | Metadata JSON (same object as `dish.metadata`) | Separate metadata lookup |
+| `E|i|ingredient_key|dish_id` | Dish summary (`id`, `name`, `country`, `cuisine`, `emoji`) | Forward adjacency: ingredient → dishes using it |
+| `E|d|dish_id|position|ingredient_key` | Ingredient line (`key`, `label`, `amount`) | Reverse adjacency: a dish's ingredients in recipe order |
+| `S|dish_id|position` | Step text | Ordered procedure index |
+| `T|term|dish_id` | Weight (1, 3, 4, or 8) | Prefix search index |
+
+`E|i|...` and `E|d|...` are two indexes of the same graph edge. That doubles edge storage but makes both directions an ordered range scan. A dish's picture is in `D` as `imageUrl`; an ingredient's picture is in `I` as `imageUrl`.
+
+### 3.3 Dish and metadata fields
+
+Every dish row stores: `id`, `slug`, `name`, `cuisine`, `meal`, `category`, `emoji`, `country`, `origin`, `description`, `story`, `ingredients` (name, label, amount), `steps`, `tags`, `time`, `difficulty`, `servings`, `imageUrl`, `source`, `sourceId`, `sourceUrl`, `license`, and `metadata`.
+
+Each source adds its own `metadata` object. Examples:
+
+- TheMealDB: `idMeal`, `area`, `countryField`, `category`, `tags`, `youtube`, `image`, `externalSource`, `dateModified`, `creativeCommonsConfirmed`, `imageSource`, `alternateName`, `apiRecordUrl`.
+- Wikidata: `qid`, `wikidataUrl`, `description`, `country`, `image`, `imageSource`, note about missing recipe text.
+- Seed dishes: `tip`, `chef`, `theme`, `emoji`, `fictionalDemo`.
+
+### 3.4 Ingredient matching
+
+Ingredient keys use the same normalization as the browser: lowercase, punctuation removed, simple plurals folded, and a few aliases (`tomatoes → tomato`, `chilies → chilli`, `noodles → ramen`, `miso paste → miso`). A pick must resolve to a canonical key through `A|...` or fall back to its normalized form.
+
+`match_dishes(keys, limit)`:
+
+1. Normalize and resolve at least 2 distinct keys. Fewer than 2 returns an empty list.
+2. Verify each key exists as an ingredient key; otherwise return empty.
+3. Range-scan `E|i|key|` for each key. The scan returns all dishes using that ingredient, already sorted by dish id.
+4. Intersect the sets smallest-first; each result uses every pick. If any set is empty, return empty.
+5. For each candidate, range-scan `E|d|dish|` to count total ingredients and compute missing count, then point-read `D|dish`.
+6. Sort by missing count, then name, then id; limit the output.
+
+### 3.5 Prefix search
+
+`search(query, limit)` splits the query into normalized tokens. For each token it range-scans `T|token` up to the next prefix, collecting `dish_id → best weight`. A dish must appear for every token. Scores add the best weight per token (name 8; tags, country, cuisine, origin, ingredient labels 4; meal/category 3; description/story 1). Results sort by score, then name, then id.
+
+### 3.6 Complexity table
+
+`n` is the number of keys in one node's tree; `k` is the number of returned rows; `d` is an ingredient's degree or a dish's ingredient count; `t` is the number of query tokens.
+
+| Operation | Time | Space | Notes |
+| --- | --- | --- | --- |
+| `get_ingredient`, `get_dish`, `get_metadata` | **O(log n)** | O(1) extra | One or two B-tree point reads and one JSON parse |
+| Insert / update / delete a key | **O(log n)** | O(1) amortized | B-tree split/merge; plan and WAL add O(changed keys) |
+| Put one dish with `r` ingredients and `s` steps | **O((r + s + terms) log n)** | O(r + s + terms) | Each index row is one ordered insert/delete |
+| Dish ingredients in recipe order (`neighbors --kind dish`) | **O(log n + d)** | O(d) | Range scan on `E|d|...` |
+| Dishes using one ingredient (`neighbors`) | **O(log n + k)** | O(k) | Range scan on `E|i|...`; summary is in the edge value |
+| Match 2+ ingredients | **O(p · log n + Σ degree + c · log n + m)** | O(Σ degree + m) | `p` picks, `c` candidates, `m` matches. Each adjacency and candidate check is an index range or point read; there is no full-table scan. |
+| Prefix search | **O(t · log n + Σ matching terms + m log n)** | O(matches) | Each token is one range scan; top candidates are point-read |
+| Full graph export / `stats` | **O(n)** | O(n) | Deliberate bulk operation for counts and snapshots |
+
+**On “every operation O(log n)”:** point operations are O(log n). Any operation that returns k rows cannot be faster than O(k) because it must write k answers. The honest bound is **O(log n + k)** for scans and searches, and the matching bound is output-sensitive. No query in this database scans all dishes or all ingredients. The only O(n) operations are explicit bulk export, snapshot, and `stats`.
+
+---
+
+## 4. Persistence and crash recovery
+
+Each node writes to two files in its data directory:
+
+1. **`wal.log`** — one JSON line per committed batch: `{"seq": 89, "id": "89-…", "ops": [{"Put": {"key": "...", "value": "..."}}, {"Delete": {"key": "..."}}]}`. Every batch is appended and `fsync`ed before it is applied to the B-tree.
+2. **`snapshot.json`** — `{"seq": 89, "last_batch_id": "…", "entries": [[key, value], …]}`. It is written to `snapshot.json.tmp`, fsynced, renamed over the old snapshot, and the directory is fsynced. After a successful snapshot, the WAL is truncated and the WAL file is reopened.
+
+A snapshot is written after every `--snapshot-every` batches (default 1000) and on `snapshot_to_disk`. A crash after the WAL append and before the tree update replays cleanly because the WAL is the source of truth. A crash during snapshot writing leaves the old snapshot and WAL intact. A partial trailing WAL line is ignored and truncated on open. A WAL gap stops startup with an explicit error instead of silently skipping writes.
+
+**Recovery procedure:** restart the node with the same `--data-dir`. No manual step is needed. If the WAL is damaged, do not delete it; restore the data directory from a backup or resync a follower from the leader.
+
+---
+
+## 5. Replication, redundancy, and failure model
+
+### 5.1 Three-node cluster
+
+`scripts/db-cluster.sh` starts:
+
+| Node | Role | Listen | Data directory | Notes |
+| --- | --- | --- | --- | --- |
+| node1 | leader | 127.0.0.1:7101 | `.data/cluster/node1` | Plans writes, sends batches to both followers, commits after quorum |
+| node2 | follower | 127.0.0.1:7102 | `.data/cluster/node2` | Full copy; serves reads; forwards writes to the leader; syncs from leader on start |
+| node3 | follower | 127.0.0.1:7103 | `.data/cluster/node3` | Same as node2 |
+
+Cluster size 3, write quorum **2 of 3**. A write is committed on the leader only after at least one follower acknowledges it; normally both followers acknowledge.
+
+**Write flow:**
+
+1. A write request reaches the leader (directly or forwarded by a follower).
+2. The leader takes its write lock, reads current state, and builds a list of `Put`/`Delete` operations without changing the tree.
+3. The leader creates batch `seq = current + 1` with a unique batch id and sends `_append` to every follower.
+4. A follower at `seq − 1` fsyncs the batch to its WAL, applies it, fsyncs any due snapshot, and replies `acked`.
+5. If the leader gets the required follower acknowledgements, it appends and fsyncs the batch locally, applies it, and replies with `replicas` and any follower errors.
+6. If a follower is behind (`gap`) or holds a conflicting uncommitted batch at the same sequence (`seq conflict`), the leader installs its full snapshot on that follower and retries the batch.
+7. If quorum is not reached, the leader does **not** commit and returns an error. A later successful write repairs any follower that had accepted the uncommitted batch.
+
+**Reads** go to any node and read that node's local copy. A follower serves reads while the leader is down.
+
+### 5.2 Tested failure behaviour
+
+Run on 2026-12-25 against the full 8,771-dish catalog; see `doc/verification.md` for raw output.
+
+| Scenario | Result seen |
+| --- | --- |
+| All 3 nodes up, write | `replicas: 3`, both followers acknowledge, `seq` and `lastBatchId` equal on all nodes |
+| node3 down, write | Succeeds with `replicas: 2`; node3 error recorded; node2 and leader have the new dish |
+| node3 restarted | Pulls snapshot from leader, catches up, serves the missing dish and later writes |
+| node2 and node3 down, write | Fails with “quorum not reached: need 1 follower ack(s), got 0”; leader does not contain the dish |
+| Both followers restarted after failed write | Sync from leader; neither has the failed dish |
+| Leader down, read on follower | Recipe read succeeds from node2 |
+| Leader down, write through follower | Fails with “forward to leader failed”; no write is committed |
+| Leader restarted | Returns to service; all three nodes show the same counts, `seq 92`, and the same `lastBatchId` |
+
+### 5.3 What is guaranteed and what is not
+
+**Guaranteed in this build**
+
+- Three full copies on disk when all nodes are healthy.
+- A majority write rule: one follower plus the leader is enough to commit and survive one node failure.
+- A failed quorum write is not committed on the leader and is not visible after followers recover.
+- Reads work while the leader is down; a restarted follower catches up from the leader.
+
+**Not built (production gaps)**
+
+- **No automatic leader election.** The leader is fixed by configuration. Promote manually as in section 7.8.
+- **All three nodes are on one machine.** This protects against one process or data-directory failure, not a host, disk, or site failure. Production needs three or more failure domains (zones or hosts).
+- **No TLS or authentication.** The TCP protocol is plain JSON and trusts its peers. Bind to loopback only. Do not expose ports 7101–7103 to the internet.
+- **Follower reads are local reads.** A restarted follower may be briefly behind until its startup sync finishes.
+- **Memory-resident tree.** The B-tree lives in process memory and is 29 MB of snapshot for 8,771 dishes. Very large shards need more RAM or a disk-backed B-tree (section 8).
+- **No automated backups.** Use the manual backup steps in section 7.7.
+
+---
+
+## 6. Operations
+
+All commands use `database/target/release/foodienod-db` after `npm run db:build`. Add `--endpoint 127.0.0.1:7101` to target the leader, `7102` or `7103` to read from a follower, or omit it (default is the leader).
+
+### 6.1 Refresh the open catalog
+
+```bash
+npm run catalog:fetch
+```
+
+This calls TheMealDB's official endpoints (ingredient list plus 26 letter searches) and the Wikidata SPARQL endpoint. It writes `data/catalog/catalog.json`. The script deduplicates by source id, normalizes ingredient keys, fills picture URLs, and merges the 11 seed dishes. A failed source reports an error and exits non-zero. Re-running replaces the snapshot file; it does not change a running database until you import again.
+
+### 6.2 Start, inspect, stop
+
+```bash
+npm run db:up        # build if needed, start leader and two followers
+npm run db:status    # health, counts, seq, lastBatchId from all three nodes
+npm run db:logs      # last 20 log lines per node
+npm run db:down      # stop all nodes; data stays
+```
+
+In a non-interactive environment, run `npm run db:up` as a long-lived background job. Startup waits up to 60 seconds per follower because a follower may replay its WAL and pull a 29 MB snapshot before it listens.
+
+### 6.3 Load or refresh data
+
+```bash
+# Through the leader: replicated in chunks of 100 dishes. Works while the cluster is up.
+npm run db:import -- --endpoint 127.0.0.1:7101
+
+# Offline into one data directory: no replication. Use before first start of a node,
+# or as a fast local restore. 1000+ batches still snapshot safely.
+database/target/release/foodienod-db import --catalog data/catalog/catalog.json --data-dir .data/cluster/node1
+
+# Load only the first 50 dishes for a quick test.
+database/target/release/foodienod-db import --catalog data/catalog/catalog.json --data-dir .data/smoke --max-dishes 50
+```
+
+Re-importing the same catalog is an upsert: old edges, steps, and search terms for each dish are removed before the new rows are written. The import is not one all-or-nothing transaction across the whole catalog. If it fails halfway, rerun it; rows are keyed by stable ids.
+
+### 6.4 Read commands
+
+```bash
+DB=database/target/release/foodienod-db
+
+$DB health
+$DB stats
+$DB get-ingredient tomato
+$DB get-dish margherita-pizza
+$DB metadata charred-corn-ragu
+$DB neighbors tomato --limit 10
+$DB neighbors charred-corn-ragu --kind dish
+$DB match tomato basil --limit 5
+$DB match tomato basil mozzarella --limit 5
+$DB search "miso soup" --limit 5
+$DB search "pizza" --limit 5 --endpoint 127.0.0.1:7102
+```
+
+Responses are JSON. `match` returns `dish` summary, `selectedCount`, `missingCount`, and `totalIngredients`. Mismatched aliases and plurals work: `Tomatoes` resolves to `tomato`.
+
+### 6.5 Add or update a dish
+
+Put a dish JSON file in the same shape as `data/catalog/catalog.json` or `examples/dish-example.json`, then:
+
+```bash
+$DB put-dish examples/dish-example.json --endpoint 127.0.0.1:7101
+$DB get-dish db-example-tomato-basil-pasta --endpoint 127.0.0.1:7103
+$DB match tomato basil pasta --endpoint 127.0.0.1:7101
+$DB delete-dish db-example-tomato-basil-pasta --endpoint 127.0.0.1:7101
+```
+
+Rules enforced by `validate_dish`:
+
+- `id`: 1–120 ASCII letters, digits, `-`, `_`, `.`, or `:`.
+- `name`: required, at most 160 characters.
+- For normal recipes (`source` not `wikidata`/`external`): at least 2 ingredient lines and at least 1 step. Each ingredient must have a non-empty name/label, and keys must be unique in the dish.
+- External catalog rows (`source: "wikidata"` or `"external"`) may have no ingredients and no steps. They are searchable and keep metadata and pictures, but they have no graph links.
+- A new ingredient key creates a minimal `I` record (`source` copied from the dish). Use `put_ingredients` through the catalog import if you have descriptions and pictures for new ingredients.
+
+An update replaces the whole dish. The command returns `seq`, `ops`, `replicas`, and any follower errors.
+
+### 6.6 Snapshot, backup, and restore
+
+**Backup one node (safe procedure):**
+
+1. Stop the node, or take the backup from a stopped follower.
+2. Copy the whole data directory, for example `cp -R .data/cluster/node2 .data/backups/node2-2026-12-25`.
+3. Restart the node.
+
+**Force a snapshot offline:**
+
+```bash
+npm run db:down
+database/target/release/foodienod-db snapshot --data-dir .data/cluster/node1
+npm run db:up
+```
+
+Do **not** run `snapshot` on a live node's data directory. The running process holds newer state in memory and will overwrite the directory with its snapshot later. `snapshot` reads the data directory and writes `snapshot.json`; it refuses nothing, so stopping the node first is an operator rule.
+
+**Restore a leader:** stop the cluster, replace `.data/cluster/node1` with the backup directory, start it as leader, then start followers; they sync from the restored leader. A backup can be older than the latest committed writes; check the `seq` in `stats` on each node before promoting or restoring.
+
+### 6.7 Logs
+
+`npm run db:logs` shows the last lines of `.data/cluster/logs/node1.log`, `node2.log`, and `node3.log`. Startup lines include the data directory, quorum, sync sequence, and listen address. Connection or replication errors are printed to the same logs.
+
+### 6.8 Manual leader promotion
+
+There is no automatic election. To promote a follower after a leader failure:
+
+1. Check the surviving nodes' `seq` and `lastBatchId` with `health` or `stats` before stopping anything. Pick a node with the highest committed `seq`.
+2. Stop all nodes (`npm run db:down`).
+3. Start the chosen data directory as leader on `127.0.0.1:7101`, listing the other two addresses as followers. For example, to promote node2's data:
+
+   ```bash
+   database/target/release/foodienod-db serve --role leader \
+     --listen 127.0.0.1:7101 --data-dir .data/cluster/node2 \
+     --followers 127.0.0.1:7102,127.0.0.1:7103 --cluster-size 3 --snapshot-every 1000
+   ```
+
+4. Start the other two data directories as followers with `--leader 127.0.0.1:7101` on ports `7102` and `7103`. They sync from the new leader.
+5. Check `npm run db:status` and confirm equal counts and `seq`.
+
+The `db-cluster.sh` script assumes node1 is the leader. After a manual promote with different data directories, either keep using the explicit commands or swap the data directories so node1 holds the promoted copy.
+
+### 6.9 Rebuild a follower
+
+Stop the follower, delete its data directory, and start it again with the same `--leader`. It pulls a fresh snapshot before it starts listening. Do not delete a data directory without a verified backup or another healthy copy.
+
+---
+
+## 7. Security notes
+
+- The server protocol has no authentication, encryption, or rate limits. It must stay on loopback or a private network.
+- `put_dish` accepts a caller-supplied `source`, including the external bypass for empty ingredient lists. Do not expose writes to untrusted users without an API layer that enforces roles and the P-024 submission rules.
+- Image URLs are data, not verified files. The server never downloads them. A browser fetching them contacts TheMealDB or Wikimedia Commons directly and may send a referrer and IP address. A production service should mirror approved images to its own storage/CDN.
+- Catalog text is untrusted third-party text. Escape it before rendering in HTML. This database stores and returns JSON only.
+- Backups contain the full catalog and are not encrypted. Protect the `.data/` directory.
+
+---
+
+## 8. Thinking big: toward every dish and recipe on the web
+
+The current snapshot is a real first tranche, not the end state. The target architecture for the request “every meal and dish ever created on the web” has four parts.
+
+### 8.1 More sources, one canonical recipe format
+
+Connectors are small scripts that convert a source record into the existing `Dish` JSON and call the same `put_dishes` path. Candidate sources, in order of value:
+
+| Source | Rough size | What it adds | Gaps before ingest |
+| --- | --- | --- | --- |
+| TheMealDB (done) | 790 meals | Full recipes, steps, 790 dish pictures, 986 ingredient pictures | Small; uneven origin/story |
+| Wikidata (done) | 7,970 dishes, 4,083 pictures | Dish identity, country, description, Commons pictures | No ingredients or steps |
+| Recipe1M+ (MIT) | About 1M recipes with images | Large recipe and photo corpus | Research license; multi-GB images; not a simple public API |
+| RecipeNLG | About 2.2M recipes | Large ingredient and instruction corpus | No reliable pictures; dataset license review; dedupe |
+| Food.com / Kaggle recipe corpus | About 230k recipes | Ingredients, steps, tags, nutrition | Kaggle terms; user-generated noise; images not included |
+| schema.org `Recipe` on the open web | Unbounded | Every site that publishes structured recipes | Crawl politeness, robots.txt, copyright, duplicates, spam; never crawl sites that forbid it |
+| Open Food Facts | Millions of packaged products | Ingredient and product pictures | Products, not prepared dishes; different schema |
+
+An honest estimate: there is no complete list, and a crawl of “every recipe page on the web” would be a continuously running, legally reviewed crawler with a paywall and robots policy, not a one-time import.
+
+### 8.2 Pipeline shape
+
+1. **Fetch** one source at a time with polite rate limits, retries, and a raw snapshot file in `data/raw/` (not committed for large sources).
+2. **Normalize** into `Dish` with stable id (`source-<sourceId>`), source URL, license/terms, and raw metadata. Set missing fields to “Not stated” rather than guessing.
+3. **Deduplicate** with a canonical key (source URL, schema.org `url`, or normalized name + country + ingredient set). Keep source copies and one canonical dish id.
+4. **Link ingredients** through `normalize_key` and the alias table. Unknown keys are allowed as minimal ingredient rows and can be reviewed later.
+5. **Ingest in chunks** through the leader so every batch replicates. For millions of rows, import offline into a shard's first node, then start its followers and sync.
+6. **Store pictures separately** in production: download approved images, strip metadata, make sizes, put them in object storage + CDN, and store the object key in `imageUrl`. Keep source attribution and license status per image.
+
+### 8.3 Sharding and capacity
+
+One node keeps one B-tree in memory. Measured on this build: 8,771 dishes, 1,003 ingredients, 7,932 edges, and 221,227 search terms make a 29 MB snapshot and use 300k keys. As a rough planning figure, each linked dish adds about 25–30 keys. A million linked recipes would be about 30 million keys and several GB per full copy; that does not fit comfortably in one process.
+
+For large scale:
+
+- Shard by dish id range or by a hash of dish id. Each shard is its own three-node cluster with its own B-tree. The graph matcher asks every shard for candidates and merges the top results (scatter-gather). An ingredient's adjacency can also be partitioned by ingredient key.
+- Keep a small routing table for dish id → shard and ingredient key → shards.
+- For 100M+ rows, move the B-tree pages to disk with a page cache (B+ tree leaves as pages) or keep the same key layout on a log-structured merge store, while preserving the prefix ranges. The query contract and O(log n + k) bounds stay the same.
+- Use an object store + CDN for pictures, not URL hotlinks.
+
+### 8.4 Images at scale
+
+Current: 4,873 dish pictures and 986 ingredient pictures are real source URLs in the database. TheMealDB's ingredient picture pattern and Commons `Special:FilePath?width=800` URLs returned HTTP 200 in spot checks. They are not all individually verified and are not copied.
+
+Production target: a rights register per image (source, author, license, permission, taken-down date), a download-and-derive worker (WebP sizes, EXIF/GPS strip, malware scan), object storage, CDN, and a manifest. Dishes without a picture get a neutral placeholder, never a fake photo.
+
+---
+
+## 9. File map and build breakdown
+
+| Path | Purpose |
+| --- | --- |
+| `database/Cargo.toml`, `Cargo.lock` | Rust crate, serde and serde_json only |
+| `database/src/btree.rs` | Custom B-tree, ordered range/prefix scans, comparison counter, unit tests |
+| `database/src/store.rs` | Keyspace, JSON types, graph queries, WAL, snapshots, recovery, tests |
+| `database/src/server.rs` | TCP JSON-lines server, leader/follower replication, quorum writes, sync/repair |
+| `database/src/main.rs` | CLI: serve, import, snapshot, put/delete, queries |
+| `scripts/fetch-catalog.mjs` | TheMealDB + Wikidata + seed snapshot builder |
+| `scripts/db-cluster.sh` | Local three-node cluster manager |
+| `data/catalog/catalog.json` | Committed catalog snapshot |
+| `examples/dish-example.json` | Safe test dish for write/delete operations |
+| `.data/` | Runtime data, logs, backups (git-ignored) |
+
+The work was split into the steps below. Board rows are in `doc/board-tasks.csv` (DB-01 to DB-09); `doc/task-plan.md` holds the full phase plan.
+
+| Step | Task | Owner role | Output | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Choose custom on-disk index and persistence model | Database engineer / formal methods | B-tree keyspace plan, WAL + snapshot design | Done (DB-01) |
+| 2 | Implement and test the B-tree | Database engineer | `database/src/btree.rs`, height/comparison tests | Done (DB-01) |
+| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs`, 11 Rust tests | Done (DB-02) |
+| 4 | Implement leader/follower server and quorum replication | Distributed systems engineer | `database/src/server.rs`, CLI | Done (DB-03) |
+| 5 | Fetch open catalog from TheMealDB and Wikidata with pictures and metadata | Data / recipe lead | `scripts/fetch-catalog.mjs`, `data/catalog/catalog.json` | Done (DB-04) |
+| 6 | Build cluster script, import full catalog, test node loss and recovery | DevOps / QA | `scripts/db-cluster.sh`, verification record | Done (DB-05) |
+| 7 | Write operations guide and sequential records | Technical writer / engineering | This guide, requirements, assumptions, decisions, plan | Done (DB-06) |
+| 8 | Add more large-source connectors and deduplication | Data engineering | Connectors for Recipe1M+, RecipeNLG, Food.com, sitemaps; dedupe report | Backlog (DB-07) |
+| 9 | Production hardening: TLS/auth, 3+ failure domains, auto-failover, backups, image CDN | SRE / security | Hardened deployment, restore drill, load test | Backlog (DB-08) |
+| 10 | Audit all picture URLs and image licenses | Trust & safety / data | Image manifest with verified URL/license status | Backlog (DB-09) |
+
+---
+
+## 10. Verification summary
+
+Full commands and outputs are in `doc/verification.md` (section 8). Short version:
+
+- `cargo test --manifest-path database/Cargo.toml`: **11 passed, 0 failed**, including B-tree height/comparison bounds, WAL replay, snapshots, updates, deletes, matching, search, and metadata.
+- `npm run db:build`: release binary built.
+- `npm run db:import -- --endpoint 127.0.0.1:7101`: 8,771 dishes and 1,003 ingredients imported through the leader in 89 batches; all three nodes reported identical counts and batch ids.
+- Failure tests: one follower down, two followers down, follower recovery, leader down reads, leader down writes, leader restart, and post-recovery consistency all behaved as described in section 5.2.
+- Filters/search read checks: `match tomato basil` returned Margherita Pizza first; `neighbors` returned expected dishes and ingredient lines; `search` and `get-dish` worked on followers.
+- Picture URL spot checks: TheMealDB ingredient picture URLs returned HTTP 200 and a Commons `Special:FilePath?width=800` picture returned HTTP 200. Not every one of the 5,859 image URLs was individually checked.
+
+**Not checked:** multi-host/zone deployment, automatic failover, TLS/auth, load at millions of rows, every source image URL, and legal review of image licenses.
