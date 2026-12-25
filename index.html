@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Foodienod — Cook, share, and discover</title>
+  <meta name="description" content="Foodienod links two or three ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Foodienod">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/sections.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Foodienod home">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span class="brand-word">Foodienod</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#studio">Create</a>
+        <a href="#community">Community</a>
+        <a href="#local">Local</a>
+      </nav>
+      <button class="header-cta" type="button" data-open-submit>Share a recipe</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Where foodies, chefs, and kitchens meet</p>
+          <h1 id="hero-title">Start with two or three ingredients. <em>Make something memorable.</em></h1>
+          <p class="hero-lede">Foodienod links the ingredients you have into a dish you can cook. Search any recipe, see what foodies love, and find local offers.</p>
+          <ul class="hero-meta" aria-label="How it works">
+            <li>Choose 2–3 ingredients</li>
+            <li>See how they connect</li>
+            <li>Cook with clear steps</li>
+          </ul>
+        </div>
+
+        <div class="hero-search-card" role="search" aria-label="Recipe finder">
+          <p class="eyebrow eyebrow--terracotta">Recipe finder</p>
+          <h2>Looking for a specific dish?</h2>
+          <div class="search-box" id="search-box">
+            <div class="search-field">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+              <label class="sr-only" for="dish-search">Search for a dish</label>
+              <input id="dish-search" type="search" placeholder="Try “miso ramen” or “peach”" autocomplete="off" aria-controls="search-results" aria-expanded="false">
+              <kbd aria-hidden="true">/</kbd>
+            </div>
+            <div class="search-results" id="search-results" aria-label="Dish search results" hidden></div>
+          </div>
+          <p class="search-hint">Type a dish, cuisine, country, or ingredient. Pick a result to open the full recipe and method.</p>
+          <div class="quick-searches">
+            <span>Try</span>
+            <button class="quick-search" type="button" data-search-suggestion="Miso ramen">Miso ramen</button>
+            <button class="quick-search" type="button" data-search-suggestion="Shakshuka">Shakshuka</button>
+            <button class="quick-search" type="button" data-search-suggestion="Mango sticky rice">Mango sticky rice</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="studio-section" id="studio" aria-labelledby="studio-title">
+      <div class="container">
+        <div class="studio-shell" id="studio-shell">
+          <div class="studio-intro">
+            <p class="eyebrow">Ingredient studio</p>
+            <h2 id="studio-title">Two or three ingredients. One dish.</h2>
+            <p>Pick what you have. We link the flavours, show the dish they build, and keep the map small enough to read at a glance.</p>
+          </div>
+
+          <div class="studio-grid">
+            <div class="studio-main">
+              <div class="studio-label-row">
+                <span class="studio-label" id="picker-label">Choose your ingredients</span>
+                <span class="count-pill" id="ingredient-count" aria-live="polite">0 / 3</span>
+              </div>
+              <div class="picker" id="ingredient-picker" role="group" aria-labelledby="picker-label"></div>
+
+              <form class="custom-ingredient" id="custom-ingredient-form" novalidate>
+                <label for="custom-ingredient">Or add your own</label>
+                <div class="custom-row">
+                  <input id="custom-ingredient" type="text" maxlength="24" placeholder="e.g. aubergine, lime, egg" autocomplete="off">
+                  <button class="btn-add" id="add-ingredient-btn" type="submit">Add</button>
+                </div>
+              </form>
+              <p class="custom-hint" id="ingredient-limit-note" hidden>Three ingredients selected. Remove one to add another.</p>
+              <p class="field-error" id="ingredient-error" role="alert" hidden></p>
+
+              <div class="graph-stage" id="graph-stage"></div>
+            </div>
+
+            <aside class="studio-side" id="match-panel" aria-label="Suggested dish"></aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section community" id="community" aria-labelledby="community-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Community table</p>
+            <h2 id="community-title">What’s new, what’s loved, who’s cooking.</h2>
+            <p>Follow honest tasting notes, back a chef’s test dish, and add your own bite to the table.</p>
+          </div>
+          <span class="section-count" id="feed-count" aria-live="polite">4 posts</span>
+        </div>
+
+        <div class="highlights" aria-label="Chef highlights">
+          <div class="highlights-grid" id="highlights-grid"></div>
+        </div>
+
+        <div class="feed-layout">
+          <div class="feed-main">
+            <div class="feed-toolbar">
+              <div class="segmented" id="feed-tabs" role="group" aria-label="Feed view">
+                <button class="segment is-active" type="button" data-feed-tab="popular" aria-pressed="true">Popular</button>
+                <button class="segment" type="button" data-feed-tab="new" aria-pressed="false">New</button>
+              </div>
+              <p class="feed-toolbar-note">Tap any dish to open its recipe and steps.</p>
+            </div>
+            <div class="feed-grid" id="feed-grid"></div>
+          </div>
+
+          <aside class="community-aside">
+            <form class="composer card" id="post-form" novalidate>
+              <p class="eyebrow eyebrow--terracotta">Add to the table</p>
+              <h3>Share a tasting note</h3>
+              <div class="field">
+                <label for="post-name">Your name <span>optional</span></label>
+                <input id="post-name" type="text" maxlength="30" placeholder="e.g. Sam" autocomplete="name">
+              </div>
+              <div class="field">
+                <label for="post-dish">What did you eat?</label>
+                <select id="post-dish" required>
+                  <option value="">Choose a dish</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="post-note">Your note</label>
+                <textarea id="post-note" rows="4" maxlength="240" placeholder="What made it memorable?" required></textarea>
+              </div>
+              <p class="form-hint">One honest bite. Skip the score out of ten.</p>
+              <p class="form-error" id="post-error" role="alert" hidden></p>
+              <button class="btn btn--primary btn--full" type="submit">Post my note</button>
+              <p class="form-alt">Have a full dish to share? <button class="link-btn" type="button" data-open-submit>Submit a recipe</button></p>
+            </form>
+
+            <div class="house-rules card">
+              <p class="eyebrow eyebrow--terracotta">House rules</p>
+              <ul>
+                <li>Say what you tasted, not who you are mad at.</li>
+                <li>One honest note beats a score out of ten.</li>
+                <li>Keep private details out. This is a public table.</li>
+              </ul>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section local" id="local" aria-labelledby="local-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Around the corner</p>
+            <h2 id="local-title">Local kitchens, little extras.</h2>
+            <p>A small taste of what is nearby. Save an offer, copy the code, and show it at the table.</p>
+          </div>
+          <span class="section-count"><strong id="offer-save-count">0</strong> saved</span>
+        </div>
+
+        <div class="area-row">
+          <div class="area-filters" id="area-filters" role="group" aria-label="Filter offers by area"></div>
+          <p class="demo-note">Sample offers from fictional kitchens.</p>
+        </div>
+        <div class="offers-grid" id="offers-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <div class="footer-brand"><span class="brand-mark" aria-hidden="true">F</span> Foodienod</div>
+        <p class="footer-tagline">Where food lovers, chefs, and kitchens meet.</p>
+      </div>
+      <p class="footer-note">Early prototype. Sample people, chefs, kitchens, dishes, and offers are fictional. Notes, recipes, likes, and saves stay in this browser. The web app is installable on mobile as a PWA.</p>
+    </div>
+  </footer>
+
+  <dialog class="recipe-dialog" id="recipe-dialog" aria-labelledby="recipe-title">
+    <div class="recipe-shell">
+      <div class="recipe-hero" id="recipe-hero">
+        <span class="recipe-emoji-tile" aria-hidden="true"><span id="recipe-emoji">🍲</span></span>
+        <div class="recipe-hero-copy">
+          <p class="eyebrow" id="recipe-eyebrow">Recipe</p>
+          <h2 id="recipe-title">Recipe title</h2>
+          <p class="recipe-meta" id="recipe-meta"></p>
+        </div>
+        <button class="recipe-close" type="button" data-close-recipe aria-label="Close recipe">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="recipe-content">
+        <div class="recipe-intro">
+          <p class="recipe-origin" id="recipe-origin"></p>
+          <p class="recipe-desc" id="recipe-description"></p>
+          <p class="recipe-chef" id="recipe-chef" hidden></p>
+          <div class="post-tags recipe-tags" id="recipe-tags"></div>
+        </div>
+        <div class="recipe-columns">
+          <section class="recipe-col" aria-labelledby="recipe-ingredients-title">
+            <h3 id="recipe-ingredients-title">Ingredients</h3>
+            <ul class="recipe-ingredients" id="recipe-ingredients"></ul>
+            <div class="recipe-tip" id="recipe-tip" hidden></div>
+          </section>
+          <section class="recipe-col" aria-labelledby="recipe-method-title">
+            <h3 id="recipe-method-title">Method</h3>
+            <ol class="recipe-steps" id="recipe-steps"></ol>
+          </section>
+        </div>
+        <div class="recipe-foot">
+          <p id="recipe-story" class="recipe-story"></p>
+          <button class="btn btn--primary" type="button" data-close-recipe>Back to the kitchen</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="submit-dialog" id="submit-dialog" aria-labelledby="submit-title">
+    <form class="submit-shell" id="submit-form" novalidate>
+      <div class="submit-head">
+        <div>
+          <p class="eyebrow eyebrow--terracotta">Add to Foodienod</p>
+          <h2 id="submit-title">Share a recipe</h2>
+          <p>Tell us the dish, where it comes from, and the story behind it. It will be saved in this browser for this prototype.</p>
+        </div>
+        <button class="dialog-close" type="button" data-close-submit aria-label="Close recipe form">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="submit-grid">
+        <div class="field">
+          <label for="submit-name">Dish name</label>
+          <input id="submit-name" type="text" maxlength="60" placeholder="e.g. Lemon Orzo" required>
+        </div>
+        <div class="field">
+          <label for="submit-author">Your name <span>optional</span></label>
+          <input id="submit-author" type="text" maxlength="30" placeholder="e.g. Sam" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="submit-country">Country</label>
+          <input id="submit-country" type="text" maxlength="40" placeholder="e.g. Greece" required>
+        </div>
+        <div class="field">
+          <label for="submit-origin">Origin or region <span>optional</span></label>
+          <input id="submit-origin" type="text" maxlength="60" placeholder="e.g. Crete">
+        </div>
+        <div class="field field--wide">
+          <label for="submit-story">Story behind the dish</label>
+          <textarea id="submit-story" rows="2" maxlength="360" placeholder="Where did it come from? Who taught you to make it?" required></textarea>
+        </div>
+        <div class="field field--wide">
+          <label for="submit-ingredients">Ingredients <span>one per line: Ingredient | amount</span></label>
+          <textarea id="submit-ingredients" rows="5" placeholder="Orzo | 200 g&#10;Lemon | 1, zested and juiced&#10;Feta | 100 g, crumbled" required></textarea>
+        </div>
+        <div class="field field--wide">
+          <label for="submit-steps">Steps <span>one step per line</span></label>
+          <textarea id="submit-steps" rows="5" placeholder="Boil the orzo until just tender.&#10;Toss with lemon, olive oil, and feta.&#10;Finish with herbs and black pepper." required></textarea>
+        </div>
+      </div>
+      <p class="form-error" id="submit-error" role="alert" hidden></p>
+      <div class="submit-actions">
+        <p class="form-hint">Minimum 2 ingredients and 3 steps. Saved only on this device for now.</p>
+        <div class="submit-buttons">
+          <button class="btn btn--ghost" type="button" data-close-submit>Cancel</button>
+          <button class="btn btn--primary" type="submit">Publish recipe</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="sr-only" id="live-region" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

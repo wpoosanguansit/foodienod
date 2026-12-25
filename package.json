@@ -1,0 +1,12 @@
+{
+  "name": "foodienod",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An early web and mobile-ready prototype of a shared table for foodies, chefs, and restaurants.",
+  "scripts": {
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1",
+    "check": "node --check src/ingredients.js && node --check src/dishes.js && node --check src/community.js && node --check src/data.js && node --check src/logic.js && node --check src/app.js && node --test tests/logic.test.js",
+    "proof": "lean proofs/Foodienod.lean"
+  }
+}
