@@ -1,12 +1,12 @@
 # Foodienod
 
-**Where foodies, chefs, and kitchens meet.** Foodienod is an early web and mobile-ready prototype that turns 2–3 ingredients into a dish, opens full recipes with clear steps, and connects foodies, chefs, and local kitchens.
+**Where foodies, chefs, and kitchens meet.** Foodienod is an early web and mobile-ready prototype that turns 2 or more ingredients into a dish, opens full recipes with clear steps, and connects foodies, chefs, and local kitchens.
 
 ![Ingredient studio graph](doc/screenshots/studio-graph.jpg)
 
 ## What is in this version
 
-- **Ingredient studio (main feature):** select up to 3 featured ingredients or add your own. An SVG + HTML graph links the ingredients to a matched dish. No match? The panel offers starter pairings. A dish needs 2 or 3 ingredients, and every pick must be used by the recipe.
+- **Ingredient studio (main feature):** explore a large sample graph of all 11 dishes and 46 ingredients joined by 80 links. Click ingredient nodes on the graph, pick featured chips, or add your own. Pick 2 or more ingredients; the graph highlights the dish that uses every pick. Click a dish node to open its recipe. Pan by dragging and use the zoom buttons to inspect the network. No match? The panel offers starter pairings.
 - **Recipe dialog:** click the graph dish, a feed dish button, a chef highlight, or a search result to see ingredients with amounts, numbered steps, chef’s note, country, origin, and story.
 - **Recipe finder:** search in the hero by dish, cuisine, country, origin, story, tag, or ingredient. Keyboard: `/` focuses search, Enter opens the first result, ArrowDown moves through results, Escape closes.
 - **Community feed:** Popular and New tabs, likes, “Back this dish” for chef tests, and a tasting-note composer tied to real recipes. Local notes appear at the top of New.
@@ -29,11 +29,11 @@ There is no install step. Any static file server works. PWA install requires HTT
 ## Checks
 
 ```bash
-npm run check   # node --check on src/*.js + 9 node:test unit tests
+npm run check   # node --check on src/*.js + 11 node:test unit tests
 npm run proof   # Lean 4 model proofs (proofs/Foodienod.lean)
 ```
 
-Latest results are recorded in `doc/verification.md`: 9/9 tests pass, Lean exits 0, and the headless Chrome smoke run passes with no page console errors or horizontal overflow at 1440 px and 390 px.
+Latest results are recorded in `doc/verification.md`: 11/11 tests pass, Lean exits 0, and the headless Chrome run passes with no page console errors or horizontal overflow at 1440 px and 390 px.
 
 ## Project structure
 
@@ -48,7 +48,7 @@ src/
   ingredients.js           featured chips + starter pairings
   dishes.js                11 seed recipes with country/origin/story + chef highlights
   community.js             feed seeds + local offers
-  logic.js                 pure helpers (tested and modelled in Lean)
+  logic.js                 pure helpers + graph build/layout (tested; core rules modelled in Lean)
   app.js                   state, storage, rendering, events, PWA registration
 manifest.webmanifest       PWA metadata
 sw.js                      app-shell cache
@@ -75,17 +75,17 @@ If storage is unavailable, the app still works in memory for the session.
 
 - No accounts, backend, real multi-user sync, payments, moderation, or real offer redemption yet.
 - Mobile is delivered as a responsive installable PWA, not a native store app.
-- “Lean proofs for all code” is handled in layers: Lean proofs for the pure rule model, JS unit tests for every exported pure helper, and headless browser checks for UI integration. DOM/CSS/browser APIs are not formally proved in Lean. See `doc/assumptions.md` (A-014, A-015) and `proofs/README.md`.
+- “Lean proofs for all code” is handled in layers: Lean proofs for the pure rule model, JS unit tests for every exported pure helper (including graph building and layout), and headless browser checks for UI integration. DOM/CSS/browser APIs and the force layout are not formally proved in Lean. See `doc/assumptions.md` (A-014, A-015, A-025) and `proofs/README.md`.
 - GitHub push and external board distribution are blocked in this environment (no GitHub login/remote; no board integration). See `doc/verification.md` and `doc/task-plan.md`.
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-012, requirements R1–R21, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — thinking/decision log T-001 to T-009.
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-024.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-016 and architecture.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-014, requirements R1–R24, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — thinking/decision log T-001 to T-010.
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-026.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-018 and architecture.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step execution plan, owners, board status.
 - [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks.
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, and unverified items.

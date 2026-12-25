@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Foodienod — Cook, share, and discover</title>
-  <meta name="description" content="Foodienod links two or three ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
+  <meta name="description" content="Foodienod links two or more ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
   <meta name="theme-color" content="#f6f1e7">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,10 +38,10 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">Where foodies, chefs, and kitchens meet</p>
-          <h1 id="hero-title">Start with two or three ingredients. <em>Make something memorable.</em></h1>
+          <h1 id="hero-title">Start with two or more ingredients. <em>Make something memorable.</em></h1>
           <p class="hero-lede">Foodienod links the ingredients you have into a dish you can cook. Search any recipe, see what foodies love, and find local offers.</p>
           <ul class="hero-meta" aria-label="How it works">
-            <li>Choose 2–3 ingredients</li>
+            <li>Choose 2 or more ingredients</li>
             <li>See how they connect</li>
             <li>Cook with clear steps</li>
           </ul>
@@ -73,35 +73,58 @@
     <section class="studio-section" id="studio" aria-labelledby="studio-title">
       <div class="container">
         <div class="studio-shell" id="studio-shell">
-          <div class="studio-intro">
-            <p class="eyebrow">Ingredient studio</p>
-            <h2 id="studio-title">Two or three ingredients. One dish.</h2>
-            <p>Pick what you have. We link the flavours, show the dish they build, and keep the map small enough to read at a glance.</p>
+          <div class="studio-head">
+            <div class="studio-intro">
+              <p class="eyebrow">Ingredient studio</p>
+              <h2 id="studio-title">Every ingredient is a link. Pick 2 or more.</h2>
+              <p>Explore the full sample graph of dishes and ingredients. Pick two or more ingredients on the graph or above. The network lights the dish that uses every pick. Click a dish to open its recipe and steps.</p>
+            </div>
+            <dl class="graph-stats" aria-label="Sample graph data">
+              <div><dt>Dishes</dt><dd id="graph-dish-count">—</dd></div>
+              <div><dt>Ingredients</dt><dd id="graph-ingredient-count">—</dd></div>
+              <div><dt>Links</dt><dd id="graph-edge-count">—</dd></div>
+            </dl>
           </div>
 
-          <div class="studio-grid">
-            <div class="studio-main">
+          <div class="studio-controls">
+            <div class="picker-block">
               <div class="studio-label-row">
-                <span class="studio-label" id="picker-label">Choose your ingredients</span>
-                <span class="count-pill" id="ingredient-count" aria-live="polite">0 / 3</span>
+                <span class="studio-label" id="picker-label">Choose 2 or more ingredients</span>
+                <span class="count-pill" id="ingredient-count" aria-live="polite">0 of 2 min</span>
               </div>
               <div class="picker" id="ingredient-picker" role="group" aria-labelledby="picker-label"></div>
-
-              <form class="custom-ingredient" id="custom-ingredient-form" novalidate>
-                <label for="custom-ingredient">Or add your own</label>
-                <div class="custom-row">
-                  <input id="custom-ingredient" type="text" maxlength="24" placeholder="e.g. aubergine, lime, egg" autocomplete="off">
-                  <button class="btn-add" id="add-ingredient-btn" type="submit">Add</button>
-                </div>
-              </form>
-              <p class="custom-hint" id="ingredient-limit-note" hidden>Three ingredients selected. Remove one to add another.</p>
-              <p class="field-error" id="ingredient-error" role="alert" hidden></p>
-
-              <div class="graph-stage" id="graph-stage"></div>
+              <p class="custom-hint" id="ingredient-limit-note">Pick two or more ingredients. A dish must use every pick.</p>
             </div>
 
-            <aside class="studio-side" id="match-panel" aria-label="Suggested dish"></aside>
+            <form class="custom-ingredient" id="custom-ingredient-form" novalidate>
+              <label for="custom-ingredient">Or add your own</label>
+              <div class="custom-row">
+                <input id="custom-ingredient" type="text" maxlength="24" placeholder="e.g. aubergine, lime, egg" autocomplete="off">
+                <button class="btn-add" id="add-ingredient-btn" type="submit">Add</button>
+              </div>
+            </form>
           </div>
+          <p class="field-error" id="ingredient-error" role="alert" hidden></p>
+
+          <div class="graph-frame">
+            <div class="graph-topline">
+              <div class="graph-legend" aria-label="Graph legend">
+                <span class="legend-item"><i class="legend-dot legend-dot--ingredient" aria-hidden="true"></i>Ingredient</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--dish" aria-hidden="true"></i>Dish</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--pick" aria-hidden="true"></i>Your pick</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--match" aria-hidden="true"></i>Best match</span>
+              </div>
+              <div class="graph-actions" role="group" aria-label="Graph view controls">
+                <button class="graph-action" type="button" data-graph-zoom="out" aria-label="Zoom out">−</button>
+                <button class="graph-action" type="button" data-graph-zoom="in" aria-label="Zoom in">+</button>
+                <button class="graph-action graph-action--wide" type="button" data-graph-reset>Fit</button>
+              </div>
+            </div>
+            <div class="graph-stage" id="graph-stage" aria-label="Sample graph of dishes and ingredients"></div>
+            <p class="graph-help">Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag to pan. Use the zoom buttons on a touch screen.</p>
+          </div>
+
+          <aside class="studio-side" id="match-panel" aria-label="Suggested dish"></aside>
         </div>
       </div>
     </section>

@@ -1,7 +1,7 @@
 {
   "name": "Foodienod",
   "short_name": "Foodienod",
-  "description": "Link two or three ingredients into a dish, search recipes with clear steps, and find community notes and local kitchen offers.",
+  "description": "Link two or more ingredients into a dish, explore a full flavour graph, search recipes with clear steps, and find community notes and local kitchen offers.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -18,7 +18,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R7 | Professional chefs can get help to create fresh new dishes | P-002 | Partial | Chef test posts, “Back this dish”, chef highlights, recipe feedback notes appear in the feed; chef authoring tools and verification are planned |
 | R8 | Restaurants can promote discounts, promos, and similar offers | P-002 | Partial | Local offers, save, and copy-code work with fictional data; real redemption and restaurant accounts are planned |
 | R9 | UX/UI is easy, beautiful, clean, and classy | P-003 | Done | Responsive design; desktop and mobile screenshots reviewed in `doc/verification.md` |
-| R10 | Ingredient graph is the main feature; users select or provide 2–3 ingredients that link to create a dish | P-003 | Done | `#studio`, SVG edges plus ingredient and dish nodes, custom input, max 3 picks |
+| R10 | Ingredient graph is the main feature; users select or provide 2 or more ingredients that link to create a dish | P-003, P-014 | Done | Full sample graph (11 dishes, 46 ingredients, 80 links), selectable graph nodes, chips, custom input, minimum 2 picks, no maximum; see P-014 |
 | R11 | Dish steps appear when the dish is clicked | P-004 | Done | Graph dish node, feed dish buttons, and highlight links open the recipe dialog |
 | R12 | Search box shows a recipe and preparation instructions for a dish | P-005 | Done | Recipe finder in the hero; results open the shared recipe dialog |
 | R13 | One section shows feeds of what is popular or new | P-006 | Done | Community section with Popular/New tabs |
@@ -26,16 +26,20 @@ This file records every user prompt in order, with the requirements taken from i
 | R15 | Implementations will be web and mobile apps | P-007 | Partial | Responsive web app plus installable PWA; service worker registered and cached on localhost; no native iOS/Android package yet |
 | R16 | Users can provide new recipes, ingredients, and dish detail such as country, origin, and story | P-008 | Done (local prototype) | “Share a recipe” dialog adds a local recipe with country, origin, story, ingredients, and steps |
 | R17 | Show a chef highlight of the week or month | P-009 | Done | Chef of the week and Chef of the month cards in the Community section |
-| R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model; JS unit tests cover all pure helpers; browser smoke covers UI. See gap note below |
+| R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 11 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
 | R19 | Make every assumption explicit | P-010 | Done | `doc/assumptions.md` |
 | R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011 | Partial / Blocked | Plan and board-ready CSV are complete; no connected task board was available |
 | R21 | Always push code to the GitHub repo | P-012 | Blocked | Local Git repo initialized and committed; `gh` is not authenticated and no remote exists |
+| R22 | The ingredient graph is a real node-link network that takes up most of the page | P-013 | Done | Full-width studio graph (86vh tall on desktop, 70vh on mobile) with 57 sample nodes and 80 edges, pan, zoom, fit, and legend |
+| R23 | Fill the graph with sample data | P-013 | Done | Graph is built from all 11 sample dishes, 46 ingredients, and 80 dish-ingredient links; user recipes add to it |
+| R24 | The user can select 2 or more ingredients to get to the dish | P-014 | Done | Ingredient nodes are clickable; 2, 3, or 4 picks that a dish uses produce the dish; no upper limit; every pick must be used |
 
 ## Gaps and interpretations
 
 - **R5/R6/R8 (real online service).** This repository is a client-side prototype. It has no server, database, login, moderation, real offer redemption, or payment flow. Data stays in the browser. See the coverage table at the end.
 - **R15 (mobile).** The mobile implementation is a responsive PWA: manifest, icons, service worker, safe-area viewport, and mobile layout. A native App Store / Play Store package is not built yet (assumption A-005).
-- **R18 (Lean proofs).** Lean is installed and `proofs/Foodienod.lean` proves the core rules around selection size, matching, ID sanitizing, text limits, toggling, and search filtering. DOM, CSS, network, and browser API code cannot be directly proved in this Lean model. Unit tests and browser checks cover those parts. See assumption A-014 and `proofs/README.md`.
+- **R18 (Lean proofs).** Lean is installed and `proofs/Foodienod.lean` proves the core rules around selection size, matching, ID sanitizing, text limits, toggling, and search filtering. DOM, CSS, graph layout, and browser API code cannot be directly proved in this Lean model. Unit tests and browser checks cover those parts. See assumption A-014, A-025 and `proofs/README.md`.
+- **P-003 vs P-014 (selection size).** P-003 originally kept picks to 2 or 3. P-014 asks for 2 or more. The upper limit is removed: a dish matches when it uses every pick and there are at least 2 picks. Assumption A-026 records this change.
 - **R20 (board distribution).** No task-board tool or CLI was found in the environment, and `gh` is not authenticated. The plan, task list, and ready-to-import CSV are in `doc/task-plan.md` and `doc/board-tasks.csv`. Nothing was sent to unrelated terminal sessions.
 - **R21 (GitHub push).** There was no Git repository, no remote, and no GitHub login or token at the start. A local commit was made. The push command is recorded in `doc/verification.md` and the final handoff.
 
@@ -232,16 +236,50 @@ This file records every user prompt in order, with the requirements taken from i
   - AC36. An authenticated GitHub remote exists and receives the push.
 - **Result:** AC35 done. AC36 blocked: `gh auth status` reports no GitHub host login, no `GH_TOKEN`/`GITHUB_TOKEN` is set, and there is no remote. See T-008 and `doc/verification.md`.
 
+## P-013 — Real graph taking up most of the page, filled with sample data
+
+- **Date:** 2026-12-25
+- **Prompt:**
+
+  > the graph should be real graph taking up most of the page.  p[ease fill the graph with sample data
+
+- **Requirements taken from this prompt:**
+  - R22. Replace the small conditional map with a real node-link graph that takes up most of the page.
+  - R23. Fill the graph with sample data.
+- **Acceptance criteria:**
+  - AC37. The graph is a large network of nodes and links, with a legend, pan, zoom, and fit controls.
+  - AC38. The sample graph holds all sample dishes, all ingredients they use, and a link for every dish-ingredient use.
+  - AC39. Clicking a dish node opens its recipe; clicking an ingredient node selects it.
+  - AC40. The graph shows the sample network before any pick, and highlights the matched dish after a pick.
+- **Result:** Done. The studio graph now has 57 sample nodes (11 dishes, 46 ingredients) and 80 links, fills the studio width at 86vh on desktop, and supports pan, zoom, and fit. See T-010 and `doc/verification.md`.
+
+## P-014 — Select 2 or more ingredients to get to the dish
+
+- **Date:** 2026-12-25
+- **Prompt** (sent while P-013 work was in progress):
+
+  > the user should be able to select 2 or more ingredients to get to the dish
+
+- **Requirement taken from this prompt:**
+  - R24. The user can select 2 or more ingredients and get to the matching dish.
+- **Effect on earlier rules:** P-003 set a 2–3 range. P-014 removes the upper limit; a selection needs at least 2 ingredients. Every pick must still be in the dish. A selection that no dish fully uses shows “No dish yet”.
+- **Acceptance criteria:**
+  - AC41. Every ingredient node on the graph can be clicked to add or remove it.
+  - AC42. With 2, 3, or 4 picks that one dish uses, that dish appears as the best match.
+  - AC43. The count pill shows progress toward the 2-pick minimum and then the selected count; chips never disable at a cap.
+  - AC44. Lean, unit tests, and browser checks reflect the new 2+ rule.
+- **Result:** Done. A graph-node click selects 2 ingredients for Margherita Pizza, and 4 graph picks (pizza dough, tomato, mozzarella, basil) still match it. See T-010 and `doc/verification.md`.
+
 ## Coverage and gaps
 
 | Area | In this prototype | Needed for the real online service |
 | --- | --- | --- |
-| Ingredient graph | 2–3 picks, featured chips, custom input, SVG links, matched dish, alternative matches | Larger ingredient ontology, synonyms, allergens, dietary rules, personalisation |
+| Ingredient graph | Full sample graph (11 dishes, 46 ingredients, 80 links), 2+ picks with no upper limit, graph nodes, featured chips, custom input, matched dish, alternative matches, pan/zoom | Larger ingredient ontology, synonyms, allergens, dietary rules, personalisation, graph clustering |
 | Recipes and search | 11 seed recipes plus local submissions, search, shared recipe dialog, country/origin/story | Server-backed recipes, media, versioning, moderation, review workflow |
 | Community feed | Popular/New tabs, likes, chef backing, local tasting notes | Accounts, shared feed, comments, follows, reporting and moderation |
 | Chef tools | Chef test posts, backs, chef highlights, recipe submission for all users | Verified chef profiles, authoring studio, structured feedback, scheduling for highlights |
 | Local offers | Area filter, save, copy code, demo labels | Restaurant accounts, real offer rules, expiry, redemption, billing, anti-fraud |
 | Web and mobile | Responsive web app, PWA manifest, icons, service worker | HTTPS hosting, install testing on real devices, native packaging if needed |
-| Proofs and tests | Lean model proofs, 9 unit tests, headless browser smoke | Backend/API property proofs, CI, accessibility audit, broader browser matrix |
+| Proofs and tests | Lean model proofs, 11 unit tests, headless browser run | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout |
 | Accounts and safety | None | Auth, privacy policy, content rules, rate limits, data deletion, legal review |
 | Delivery | Local Git commit | GitHub remote, CI pipeline, hosting, monitoring |

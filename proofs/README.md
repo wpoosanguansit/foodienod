@@ -12,7 +12,7 @@ lean proofs/Foodienod.lean
 
 | JS helper / rule | Lean model | Lean theorem(s) | JS test(s) |
 | --- | --- | --- | --- |
-| `findDishMatches` | `ValidSelection`, `AllPicksUsed`, `DishMatches` | `match_has_valid_size`, `match_uses_every_pick`, `four_picks_do_not_match` | “findDishMatches requires all picks and a 2 or 3 pick selection”; starter pairing test |
+| `findDishMatches` | `ValidSelection` (`2 ≤ n`), `AllPicksUsed`, `DishMatches` | `match_has_valid_size`, `match_uses_every_pick`, `four_picks_can_match` | “findDishMatches requires at least 2 picks and uses every pick”; starter pairing test |
 | `sanitizeIds` | `sanitize allowed xs = xs.filter (x ∈ allowed)` | `sanitize_members_are_original_and_allowed`, `sanitize_does_not_grow` | “sanitizeIds keeps only known, unique ids” |
 | `cleanText` (length limit) | `clamp n xs = xs.take n` | `clamp_respects_limit` | “text helpers trim, limit, and capitalize safely” |
 | `toggleId` | `toggle id xs` | `toggle_grows_by_at_most_one` | “toggleId adds and removes an id without changing the input” |
@@ -26,6 +26,8 @@ These helpers have concrete unit tests in `tests/logic.test.js` but are not mode
 - `searchDishes`: ranking scores and tie-breaks.
 - `parseIngredientLines` and `parseStepLines`: text splitting and trimming.
 - `titleCase`, `pluralize`: display formatting.
+- `buildFlavourGraph`: node and edge construction from dishes and ingredients.
+- `layoutFlavourGraph`: deterministic force layout, bounds, and compact mode. The layout algorithm itself is not proved in Lean (assumption A-025).
 - Data invariants: every starter pairing matches a real dish; every seed recipe has country, origin, story, at least 2 ingredients, and at least 3 steps.
 
 ## What is not covered by Lean at all

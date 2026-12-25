@@ -1,5 +1,5 @@
 // Minimal app-shell cache for the installable Foodienod PWA.
-const CACHE_NAME = 'foodienod-shell-v1';
+const CACHE_NAME = 'foodienod-shell-v2';
 const ASSETS = [
   './',
   './index.html',

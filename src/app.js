@@ -7,8 +7,10 @@ import {
   starterPairings,
 } from './data.js';
 import {
+  buildFlavourGraph,
   cleanText,
   findDishMatches,
+  layoutFlavourGraph,
   normalizeIngredient,
   parseIngredientLines,
   parseStepLines,
@@ -31,7 +33,7 @@ const KEYS = {
 };
 
 const LIMITS = {
-  ingredients: 3,
+  minIngredients: 2,
   name: 30,
   note: 240,
   localRecipes: 12,
@@ -57,6 +59,9 @@ const el = {
   limitNote: document.getElementById('ingredient-limit-note'),
   ingredientError: document.getElementById('ingredient-error'),
   graphStage: document.getElementById('graph-stage'),
+  graphDishCount: document.getElementById('graph-dish-count'),
+  graphIngredientCount: document.getElementById('graph-ingredient-count'),
+  graphEdgeCount: document.getElementById('graph-edge-count'),
   matchPanel: document.getElementById('match-panel'),
   searchBox: document.getElementById('search-box'),
   searchInput: document.getElementById('dish-search'),
@@ -246,9 +251,13 @@ function loadState() {
 }
 
 const state = loadState();
-let currentGraph = { mode: 'empty', picks: [], dish: null };
 let lastRecipeTrigger = null;
 let lastRecipeSource = 'page';
+
+const graphCache = { key: '', layout: null };
+const graphView = { scale: 1, tx: 0, ty: 0, width: 0, height: 0, dragging: false, moved: false, suppressClick: false, pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0 };
+let lastStageWidth = 0;
+let lastStageHeight = 0;
 
 function allDishes() {
   return [...state.localRecipes, ...dishes];
@@ -307,19 +316,17 @@ function renderPicker() {
       items.push({ key: pick.key, name: pick.name, emoji: pick.emoji, selected: true });
     }
   }
-  const atLimit = state.selectedIngredients.length >= LIMITS.ingredients;
   el.picker.innerHTML = items
-    .map((item) => {
-      const disabled = atLimit && !item.selected;
-      return `<button class="chip ${item.selected ? 'is-selected' : ''}" type="button" data-ingredient="${escapeHtml(item.key)}" aria-pressed="${item.selected}" ${disabled ? 'disabled' : ''}>
+    .map((item) => `<button class="chip ${item.selected ? 'is-selected' : ''}" type="button" data-ingredient="${escapeHtml(item.key)}" aria-pressed="${item.selected}">
         <span class="chip-emoji" aria-hidden="true">${escapeHtml(item.emoji)}</span><span>${escapeHtml(item.name)}</span>${item.selected ? '<span class="chip-x" aria-hidden="true">×</span>' : ''}
-      </button>`;
-    })
+      </button>`)
     .join('');
-  el.ingredientCount.textContent = `${state.selectedIngredients.length} / ${LIMITS.ingredients}`;
-  el.customInput.disabled = atLimit;
-  el.addIngredientBtn.disabled = atLimit;
-  el.limitNote.hidden = !atLimit;
+  const count = state.selectedIngredients.length;
+  el.ingredientCount.textContent = count < LIMITS.minIngredients ? `${count} of ${LIMITS.minIngredients} min` : `${count} selected`;
+  el.customInput.disabled = false;
+  el.addIngredientBtn.disabled = false;
+  el.limitNote.hidden = false;
+  el.limitNote.textContent = 'Pick two or more ingredients. A dish must use every pick.';
 }
 
 function pairingButtons(title = 'Try a pairing') {
@@ -334,28 +341,34 @@ function renderMatchPanel() {
 
   if (picks.length === 0) {
     el.matchPanel.innerHTML = `
-      <p class="eyebrow">Start here</p>
-      <h3 class="match-title">What are you craving?</h3>
-      <p class="match-copy">Pick two ingredients and we will link them to a dish. Add a third to sharpen the match.</p>
-      ${pairingButtons('Or try a pairing')}`;
+      <div class="match-copy-block">
+        <p class="eyebrow">Start here</p>
+        <h3 class="match-title">What are you craving?</h3>
+        <p class="match-copy">Pick two or more ingredients on the graph or above. We will link them to a dish that uses every pick.</p>
+      </div>
+      <div class="match-action-block">${pairingButtons('Or try a pairing')}</div>`;
     return;
   }
 
   if (picks.length === 1) {
     el.matchPanel.innerHTML = `
-      <p class="eyebrow">One more to go</p>
-      <h3 class="match-title">Pair ${escapeHtml(picks[0].name)} with something.</h3>
-      <p class="match-copy">A dish needs at least two ingredients. Add one more and the map will link them.</p>
-      ${pairingButtons('Need an idea?')}`;
+      <div class="match-copy-block">
+        <p class="eyebrow">One more to go</p>
+        <h3 class="match-title">Pair ${escapeHtml(picks[0].name)} with something.</h3>
+        <p class="match-copy">A dish needs at least two ingredients. Add one or more and the graph will link them.</p>
+      </div>
+      <div class="match-action-block">${pairingButtons('Need an idea?')}</div>`;
     return;
   }
 
   if (!top) {
     el.matchPanel.innerHTML = `
-      <p class="eyebrow">No dish yet</p>
-      <h3 class="match-title">Nothing uses all of those picks yet.</h3>
-      <p class="match-copy">Remove one ingredient, or try a pairing that already has a recipe.</p>
-      ${pairingButtons('Try a pairing')}`;
+      <div class="match-copy-block">
+        <p class="eyebrow">No dish yet</p>
+        <h3 class="match-title">Nothing uses all of those picks yet.</h3>
+        <p class="match-copy">Remove one ingredient, or try a pairing that already has a recipe.</p>
+      </div>
+      <div class="match-action-block">${pairingButtons('Try a pairing')}</div>`;
     return;
   }
 
@@ -367,135 +380,199 @@ function renderMatchPanel() {
     .join(', ') + (alsoNeed.length > 4 ? ` +${alsoNeed.length - 4} more` : '');
 
   el.matchPanel.innerHTML = `
-    <p class="eyebrow">Best match</p>
-    <div class="match-dish-head theme-${escapeHtml(dish.theme)}">
-      <span class="match-emoji" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
-      <div>
-        <h3 class="match-title">${escapeHtml(dish.name)}</h3>
-        <p class="match-meta">${escapeHtml(dish.cuisine)} · ${escapeHtml(dish.time)} · ${escapeHtml(dish.difficulty)}</p>
+    <div class="match-copy-block">
+      <p class="eyebrow">Best match</p>
+      <div class="match-dish-head theme-${escapeHtml(dish.theme)}">
+        <span class="match-emoji" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
+        <div>
+          <h3 class="match-title">${escapeHtml(dish.name)}</h3>
+          <p class="match-meta">${escapeHtml(dish.cuisine)} · ${escapeHtml(dish.time)} · ${escapeHtml(dish.difficulty)}</p>
+        </div>
+      </div>
+      <p class="match-copy">${escapeHtml(dish.description)}</p>
+      <div class="match-facts">
+        <p><span class="fact-label">Your picks</span>${picks.map((item) => escapeHtml(item.name)).join(' · ')}</p>
+        <p><span class="fact-label">Also needed</span>${alsoText || 'Nothing else — just your picks.'}</p>
       </div>
     </div>
-    <p class="match-copy">${escapeHtml(dish.description)}</p>
-    <div class="match-facts">
-      <p><span class="fact-label">Your picks</span>${picks.map((item) => escapeHtml(item.name)).join(' · ')}</p>
-      <p><span class="fact-label">Also needed</span>${alsoText || 'Nothing else — just your picks.'}</p>
-    </div>
-    <button class="btn btn--primary btn--full" type="button" data-open-recipe="${escapeHtml(dish.id)}">View recipe &amp; steps <span aria-hidden="true">→</span></button>
-    ${
-      alternatives.length
-        ? `<div class="alt-matches"><p class="pairings-title">Also matches</p>${alternatives
-            .slice(0, 3)
-            .map((match) => `<button class="alt-match" type="button" data-choose-dish="${escapeHtml(match.dish.id)}"><span class="alt-emoji" aria-hidden="true">${escapeHtml(match.dish.emoji)}</span><span><strong>${escapeHtml(match.dish.name)}</strong><small>${escapeHtml(match.dish.cuisine)} · ${escapeHtml(match.dish.time)}</small></span><span class="alt-arrow" aria-hidden="true">→</span></button>`)
-            .join('')}</div>`
-        : ''
-    }`;
+    <div class="match-action-block">
+      <button class="btn btn--primary btn--full" type="button" data-open-recipe="${escapeHtml(dish.id)}">View recipe &amp; steps <span aria-hidden="true">→</span></button>
+      ${
+        alternatives.length
+          ? `<div class="alt-matches"><p class="pairings-title">Also matches</p>${alternatives
+              .slice(0, 3)
+              .map((match) => `<button class="alt-match" type="button" data-choose-dish="${escapeHtml(match.dish.id)}"><span class="alt-emoji" aria-hidden="true">${escapeHtml(match.dish.emoji)}</span><span><strong>${escapeHtml(match.dish.name)}</strong><small>${escapeHtml(match.dish.cuisine)} · ${escapeHtml(match.dish.time)}</small></span><span class="alt-arrow" aria-hidden="true">→</span></button>`)
+              .join('')}</div>`
+          : ''
+      }
+    </div>`;
 }
 
-function ingredientNodeHtml(pick, index) {
-  return `<span class="graph-node graph-ingredient" data-graph-ingredient="${index}" title="${escapeHtml(pick.name)}"><span class="graph-node-emoji" aria-hidden="true">${escapeHtml(pick.emoji)}</span><span class="graph-node-label">${escapeHtml(pick.name)}</span></span>`;
+function truncateLabel(text, maxLength = 16) {
+  const value = String(text ?? '');
+  return value.length > maxLength ? `${value.slice(0, maxLength - 1).trimEnd()}…` : value;
+}
+
+function dishLabelLines(text) {
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  let first = '';
+  let rest = '';
+  for (const word of words) {
+    if (!first) first = word;
+    else if (!rest && `${first} ${word}`.length <= 15) first += ` ${word}`;
+    else rest = rest ? `${rest} ${word}` : word;
+  }
+  return [first, rest].filter(Boolean).map((line) => truncateLabel(line, 16));
+}
+
+function applyGraphTransform() {
+  const viewport = el.graphStage.querySelector('.graph-viewport');
+  if (viewport) viewport.setAttribute('transform', `translate(${graphView.tx.toFixed(1)} ${graphView.ty.toFixed(1)}) scale(${graphView.scale.toFixed(3)})`);
+}
+
+function zoomGraph(factor) {
+  const next = Math.min(2.8, Math.max(0.8, graphView.scale * factor));
+  if (next === graphView.scale) return;
+  const cx = graphView.width / 2;
+  const cy = graphView.height / 2;
+  const ratio = next / graphView.scale;
+  graphView.tx = cx - (cx - graphView.tx) * ratio;
+  graphView.ty = cy - (cy - graphView.ty) * ratio;
+  graphView.scale = next;
+  applyGraphTransform();
+}
+
+function resetGraphView() {
+  graphView.scale = 1;
+  graphView.tx = 0;
+  graphView.ty = 0;
+  applyGraphTransform();
 }
 
 function renderGraph() {
-  const picks = state.selectedIngredients;
+  const picks = state.selectedIngredients.map((item) => item.key);
+  const pickSet = new Set(picks);
   const { top } = getMatchState();
-  if (picks.length === 0) {
-    currentGraph = { mode: 'empty', picks: [], dish: null };
-    el.graphStage.innerHTML = `
-      <div class="graph-empty">
-        <span class="graph-empty-orbit" aria-hidden="true"><i></i><i></i><i></i></span>
-        <p>Your flavour map starts here.</p>
-        <span>Pick two ingredients above to see a dish take shape.</span>
-      </div>`;
-    return;
+  const graph = buildFlavourGraph(allDishes(), ingredientCatalog);
+  const width = Math.round(el.graphStage.clientWidth) || 1200;
+  const height = Math.round(el.graphStage.clientHeight) || 720;
+  const cacheKey = `${width}x${height}|${graph.nodes.map((node) => node.id).join(',')}|${graph.edges.length}`;
+  if (!graphCache.layout || graphCache.key !== cacheKey) {
+    graphCache.key = cacheKey;
+    graphCache.layout = layoutFlavourGraph(graph, width, height);
+    graphView.scale = 1;
+    graphView.tx = 0;
+    graphView.ty = 0;
   }
-  if (picks.length === 1) {
-    currentGraph = { mode: 'single', picks, dish: null };
-    el.graphStage.innerHTML = `
-      <svg class="graph-lines" aria-hidden="true"></svg>
-      ${ingredientNodeHtml(picks[0], 0)}
-      <div class="graph-hint"><strong>One more ingredient</strong><span>Add a second to link a dish.</span></div>`;
-    drawGraph();
-    return;
-  }
+  graphView.width = width;
+  graphView.height = height;
+  const layout = graphCache.layout;
+  const dishCount = layout.nodes.filter((node) => node.type === 'dish').length;
+  const ingredientCount = layout.nodes.length - dishCount;
+  if (el.graphDishCount) el.graphDishCount.textContent = String(dishCount);
+  if (el.graphIngredientCount) el.graphIngredientCount.textContent = String(ingredientCount);
+  if (el.graphEdgeCount) el.graphEdgeCount.textContent = String(layout.edges.length);
 
-  const dishNode = top
-    ? `<button class="graph-dish theme-${escapeHtml(top.dish.theme)}" type="button" data-open-recipe="${escapeHtml(top.dish.id)}" aria-label="View recipe for ${escapeHtml(top.dish.name)}">
-        <span class="graph-dish-emoji" aria-hidden="true">${escapeHtml(top.dish.emoji)}</span>
-        <span class="graph-dish-copy"><small>Best match</small><strong>${escapeHtml(top.dish.name)}</strong><span>View recipe →</span></span>
-      </button>`
-    : '<div class="graph-no-match"><strong>No dish yet</strong><span>Try another pairing</span></div>';
-
-  currentGraph = { mode: 'multi', picks, dish: top ? top.dish : null };
-  el.graphStage.innerHTML = `
-    <svg class="graph-lines" aria-hidden="true"></svg>
-    ${picks.map((pick, index) => ingredientNodeHtml(pick, index)).join('')}
-    ${dishNode}`;
-  drawGraph();
-}
-
-function setCenter(node, x, y) {
-  node.style.left = `${Math.round(x)}px`;
-  node.style.top = `${Math.round(y)}px`;
-}
-
-function curvePath(x1, y1, x2, y2) {
-  const midX = x1 + (x2 - x1) * 0.5;
-  return `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
-}
-
-function drawGraph() {
-  const { mode, picks, dish } = currentGraph;
-  if (mode === 'empty') return;
-  const stage = el.graphStage;
-  const width = stage.clientWidth;
-  const height = stage.clientHeight;
-  if (width < 20 || height < 20) return;
-  const nodes = Array.from(stage.querySelectorAll('.graph-ingredient'));
-  const dishEl = stage.querySelector('.graph-dish, .graph-no-match');
-  const hintEl = stage.querySelector('.graph-hint');
-  const svg = stage.querySelector('.graph-lines');
-  if (mode === 'single') {
-    if (!nodes.length) return;
-    const wide = width >= 560;
-    const nodePos = wide ? { x: width * 0.27, y: height * 0.5 } : { x: width * 0.5, y: height * 0.3 };
-    setCenter(nodes[0], nodePos.x, nodePos.y);
-    if (hintEl) {
-      setCenter(hintEl, wide ? width * 0.68 : width * 0.5, wide ? height * 0.5 : height * 0.68);
+  const bestDishId = top ? top.dish.id : null;
+  const hasFocus = picks.length > 0;
+  const activeDishes = new Set();
+  const activeIngredients = new Set(pickSet);
+  if (bestDishId) {
+    activeDishes.add(bestDishId);
+    for (const edge of layout.edges) {
+      if (edge.dishId === bestDishId) activeIngredients.add(edge.ingredientKey);
     }
-    return;
-  }
-
-  const wide = width >= 560;
-  const positions = [];
-  let dishPos;
-  if (wide) {
-    const ix = width * 0.25;
-    const ys = picks.length === 2 ? [height * 0.32, height * 0.68] : [height * 0.2, height * 0.5, height * 0.8];
-    picks.forEach((_, index) => positions.push({ x: ix, y: ys[index] }));
-    dishPos = { x: width * 0.75, y: height * 0.5 };
-  } else {
-    const iy = 64;
-    const xs = picks.length === 2 ? [width * 0.3, width * 0.7] : [width * 0.18, width * 0.5, width * 0.82];
-    picks.forEach((_, index) => positions.push({ x: xs[index], y: iy }));
-    dishPos = { x: width * 0.5, y: height * 0.72 };
-  }
-  nodes.forEach((node, index) => {
-    if (positions[index]) setCenter(node, positions[index].x, positions[index].y);
-  });
-  if (dishEl) setCenter(dishEl, dishPos.x, dishPos.y);
-  if (!svg) return;
-  const paths = [];
-  for (let i = 0; i < positions.length - 1; i += 1) {
-    const a = positions[i];
-    const b = positions[i + 1];
-    paths.push(`<path class="graph-edge--pair" d="M ${a.x} ${a.y} L ${b.x} ${b.y}"/>`);
-  }
-  if (dish) {
-    for (const point of positions) {
-      paths.push(`<path class="graph-edge--dish" d="${curvePath(point.x, point.y, dishPos.x, dishPos.y)}"/>`);
+  } else if (hasFocus) {
+    for (const edge of layout.edges) {
+      if (pickSet.has(edge.ingredientKey)) activeDishes.add(edge.dishId);
+    }
+    for (const edge of layout.edges) {
+      if (activeDishes.has(edge.dishId)) activeIngredients.add(edge.ingredientKey);
     }
   }
-  svg.innerHTML = paths.join('');
+
+  const positionById = new Map(layout.nodes.map((node) => [node.id, node]));
+  const edgesHtml = layout.edges
+    .map((edge) => {
+      const a = positionById.get(edge.source);
+      const b = positionById.get(edge.target);
+      if (!a || !b) return '';
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const x1 = a.x + ux * (a.radius + 2);
+      const y1 = a.y + uy * (a.radius + 2);
+      const x2 = b.x - ux * (b.radius + 2);
+      const y2 = b.y - uy * (b.radius + 2);
+      const isBest = Boolean(bestDishId) && edge.dishId === bestDishId;
+      const touchesPick = pickSet.has(edge.ingredientKey) && (bestDishId ? edge.dishId === bestDishId : activeDishes.has(edge.dishId));
+      const active = hasFocus && (isBest || touchesPick);
+      const classes = ['gedge'];
+      if (isBest) classes.push('is-best');
+      else if (active) classes.push('is-active');
+      if (hasFocus && !active) classes.push('is-dim');
+      return `<path class="${classes.join(' ')}" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" data-edge-ingredient="${escapeHtml(edge.ingredientKey)}" data-edge-dish="${escapeHtml(edge.dishId)}"/>`;
+    })
+    .join('');
+
+  const nodeRank = (node) => {
+    if (node.type === 'dish') return node.dishId === bestDishId ? 4 : 1;
+    return pickSet.has(node.key) ? 3 : 0;
+  };
+  const orderedNodes = [...layout.nodes].sort((a, b) => nodeRank(a) - nodeRank(b));
+  const nodeParts = [];
+  const labelParts = [];
+  for (const node of orderedNodes) {
+    const isDish = node.type === 'dish';
+    const isSelected = !isDish && pickSet.has(node.key);
+    const isBest = isDish && node.dishId === bestDishId;
+    const isActive = isDish ? activeDishes.has(node.dishId) : activeIngredients.has(node.key);
+    const classes = ['gnode', isDish ? 'gnode--dish' : 'gnode--ingredient'];
+    if (isDish) classes.push(`theme-${node.theme}`);
+    if (isActive) classes.push('is-active');
+    else if (hasFocus) classes.push('is-dim');
+    if (isSelected) classes.push('is-selected');
+    if (isBest) classes.push('is-best');
+    const aria = isDish
+      ? `${node.label}. Dish. Open recipe.`
+      : `${node.label}. Ingredient. ${isSelected ? 'Selected. Activate to remove.' : 'Activate to add.'}`;
+    const actionAttrs = isDish
+      ? `data-open-recipe="${escapeHtml(node.dishId)}"`
+      : `data-ingredient="${escapeHtml(node.key)}"`;
+    const emojiSize = layout.compact ? (isDish ? 19 : 13) : (isDish ? 28 : 17);
+    nodeParts.push(`<g class="${classes.join(' ')}" transform="translate(${node.x} ${node.y})" data-graph-node="${isDish ? 'dish' : 'ingredient'}" data-node-id="${escapeHtml(node.id)}" ${actionAttrs} role="button" tabindex="0" aria-label="${escapeHtml(aria)}"${isDish ? '' : ` aria-pressed="${isSelected}"`}>
+        <title>${escapeHtml(node.label)}${isDish ? ' — dish' : ' — ingredient'}</title>
+        <circle class="gnode-halo" r="${node.radius + (layout.compact ? 5 : 7)}"/>
+        <circle class="gnode-disc" r="${node.radius}"/>
+        <text class="gnode-emoji" x="0" y="0" text-anchor="middle" dominant-baseline="central" style="font-size:${emojiSize}px">${escapeHtml(node.emoji)}</text>
+      </g>`);
+
+    const labelY = node.radius + (layout.compact ? 14 : 17) + (isDish ? 2 : 0);
+    const labelSvg = isDish
+      ? `<text class="gnode-label gnode-label--dish" x="0" y="${labelY}" text-anchor="middle">${dishLabelLines(node.label)
+          .map((line, index) => `<tspan x="0" dy="${index === 0 ? '0' : '1.05em'}">${escapeHtml(line)}</tspan>`)
+          .join('')}</text>`
+      : `<text class="gnode-label" x="0" y="${labelY}" text-anchor="middle">${escapeHtml(truncateLabel(node.label, layout.compact ? 12 : 16))}</text>`;
+    const labelClasses = ['glabel', isDish ? 'glabel--dish' : 'glabel--ingredient'];
+    if (isActive) labelClasses.push('is-active');
+    else if (hasFocus) labelClasses.push('is-dim');
+    if (isSelected) labelClasses.push('is-selected');
+    if (isBest) labelClasses.push('is-best');
+    labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})">${labelSvg}</g>`);
+  }
+
+  el.graphStage.classList.toggle('is-compact', layout.compact);
+  el.graphStage.innerHTML = `<svg class="graph-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Graph of ${dishCount} sample dishes linked to ${ingredientCount} ingredients">
+    <g class="graph-viewport" transform="translate(${graphView.tx.toFixed(1)} ${graphView.ty.toFixed(1)}) scale(${graphView.scale.toFixed(3)})">
+      <g class="graph-edges" aria-hidden="true">${edgesHtml}</g>
+      <g class="graph-nodes">${nodeParts.join('')}</g>
+      <g class="graph-labels" aria-hidden="true">${labelParts.join('')}</g>
+    </g>
+  </svg>`;
+  lastStageWidth = width;
+  lastStageHeight = height;
 }
 
 function renderStudio(options = {}) {
@@ -507,7 +584,7 @@ function renderStudio(options = {}) {
     const chip = Array.from(el.picker.querySelectorAll('[data-ingredient]')).find((node) => node.dataset.ingredient === focusIngredient);
     focusElement(chip);
   }
-  if (focusCustom && !el.customInput.disabled) focusElement(el.customInput);
+  if (focusCustom) focusElement(el.customInput);
   if (focusRecipeButton) focusElement(el.matchPanel.querySelector('[data-open-recipe]'));
   if (shouldAnnounce) announceMatch();
 }
@@ -533,10 +610,6 @@ function toggleIngredient(key) {
     renderStudio({ focusIngredient: key, shouldAnnounce: true });
     return;
   }
-  if (state.selectedIngredients.length >= LIMITS.ingredients) {
-    showIngredientError('Three ingredients is the limit. Remove one first.');
-    return;
-  }
   const ingredient = ingredientFromKey(key);
   if (!ingredient.key || state.selectedIngredients.some((item) => item.key === ingredient.key)) return;
   state.selectedIngredients.push(ingredient);
@@ -553,10 +626,6 @@ function handleCustomIngredientSubmit(event) {
   if (!text) {
     showIngredientError('Type an ingredient first.');
     focusElement(el.customInput);
-    return;
-  }
-  if (state.selectedIngredients.length >= LIMITS.ingredients) {
-    showIngredientError('Three ingredients is the limit. Remove one first.');
     return;
   }
   const key = normalizeIngredient(text);
@@ -576,13 +645,12 @@ function handleCustomIngredientSubmit(event) {
   state.preferredDishId = null;
   el.customInput.value = '';
   clearIngredientError();
-  const atLimit = state.selectedIngredients.length >= LIMITS.ingredients;
-  renderStudio({ focusIngredient: atLimit ? ingredient.key : null, focusCustom: !atLimit, shouldAnnounce: true });
+  renderStudio({ focusCustom: true, shouldAnnounce: true });
 }
 
 function applyPairing(rawKeys) {
   const keys = rawKeys.split('|').filter(Boolean);
-  state.selectedIngredients = keys.map((key) => ingredientFromKey(key)).filter((item) => item.key).slice(0, LIMITS.ingredients);
+  state.selectedIngredients = keys.map((key) => ingredientFromKey(key)).filter((item) => item.key);
   state.preferredDishId = null;
   clearIngredientError();
   renderStudio({ shouldAnnounce: true });
@@ -1135,12 +1203,82 @@ function handleSubmitRecipe(event) {
 
 function bindEvents() {
   el.studioShell.addEventListener('click', (event) => {
+    const zoomButton = event.target.closest?.('[data-graph-zoom]');
+    if (zoomButton) {
+      zoomGraph(zoomButton.dataset.graphZoom === 'in' ? 1.22 : 1 / 1.22);
+      return;
+    }
+    if (event.target.closest?.('[data-graph-reset]')) {
+      resetGraphView();
+      return;
+    }
     const target = event.target.closest?.('[data-ingredient], [data-pairing], [data-choose-dish]');
     if (!target) return;
     if (target.dataset.ingredient) toggleIngredient(target.dataset.ingredient);
     else if (target.dataset.pairing) applyPairing(target.dataset.pairing);
     else if (target.dataset.chooseDish) chooseDish(target.dataset.chooseDish);
   });
+
+  el.graphStage.addEventListener(
+    'click',
+    (event) => {
+      if (!graphView.suppressClick) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+  el.graphStage.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const node = event.target.closest?.('[data-graph-node]');
+    if (!node) return;
+    event.preventDefault();
+    node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+  el.graphStage.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    graphView.dragging = true;
+    graphView.moved = false;
+    graphView.pointerId = event.pointerId;
+    graphView.startX = event.clientX;
+    graphView.startY = event.clientY;
+    graphView.originX = graphView.tx;
+    graphView.originY = graphView.ty;
+  });
+  el.graphStage.addEventListener('pointermove', (event) => {
+    if (!graphView.dragging || event.pointerId !== graphView.pointerId) return;
+    const dx = event.clientX - graphView.startX;
+    const dy = event.clientY - graphView.startY;
+    if (!graphView.moved && Math.hypot(dx, dy) > 5) {
+      graphView.moved = true;
+      el.graphStage.classList.add('is-dragging');
+      try {
+        el.graphStage.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture can fail if the pointer already ended.
+      }
+    }
+    if (!graphView.moved) return;
+    graphView.tx = graphView.originX + dx;
+    graphView.ty = graphView.originY + dy;
+    applyGraphTransform();
+  });
+  const endGraphDrag = (event) => {
+    if (!graphView.dragging || (event && event.pointerId !== graphView.pointerId)) return;
+    const wasMoved = graphView.moved;
+    graphView.dragging = false;
+    graphView.moved = false;
+    graphView.pointerId = null;
+    el.graphStage.classList.remove('is-dragging');
+    if (wasMoved) {
+      graphView.suppressClick = true;
+      window.setTimeout(() => {
+        graphView.suppressClick = false;
+      }, 120);
+    }
+  };
+  el.graphStage.addEventListener('pointerup', endGraphDrag);
+  el.graphStage.addEventListener('pointercancel', endGraphDrag);
   el.customForm.addEventListener('submit', handleCustomIngredientSubmit);
   el.customInput.addEventListener('input', () => {
     if (!el.ingredientError.hidden) clearIngredientError();
@@ -1259,11 +1397,16 @@ function start() {
   renderStudio();
   if ('ResizeObserver' in window) {
     new ResizeObserver(() => {
-      if (currentGraph.mode !== 'empty') drawGraph();
+      const width = el.graphStage.clientWidth;
+      const height = el.graphStage.clientHeight;
+      if (!width || !height || (width === lastStageWidth && height === lastStageHeight)) return;
+      renderGraph();
     }).observe(el.graphStage);
   }
   window.addEventListener('resize', () => {
-    if (currentGraph.mode !== 'empty') drawGraph();
+    const width = el.graphStage.clientWidth;
+    const height = el.graphStage.clientHeight;
+    if (width && height && (width !== lastStageWidth || height !== lastStageHeight)) renderGraph();
   });
   registerServiceWorker();
 }

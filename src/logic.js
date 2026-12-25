@@ -68,11 +68,12 @@ export function normalizeIngredient(value) {
 }
 
 // A dish matches only when every selected ingredient is used by that dish.
-// The selection must have 2 or 3 ingredients. Results put simpler dishes first.
+// The selection must have at least 2 ingredients; there is no upper limit.
+// Results put dishes that need fewer extra ingredients first.
 export function findDishMatches(dishes, selectedKeys) {
   if (!Array.isArray(dishes) || !Array.isArray(selectedKeys)) return [];
   const keys = [...new Set(selectedKeys.map(normalizeIngredient).filter(Boolean))];
-  if (keys.length < 2 || keys.length > 3) return [];
+  if (keys.length < 2) return [];
   const matches = [];
   for (const dish of dishes) {
     const ingredients = Array.isArray(dish.ingredients) ? dish.ingredients : [];
@@ -83,6 +84,196 @@ export function findDishMatches(dishes, selectedKeys) {
     matches.push({ dish, matched, missing });
   }
   return matches.sort((a, b) => a.missing.length - b.missing.length || a.dish.name.localeCompare(b.dish.name));
+}
+
+// Build the sample graph from recipes: one node per dish, one node per
+// ingredient used by at least one dish, and one edge for each use.
+export function buildFlavourGraph(dishes, catalog = []) {
+  if (!Array.isArray(dishes)) return { nodes: [], edges: [] };
+  const catalogByKey = new Map(
+    (Array.isArray(catalog) ? catalog : [])
+      .map((item) => [normalizeIngredient(item?.key ?? item?.name), item])
+      .filter(([key]) => key),
+  );
+  const nodes = [];
+  const edges = [];
+  const ingredientNodes = new Map();
+  const dishNodes = new Set();
+  for (const dish of dishes) {
+    if (!dish || typeof dish !== 'object' || typeof dish.id !== 'string' || !dish.id) continue;
+    const dishNodeId = `dish:${dish.id}`;
+    if (!dishNodes.has(dishNodeId)) {
+      dishNodes.add(dishNodeId);
+      nodes.push({
+        id: dishNodeId,
+        type: 'dish',
+        dishId: dish.id,
+        label: cleanText(dish.name, 60) || 'Untitled dish',
+        emoji: cleanText(dish.emoji, 8) || '🍲',
+        theme: cleanText(dish.theme, 20) || 'saffron',
+      });
+    }
+    const seen = new Set();
+    const ingredients = Array.isArray(dish.ingredients) ? dish.ingredients : [];
+    for (const ingredient of ingredients) {
+      const key = normalizeIngredient(ingredient?.name ?? ingredient?.label);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const ingredientId = `ingredient:${key}`;
+      if (!ingredientNodes.has(key)) {
+        const catalogItem = catalogByKey.get(key);
+        const node = {
+          id: ingredientId,
+          type: 'ingredient',
+          key,
+          label: cleanText(catalogItem?.name ?? ingredient?.label ?? ingredient?.name ?? key, 32) || titleCase(key),
+          emoji: cleanText(catalogItem?.emoji, 8) || '✦',
+        };
+        ingredientNodes.set(key, node);
+        nodes.push(node);
+      }
+      edges.push({ id: `${ingredientId}->${dishNodeId}`, source: ingredientId, target: dishNodeId, ingredientKey: key, dishId: dish.id });
+    }
+  }
+  return { nodes, edges };
+}
+
+// Deterministic force-directed layout for the ingredient/dish graph.
+// It returns new positioned nodes and leaves the input graph unchanged.
+export function layoutFlavourGraph(graph, width, height) {
+  const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+  const edges = Array.isArray(graph?.edges) ? graph.edges : [];
+  const w = Math.max(320, Math.round(Number(width) || 1200));
+  const h = Math.max(320, Math.round(Number(height) || 720));
+  const compact = w < 600;
+  const count = nodes.length;
+  if (count === 0) return { width: w, height: h, compact, nodes: [], edges: [] };
+
+  const padding = compact ? 22 : 52;
+  const dishRadius = compact ? 23 : 38;
+  const ingredientRadius = compact ? 13 : 22;
+  const radiusOf = (node) => (node.type === 'dish' ? dishRadius : ingredientRadius);
+  const innerWidth = Math.max(40, w - padding * 2);
+  const innerHeight = Math.max(40, h - padding * 2);
+  const centerX = w / 2;
+  const centerY = h / 2;
+  const seed = (i, salt) => {
+    const value = Math.sin((i + 1) * 12.9898 + salt * 78.233) * 43758.5453;
+    return value - Math.floor(value);
+  };
+  const ideal = Math.sqrt((innerWidth * innerHeight) / count) * 0.88;
+  const sim = nodes.map((node, index) => {
+    const angle = index * 2.399963229728653 + (seed(index, 1) - 0.5) * 0.9;
+    const spread = Math.sqrt((index + 0.8) / count);
+    return {
+      ...node,
+      x: centerX + Math.cos(angle) * spread * innerWidth * 0.43,
+      y: centerY + Math.sin(angle) * spread * innerHeight * 0.42,
+      vx: 0,
+      vy: 0,
+      radius: radiusOf(node),
+    };
+  });
+  const indexById = new Map(sim.map((node, index) => [node.id, index]));
+  const links = edges
+    .map((edge) => ({ a: indexById.get(edge.source), b: indexById.get(edge.target) }))
+    .filter((link) => Number.isInteger(link.a) && Number.isInteger(link.b));
+
+  const iterations = 700;
+  const cooling = 0.993;
+  const gravity = 0.032;
+  let temperature = Math.max(w, h) * 0.12;
+
+  for (let step = 0; step < iterations; step += 1) {
+    for (const node of sim) {
+      node.vx = 0;
+      node.vy = 0;
+    }
+
+    for (let i = 0; i < count; i += 1) {
+      const a = sim[i];
+      for (let j = i + 1; j < count; j += 1) {
+        const b = sim[j];
+        let dx = a.x - b.x;
+        let dy = a.y - b.y;
+        let distSq = dx * dx + dy * dy;
+        if (distSq < 0.01) {
+          dx = (seed(i + j * 7, 5) - 0.5) * 0.8 || 0.4;
+          dy = (seed(j + i * 3, 6) - 0.5) * 0.8 || 0.3;
+          distSq = dx * dx + dy * dy;
+        }
+        const dist = Math.sqrt(distSq);
+        const ux = dx / dist;
+        const uy = dy / dist;
+        let force = ((ideal * ideal) / dist) * 0.012;
+        const minDistance = a.radius + b.radius + 16;
+        if (dist < minDistance) force += (minDistance - dist) * 0.8;
+        a.vx += ux * force;
+        a.vy += uy * force;
+        b.vx -= ux * force;
+        b.vy -= uy * force;
+      }
+    }
+
+    for (const link of links) {
+      const a = sim[link.a];
+      const b = sim[link.b];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.max(0.1, Math.sqrt(dx * dx + dy * dy));
+      const force = (dist - ideal) * 0.1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      a.vx += ux * force;
+      a.vy += uy * force;
+      b.vx -= ux * force;
+      b.vy -= uy * force;
+    }
+
+    for (const node of sim) {
+      node.vx += (centerX - node.x) * gravity;
+      node.vy += (centerY - node.y) * gravity;
+      const speed = Math.hypot(node.vx, node.vy);
+      if (speed > 0.001) {
+        const move = Math.min(speed, temperature);
+        node.x += (node.vx / speed) * move;
+        node.y += (node.vy / speed) * move;
+      }
+      node.x = Math.min(w - padding - node.radius, Math.max(padding + node.radius, node.x));
+      node.y = Math.min(h - padding - node.radius, Math.max(padding + node.radius, node.y));
+    }
+    temperature *= cooling;
+  }
+
+  // Spread the settled network to fill the stage. This keeps the graph large
+  // and readable on narrow screens without changing its shape.
+  const insetX = compact ? 34 : 64;
+  const insetY = compact ? 26 : 54;
+  const minX = Math.min(...sim.map((node) => node.x));
+  const maxX = Math.max(...sim.map((node) => node.x));
+  const minY = Math.min(...sim.map((node) => node.y));
+  const maxY = Math.max(...sim.map((node) => node.y));
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const targetWidth = Math.max(1, w - insetX * 2);
+  const targetHeight = Math.max(1, h - insetY * 2);
+  const fitted = sim.map((node) => ({
+    ...node,
+    x: insetX + ((node.x - minX) / spanX) * targetWidth,
+    y: insetY + ((node.y - minY) / spanY) * targetHeight,
+  }));
+
+  return {
+    width: w,
+    height: h,
+    compact,
+    nodes: fitted.map(({ vx, vy, ...node }) => ({
+      ...node,
+      x: Math.round(node.x * 10) / 10,
+      y: Math.round(node.y * 10) / 10,
+    })),
+    edges,
+  };
 }
 
 export function searchDishes(dishes, query) {

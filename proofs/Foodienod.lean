@@ -4,7 +4,7 @@
 This file is a small Lean 4 model of the pure rules in `src/logic.js`.
 It proves structural properties that do not depend on the browser:
 
-* a matching selection has 2 or 3 picks and every pick is used by the dish;
+* a matching selection has at least 2 picks and every pick is used by the dish;
 * sanitized stored ids come from the stored list and the allow-list, and
   sanitizing never grows a list;
 * clamped text never exceeds its limit;
@@ -17,8 +17,8 @@ and the browser smoke run. All assumptions are listed in `doc/assumptions.md`.
 
 namespace Foodienod
 
-/-- The allowed size of an ingredient selection: two or three picks. -/
-def ValidSelection (n : Nat) : Prop := 2 ≤ n ∧ n ≤ 3
+/-- The allowed size of an ingredient selection: two or more picks. -/
+def ValidSelection (n : Nat) : Prop := 2 ≤ n
 
 /-- Every pick is present in the dish's ingredient list. -/
 def AllPicksUsed {α : Type} (picks ingredients : List α) : Prop :=
@@ -29,19 +29,20 @@ def DishMatches {α : Type} (picks ingredients : List α) : Prop :=
   ValidSelection picks.length ∧ AllPicksUsed picks ingredients
 
 theorem match_has_valid_size {α : Type} {picks ingredients : List α}
-    (h : DishMatches picks ingredients) : 2 ≤ picks.length ∧ picks.length ≤ 3 :=
+    (h : DishMatches picks ingredients) : 2 ≤ picks.length :=
   h.1
 
 theorem match_uses_every_pick {α : Type} {picks ingredients : List α}
     (h : DishMatches picks ingredients) : ∀ pick ∈ picks, pick ∈ ingredients :=
   h.2
 
-/-- A selection of four or more picks cannot satisfy the match rule. -/
-theorem four_picks_do_not_match {α : Type} {picks ingredients : List α}
-    (hsize : 4 ≤ picks.length) : ¬ DishMatches picks ingredients := by
-  intro h
-  have hle := (match_has_valid_size h).2
-  omega
+/-- Four picks can satisfy the match rule when the dish uses all four. -/
+theorem four_picks_can_match : DishMatches (α := Nat) [1, 2, 3, 4] [1, 2, 3, 4] := by
+  constructor
+  · unfold ValidSelection
+    decide
+  · intro pick hp
+    exact hp
 
 /-- Model of `sanitizeIds`: keep stored ids that appear in the allow-list. -/
 def sanitize {α : Type} [DecidableEq α] (allowed xs : List α) : List α :=

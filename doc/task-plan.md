@@ -25,7 +25,7 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Capture P-001 to P-012 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
+| 1 | Capture P-001 to P-014 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
 | 2 | Log decisions in prompt order | Product / engineering | `doc/thinking-log.md`, `doc/decisions.md` | Done |
 | 3 | Make every assumption explicit | Product / engineering | `doc/assumptions.md` | Done |
 
@@ -42,7 +42,7 @@ What is ready instead:
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
 | 7 | Model core rules in Lean 4 and prove invariants | Formal methods | `proofs/Foodienod.lean` | Done |
-| 8 | Write unit tests for every exported helper in `src/logic.js` | QA / engineering | `tests/logic.test.js` (9 tests) | Done |
+| 8 | Write unit tests for every exported helper in `src/logic.js` | QA / engineering | `tests/logic.test.js` (11 tests) | Done |
 | 9 | Document proof coverage and limits | Formal methods / docs | `proofs/README.md`, `doc/assumptions.md` | Done |
 
 ### Phase 3 — Experience build (Done)
@@ -50,7 +50,7 @@ What is ready instead:
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
 | 10 | Build hero, recipe finder, and classy responsive visual system | Design / frontend | `index.html`, `assets/styles.css`, `assets/sections.css` | Done |
-| 11 | Build ingredient studio: chips, custom input, 3-pick limit, SVG graph, dish panel, alternatives | Frontend | `#studio`, `src/app.js` | Done |
+| 11 | Build ingredient studio: full sample graph (11 dishes, 46 ingredients, 80 links), selectable graph nodes, chips, custom input, 2+ picks with no cap, pan/zoom, dish panel, alternatives | Frontend | `#studio`, `src/app.js` | Done |
 | 12 | Build shared recipe dialog with ingredients, steps, origin, story | Frontend / content | `#recipe-dialog` | Done |
 | 13 | Build search with keyboard support and shared recipe opening | Frontend | `#dish-search`, `src/app.js` | Done |
 | 14 | Build Popular/New feed, composer, likes, chef backing, chef highlights | Frontend / community | `#community`, `src/app.js` | Done |
@@ -62,11 +62,11 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 18 | Run syntax checks and 9 unit tests | QA | `npm run check` | Done |
+| 18 | Run syntax checks and 11 unit tests | QA | `npm run check` | Done |
 | 19 | Run Lean proof check | Formal methods | `npm run proof` | Done |
 | 20 | Run headless browser smoke: graph, dialog, search, note, recipe submit, offers, persistence, overflow, console errors | QA | `doc/verification.md` | Done |
 | 21 | Capture and review desktop/mobile/graph/dialog screenshots | Design / QA | `doc/screenshots/` | Done |
-| 22 | Initialise local Git commit | Engineering | `git log -1` | Done |
+| 22 | Commit locally on `main` (baseline + graph update) | Engineering | `git log -1` | Done |
 | 23 | Push to GitHub | Engineering | Remote push | **Blocked** — no login or remote |
 | 24 | Distribute tasks to online boards | Project management | Board cards | **Blocked** — no board connected |
 
