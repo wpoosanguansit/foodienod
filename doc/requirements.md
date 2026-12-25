@@ -1,6 +1,6 @@
 # Requirements Log
 
-This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-013`, and keep the numbering sequential.
+This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-016`, and keep the numbering sequential.
 
 - "doc folder" means the `doc/` directory at the project root. This is assumption A-002 in `doc/assumptions.md`.
 - Status key: **Done** (built and checked here), **Partial** (part is built, gap is stated), **Blocked** (cannot complete with the current tools or access), **Planned** (recorded for a later phase).
@@ -29,10 +29,11 @@ This file records every user prompt in order, with the requirements taken from i
 | R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 11 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
 | R19 | Make every assumption explicit | P-010 | Done | `doc/assumptions.md` |
 | R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011 | Partial / Blocked | Plan and board-ready CSV are complete; no connected task board was available |
-| R21 | Always push code to the GitHub repo | P-012 | Blocked | Local Git repo initialized and committed; `gh` is not authenticated and no remote exists |
+| R21 | Always push code to the GitHub repo | P-012, P-015 | Done | Public repo https://github.com/wpoosanguansit/foodienod; `origin` set; `main` pushed and tracks `origin/main` |
 | R22 | The ingredient graph is a real node-link network that takes up most of the page | P-013 | Done | Full-width studio graph (86vh tall on desktop, 70vh on mobile) with 57 sample nodes and 80 edges, pan, zoom, fit, and legend |
 | R23 | Fill the graph with sample data | P-013 | Done | Graph is built from all 11 sample dishes, 46 ingredients, and 80 dish-ingredient links; user recipes add to it |
 | R24 | The user can select 2 or more ingredients to get to the dish | P-014 | Done | Ingredient nodes are clickable; 2, 3, or 4 picks that a dish uses produce the dish; no upper limit; every pick must be used |
+| R25 | The code is visible on GitHub in a repository the user can open | P-015 | Done | `https://github.com/wpoosanguansit/foodienod` is public; `main` at `4099d8e` matches the local branch |
 
 ## Gaps and interpretations
 
@@ -41,7 +42,7 @@ This file records every user prompt in order, with the requirements taken from i
 - **R18 (Lean proofs).** Lean is installed and `proofs/Foodienod.lean` proves the core rules around selection size, matching, ID sanitizing, text limits, toggling, and search filtering. DOM, CSS, graph layout, and browser API code cannot be directly proved in this Lean model. Unit tests and browser checks cover those parts. See assumption A-014, A-025 and `proofs/README.md`.
 - **P-003 vs P-014 (selection size).** P-003 originally kept picks to 2 or 3. P-014 asks for 2 or more. The upper limit is removed: a dish matches when it uses every pick and there are at least 2 picks. Assumption A-026 records this change.
 - **R20 (board distribution).** No task-board tool or CLI was found in the environment, and `gh` is not authenticated. The plan, task list, and ready-to-import CSV are in `doc/task-plan.md` and `doc/board-tasks.csv`. Nothing was sent to unrelated terminal sessions.
-- **R21 (GitHub push).** There was no Git repository, no remote, and no GitHub login or token at the start. A local commit was made. The push command is recorded in `doc/verification.md` and the final handoff.
+- **R21 (GitHub push).** At first there was no Git repository, no remote, and no GitHub login or token. Local commits were made. In P-015 the user completed the GitHub device login, the public repository `wpoosanguansit/foodienod` was created, `origin` was added, and `main` was pushed. See T-011.
 
 ## P-001 — Start the Foodienod project and document it
 
@@ -269,6 +270,22 @@ This file records every user prompt in order, with the requirements taken from i
   - AC43. The count pill shows progress toward the 2-pick minimum and then the selected count; chips never disable at a cap.
   - AC44. Lean, unit tests, and browser checks reflect the new 2+ rule.
 - **Result:** Done. A graph-node click selects 2 ingredients for Margherita Pizza, and 4 graph picks (pizza dough, tomato, mozzarella, basil) still match it. See T-010 and `doc/verification.md`.
+
+## P-015 — Push the code to GitHub
+
+- **Date:** 2026-12-25
+- **Prompt (in order):**
+  > i don't see the code on github.
+  > where is the code for login?
+  > done
+- **Context:** The user completed the GitHub device login that the assistant started with `gh auth login --web`.
+- **Requirement taken from these prompts:**
+  - R25. The code is visible on GitHub in a repository the user can open.
+- **Acceptance criteria:**
+  - AC45. A GitHub repository exists and the user can open it in a browser.
+  - AC46. `origin` points at that repository, and `main` tracks `origin/main`.
+  - AC47. The remote `main` commit matches the local `main` commit.
+- **Result:** Done. Logged in as `wpoosanguansit`; created public repo `foodienod`; pushed `main` (`5d0bc9d`, `4099d8e`) to `https://github.com/wpoosanguansit/foodienod`; `git ls-remote origin` and `git status -sb` agree. See T-011 and `doc/verification.md`.
 
 ## Coverage and gaps
 

@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-013 and P-014)
+- **Date:** 2026-12-25 (updated after P-013, P-014, and P-015)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -129,8 +129,8 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-014 in order with prompt quotes and R1–R24 mapped to status and evidence.
-- `doc/thinking-log.md` has T-001 to T-010 in order.
+- `doc/requirements.md` has P-001 to P-015 in order with prompt quotes and R1–R25 mapped to status and evidence.
+- `doc/thinking-log.md` has T-001 to T-011 in order.
 - `doc/assumptions.md` has A-001 to A-026 (A-006 note and A-026 record the move from 2–3 picks to 2+ picks).
 - `doc/decisions.md` has D-001 to D-018.
 - `doc/task-plan.md` and `doc/board-tasks.csv` still contain the plan and 27 task rows.
@@ -140,7 +140,7 @@ Visual findings after the final layout tuning:
 
 | Item | Status | Reason / next step |
 | --- | --- | --- |
-| GitHub push | **Blocked** | `gh auth status` reports no login; `GH_TOKEN`/`GITHUB_TOKEN` are absent; no remote exists. Local Git commits created. Next: `gh auth login`, add the correct `origin` URL, then `git push -u origin main`. |
+| GitHub push | **Done (P-015)** | User completed the device login. Public repo created at https://github.com/wpoosanguansit/foodienod; `origin` set; `main` pushed and tracks `origin/main`. `git ls-remote origin` shows `4099d8e` on `refs/heads/main`, the same as local `HEAD`; `git status -sb` shows no local changes. |
 | Task-board distribution | **Blocked** | No board CLI or board tool was available; Rex sessions are terminal workspaces and were left unchanged. Import `doc/board-tasks.csv` once a board is connected. |
 | PWA install and offline mode on a physical phone | Not checked | Service worker registration and cache v2 were verified on localhost. The actual install prompt, standalone launch, and offline reload on physical iOS/Android devices were not exercised. |
 | Safari, Firefox, and older browsers | Not checked | Only headless Chrome was tested. |
@@ -150,9 +150,11 @@ Visual findings after the final layout tuning:
 | Clipboard success in every context | Not checked in this run | The copy button and fallback path were exercised in the earlier baseline run; clipboard contents were not asserted. |
 | Lean proofs for DOM/UI code or graph layout | Not claimed | Lean covers the pure rule model only. See assumptions A-014, A-015, and A-025. |
 
-## 7. Local Git state
+## 7. Git and GitHub state
 
-- The project is a Git repository on branch `main`.
+- The project is a Git repository on branch `main`, tracking `origin/main`.
 - Baseline commit: `5d0bc9d` (initial prototype and docs).
-- The P-013/P-014 graph update is committed locally after these checks. Final commit hash: run `git log -1 --oneline` in the project root.
-- Remote: not configured.
+- Graph update commit: `4099d8e` (large sample graph and 2+ picks). Both are pushed.
+- Remote: `origin` = `https://github.com/wpoosanguansit/foodienod.git`.
+- Repository: public, `https://github.com/wpoosanguansit/foodienod`, default branch `main`.
+- Login: GitHub CLI as `wpoosanguansit` through device login; token is stored in the system keyring and refreshes automatically.

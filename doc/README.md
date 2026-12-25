@@ -2,8 +2,8 @@
 
 This folder is the home for the project records. Read in this order:
 
-1. **`requirements.md`** — every prompt in order (P-001 to P-014), the requirements taken from each, status, and coverage gaps.
-2. **`thinking-log.md`** — sequential design notes (T-001 to T-010): options, choices, reasons, and what changed when new prompts arrived.
+1. **`requirements.md`** — every prompt in order (P-001 to P-015), the requirements taken from each, status, and coverage gaps.
+2. **`thinking-log.md`** — sequential design notes (T-001 to T-011): options, choices, reasons, and what changed when new prompts arrived.
 3. **`assumptions.md`** — explicit assumptions A-001 to A-026, including the exact scope of the Lean proofs and mobile support.
 4. **`decisions.md`** — durable decisions D-001 to D-018, architecture, storage keys, graph rule, and responsive breakpoints.
 5. **`task-plan.md`** — step-by-step execution plan, board lanes, task ownership, dependencies, and the board-distribution status.
@@ -19,7 +19,7 @@ This folder is the home for the project records. Read in this order:
 - **Run:** `npm start`, then open `http://127.0.0.1:4173/`.
 - **Checks:** `npm run check` and `npm run proof`.
 - **Status of P-011 (boards):** plan and CSV done; distribution blocked because no task board is connected. See `task-plan.md`.
-- **Status of P-012 (GitHub push):** local commits made; push blocked because `gh` is not authenticated and no remote exists. See `verification.md`.
+- **Status of P-012 (GitHub push):** done in P-015. Public repo https://github.com/wpoosanguansit/foodienod; `main` pushed and tracks `origin/main`. See `verification.md`.
 
 ## Documentation conventions
 
@@ -38,4 +38,4 @@ This folder is the home for the project records. Read in this order:
 5. Implement the smallest change that satisfies the prompt.
 6. Run `npm run check` and `npm run proof`; run the browser smoke if UI changed.
 7. Update `verification.md` with what you saw and what you could not check.
-8. Commit, and push to GitHub once authentication and the remote exist.
+8. Commit, and push to GitHub (`git push`; `origin` is configured).

@@ -76,14 +76,14 @@ If storage is unavailable, the app still works in memory for the session.
 - No accounts, backend, real multi-user sync, payments, moderation, or real offer redemption yet.
 - Mobile is delivered as a responsive installable PWA, not a native store app.
 - “Lean proofs for all code” is handled in layers: Lean proofs for the pure rule model, JS unit tests for every exported pure helper (including graph building and layout), and headless browser checks for UI integration. DOM/CSS/browser APIs and the force layout are not formally proved in Lean. See `doc/assumptions.md` (A-014, A-015, A-025) and `proofs/README.md`.
-- GitHub push and external board distribution are blocked in this environment (no GitHub login/remote; no board integration). See `doc/verification.md` and `doc/task-plan.md`.
+- The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`). External board distribution is still blocked because no task-board integration is connected. See `doc/verification.md` and `doc/task-plan.md`.
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-014, requirements R1–R24, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — thinking/decision log T-001 to T-010.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-015, requirements R1–R25, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — thinking/decision log T-001 to T-011.
 - [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-026.
 - [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-018 and architecture.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step execution plan, owners, board status.

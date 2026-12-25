@@ -9,7 +9,7 @@ This is the execution plan for Foodienod. It separates what is done in the proto
 What was checked on 2026-12-25:
 
 - Task-board CLIs: `linear`, `trello`, `notion`, `asana`, `clickup`, and `jira` were not installed on this machine.
-- `gh` is installed at `/opt/homebrew/bin/gh`, but `gh auth status` reports: “You are not logged into any GitHub hosts.” No GitHub Projects board can be reached.
+- `gh` is installed at `/opt/homebrew/bin/gh`. At first `gh` was not logged in. In P-015 the user logged in and the repository `https://github.com/wpoosanguansit/foodienod` was pushed. No task board was named or connected yet, so tasks are still not distributed.
 - Rex is online with three terminal sessions: `amber-marsh`, `dusty-reef`, and `Tutor` (this session). They are terminal workspaces, not task boards. Nothing was posted into them, so unrelated work was not changed.
 - No task-board tool is exposed in this Freebuff session.
 
@@ -25,7 +25,7 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Capture P-001 to P-014 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
+| 1 | Capture P-001 to P-015 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
 | 2 | Log decisions in prompt order | Product / engineering | `doc/thinking-log.md`, `doc/decisions.md` | Done |
 | 3 | Make every assumption explicit | Product / engineering | `doc/assumptions.md` | Done |
 
@@ -67,7 +67,7 @@ What is ready instead:
 | 20 | Run headless browser smoke: graph, dialog, search, note, recipe submit, offers, persistence, overflow, console errors | QA | `doc/verification.md` | Done |
 | 21 | Capture and review desktop/mobile/graph/dialog screenshots | Design / QA | `doc/screenshots/` | Done |
 | 22 | Commit locally on `main` (baseline + graph update) | Engineering | `git log -1` | Done |
-| 23 | Push to GitHub | Engineering | Remote push | **Blocked** — no login or remote |
+| 23 | Push to GitHub | Engineering | Remote push | Done — https://github.com/wpoosanguansit/foodienod |
 | 24 | Distribute tasks to online boards | Project management | Board cards | **Blocked** — no board connected |
 
 ### Phase 5 — Production online service (Next)
@@ -93,8 +93,8 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 
 | Lane | Tasks |
 | --- | --- |
-| Done | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02 |
-| Blocked | OPS-01 (board import), OPS-02 (GitHub push) |
+| Done | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02 |
+| Blocked | OPS-01 (board import) |
 | Backlog | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03 |
 
 Suggested owners:
@@ -114,5 +114,5 @@ Suggested owners:
 2. Import `doc/board-tasks.csv` with the header row enabled.
 3. Map `lane` to the board status field, `owner_role` to an owner/label, and `priority` to priority.
 4. Set WIP limits: Backlog unlimited, Ready 6, In Progress 3, Review 3.
-5. Move OPS-01 and OPS-02 out of Blocked once a board is connected and GitHub auth is available.
+5. Move OPS-01 out of Blocked once a board is connected. OPS-02 (GitHub push) is already done.
 6. Keep `Done` tasks closed; open new rows for work not listed here.
