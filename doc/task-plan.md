@@ -15,7 +15,7 @@ What was checked on 2026-12-25:
 
 What is ready instead:
 
-- **`doc/board-tasks.csv`** has 27 rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV.
+- **`doc/board-tasks.csv`** has 34 rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV. Rows REC-01 to REC-04 come from the P-024 submission spec (`doc/recipe-submission-spec.md`).
 - Lanes used: **Done**, **Blocked**, **Backlog**, **Ready**, **In Progress**, **Review**. Current rows use Done, Blocked, and Backlog.
 - To finish R20, connect or authenticate a board and either import the CSV or paste the rows from this plan. The only missing information is which board(s) and the team/project ID.
 
@@ -25,7 +25,7 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Capture P-001 to P-015 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
+| 1 | Capture P-001 to P-024 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
 | 2 | Log decisions in prompt order | Product / engineering | `doc/thinking-log.md`, `doc/decisions.md` | Done |
 | 3 | Make every assumption explicit | Product / engineering | `doc/assumptions.md` | Done |
 
@@ -42,15 +42,15 @@ What is ready instead:
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
 | 7 | Model core rules in Lean 4 and prove invariants | Formal methods | `proofs/Foodienod.lean` | Done |
-| 8 | Write unit tests for every exported helper in `src/logic.js` | QA / engineering | `tests/logic.test.js` (11 tests) | Done |
+| 8 | Write unit tests for every exported helper in `src/logic.js` | QA / engineering | `tests/logic.test.js` (14 tests) | Done |
 | 9 | Document proof coverage and limits | Formal methods / docs | `proofs/README.md`, `doc/assumptions.md` | Done |
 
 ### Phase 3 — Experience build (Done)
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 10 | Build hero, recipe finder, and classy responsive visual system | Design / frontend | `index.html`, `assets/styles.css`, `assets/sections.css` | Done |
-| 11 | Build ingredient studio: full sample graph (11 dishes, 46 ingredients, 80 links), selectable graph nodes, chips, custom input, 2+ picks with no cap, pan/zoom, dish panel, alternatives | Frontend | `#studio`, `src/app.js` | Done |
+| 10 | Build compact front bar, recipe finder, tabs, white page, and responsive visual system | Design / frontend | `index.html`, `assets/styles.css`, `assets/sections.css` | Done |
+| 11 | Build graph-first studio: floating full-width graph on the white page (11 dishes, 46 ingredients, 80 links), selectable graph nodes, chips, custom input, 2+ picks with no cap, pan/zoom with a map-style + / − / Fit pad, Popular now start, dish panel, alternatives, “Show on the graph” | Frontend | `#studio`, `src/app.js` | Done |
 | 12 | Build shared recipe dialog with ingredients, steps, origin, story | Frontend / content | `#recipe-dialog` | Done |
 | 13 | Build search with keyboard support and shared recipe opening | Frontend | `#dish-search`, `src/app.js` | Done |
 | 14 | Build Popular/New feed, composer, likes, chef backing, chef highlights | Frontend / community | `#community`, `src/app.js` | Done |
@@ -62,11 +62,11 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 18 | Run syntax checks and 11 unit tests | QA | `npm run check` | Done |
+| 18 | Run syntax checks and 14 unit tests | QA | `npm run check` | Done |
 | 19 | Run Lean proof check | Formal methods | `npm run proof` | Done |
 | 20 | Run headless browser smoke: graph, dialog, search, note, recipe submit, offers, persistence, overflow, console errors | QA | `doc/verification.md` | Done |
 | 21 | Capture and review desktop/mobile/graph/dialog screenshots | Design / QA | `doc/screenshots/` | Done |
-| 22 | Commit locally on `main` (baseline + graph update) | Engineering | `git log -1` | Done |
+| 22 | Commit on `main` (baseline, graph update, PWA update, P-016 to P-024 update) | Engineering | `git log` | Done |
 | 23 | Push to GitHub | Engineering | Remote push | Done — https://github.com/wpoosanguansit/foodienod |
 | 24 | Distribute tasks to online boards | Project management | Board cards | **Blocked** — no board connected |
 
@@ -88,14 +88,15 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 34 | Accessibility audit and device/browser matrix | QA | Step 17 | WCAG checklist, iOS/Android/Safari/Firefox results |
 | 35 | CI/CD, deployment, monitoring, and GitHub remote workflow | DevOps | Step 22 | Pushing to `main` runs checks and deploys staging |
 | 36 | Automate proof coverage as backend rules grow | Formal methods / backend | Step 26 | New rules have Lean model proofs or documented test coverage |
+| 37 | Implement the P-024 submission spec: schema, image upload pipeline, submission API, 3-step wizard with pictures, moderation, migration (REC-01 to REC-04) | Backend / frontend | Step 25 | `doc/recipe-submission-spec.md` acceptance AC-S1 to AC-S10 pass |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02 |
+| Done | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02 |
 | Blocked | OPS-01 (board import) |
-| Backlog | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03 |
+| Backlog | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, REC-01, REC-02, REC-03, REC-04 |
 
 Suggested owners:
 

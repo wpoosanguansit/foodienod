@@ -1,6 +1,6 @@
 # Requirements Log
 
-This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-016`, and keep the numbering sequential.
+This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-025`, and keep the numbering sequential.
 
 - "doc folder" means the `doc/` directory at the project root. This is assumption A-002 in `doc/assumptions.md`.
 - Status key: **Done** (built and checked here), **Partial** (part is built, gap is stated), **Blocked** (cannot complete with the current tools or access), **Planned** (recorded for a later phase).
@@ -26,7 +26,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R15 | Implementations will be web and mobile apps | P-007 | Partial | Responsive web app plus installable PWA; service worker registered and cached on localhost; no native iOS/Android package yet |
 | R16 | Users can provide new recipes, ingredients, and dish detail such as country, origin, and story | P-008 | Done (local prototype) | “Share a recipe” dialog adds a local recipe with country, origin, story, ingredients, and steps |
 | R17 | Show a chef highlight of the week or month | P-009 | Done | Chef of the week and Chef of the month cards in the Community section |
-| R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 11 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
+| R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 14 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
 | R19 | Make every assumption explicit | P-010 | Done | `doc/assumptions.md` |
 | R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011 | Partial / Blocked | Plan and board-ready CSV are complete; no connected task board was available |
 | R21 | Always push code to the GitHub repo | P-012, P-015 | Done | Public repo https://github.com/wpoosanguansit/foodienod; `origin` set; `main` pushed and tracks `origin/main` |
@@ -34,6 +34,17 @@ This file records every user prompt in order, with the requirements taken from i
 | R23 | Fill the graph with sample data | P-013 | Done | Graph is built from all 11 sample dishes, 46 ingredients, and 80 dish-ingredient links; user recipes add to it |
 | R24 | The user can select 2 or more ingredients to get to the dish | P-014 | Done | Ingredient nodes are clickable; 2, 3, or 4 picks that a dish uses produce the dish; no upper limit; every pick must be used |
 | R25 | The code is visible on GitHub in a repository the user can open | P-015 | Done | `https://github.com/wpoosanguansit/foodienod` is public; `main` at `4099d8e` matches the local branch |
+| R26 | The ingredient graph is the main thing on the front page | P-016 | Done | Graph tab is the default view; compact title and search bar; ingredient chips sit below the graph; stage starts at 409 px on a 1000 px desktop viewport and 488 px on a 390 × 844 phone |
+| R27 | Tabs link to the other sections | P-016 | Done | Graph / Community / Local offers tabs update the hash (`#studio`, `#community`, `#local`), show one section at a time, and support back/forward, keyboard arrows, and reload deep links |
+| R28 | The display starts with what is popular at the moment of display | P-016 | Done | At display time the top 3 dishes by current likes and chef backs are highlighted on the graph and listed under “Popular right now”; the Community feed opens on Popular |
+| R29 | The background is white across the full page | P-017 | Done | `html` and `body` backgrounds are `#ffffff` (radial gradients removed); header tint is white; meta theme-color and manifest colors are `#ffffff`; body has `min-height: 100vh/100dvh` |
+| R30 | The display adapts to the screen of the user | P-018 | Done | Fluid container (1160–1400 px), graph heights in `dvh` with `vh` fallback, safe-area padding, `100dvh` body, short-landscape layout; checked from 320 px to 1920 px and at 844 × 390 landscape |
+| R31 | The main graph area is also white, full page, and out of the box | P-019 | Done | Dark studio card removed; graph stage spans the full viewport width (1440 px at a 1440 viewport) directly on the white page |
+| R32 | The graph floats on the page itself | P-020 | Done | Graph stage computed styles: background transparent, background-image none, border 0, radius 0, shadow none; nodes, edges, and labels sit directly on the page |
+| R33 | The graph has a map-style zoom control and an extensible actions dropdown (for example search) | P-021 | Partial — dropdown removed by P-023 | Floating map-style overlay with the stacked + / − / Fit pad; the Actions dropdown was added in P-021 and removed again in P-023, so no dropdown remains |
+| R34 | The recipe popup has a button that goes to the graph and selects that recipe on the graph | P-022 | Done | “Show on the graph” in the recipe dialog closes it, opens the Graph tab, selects all of that dish’s ingredients, makes it the best match, and focuses its node |
+| R35 | The Actions button on the graph is removed | P-023 | Done | Graph overlay shows only the + / − / Fit pad; no Actions button, menu, or action items remain in the DOM or code; help text no longer mentions Actions |
+| R36 | Provide the specs for how users provide pictures, recipes, and procedures to add to the database | P-024 | Done (spec) | `doc/recipe-submission-spec.md`: data model, image rules and pipeline, form, API, moderation, security, acceptance criteria, migration; implementation is planned (tasks REC-01 to REC-04) |
 
 ## Gaps and interpretations
 
@@ -43,6 +54,9 @@ This file records every user prompt in order, with the requirements taken from i
 - **P-003 vs P-014 (selection size).** P-003 originally kept picks to 2 or 3. P-014 asks for 2 or more. The upper limit is removed: a dish matches when it uses every pick and there are at least 2 picks. Assumption A-026 records this change.
 - **R20 (board distribution).** No task-board tool or CLI was found in the environment, and `gh` is not authenticated. The plan, task list, and ready-to-import CSV are in `doc/task-plan.md` and `doc/board-tasks.csv`. Nothing was sent to unrelated terminal sessions.
 - **R21 (GitHub push).** At first there was no Git repository, no remote, and no GitHub login or token. Local commits were made. In P-015 the user completed the GitHub device login, the public repository `wpoosanguansit/foodienod` was created, `origin` was added, and `main` was pushed. See T-011.
+- **R28 (popular now).** “Popular at the moment of display” is computed from the data this browser has when the graph is shown: the seed feed likes and chef backs, plus one for a like or back from this browser. There is no server, so it is not a live global trend. The choice is recorded in assumption A-029.
+- **R33 (graph actions dropdown).** P-021 asked for a map-style zoom control and an extensible actions dropdown. Both were built (T-014), then P-023 asked to remove the action button, so the Actions dropdown and its code were removed and the + / − / Fit pad stays (T-015, D-023). Search remains in the recipe finder and on the `/` shortcut. R33 is therefore recorded as partial.
+- **R36 (submission spec).** P-024 asks for specs, not code. `doc/recipe-submission-spec.md` is the full specification; no server, database, or upload pipeline is built yet. The prototype still stores text-only recipes in `localStorage` (A-011, A-013, A-036).
 
 ## P-001 — Start the Foodienod project and document it
 
@@ -287,16 +301,157 @@ This file records every user prompt in order, with the requirements taken from i
   - AC47. The remote `main` commit matches the local `main` commit.
 - **Result:** Done. Logged in as `wpoosanguansit`; created public repo `foodienod`; pushed `main` (`5d0bc9d`, `4099d8e`) to `https://github.com/wpoosanguansit/foodienod`; `git ls-remote origin` and `git status -sb` agree. See T-011 and `doc/verification.md`.
 
+## P-016 — Graph-first front page, section tabs, and a “popular now” start
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > now make the graph the main thing on the front page and have tabs linking to other sections.  the display should start with what is popular at the moment of display to start.
+- **Requirements taken from this prompt:**
+  - R26. The ingredient graph is the main thing on the front page.
+  - R27. Tabs link to the other sections.
+  - R28. The display starts with what is popular at the moment of display.
+- **Interpretation choices (see assumptions A-027 to A-029):**
+  - The Graph tab is the default view. The large hero is replaced by a compact title and recipe-finder bar. The graph comes before the ingredient chips and the match panel. (A-027)
+  - One tab bar sits under the brand: Graph, Community, Local offers. Each tab is a real link (`#studio`, `#community`, `#local`). It shows one section at a time, updates the URL, works with browser back/forward and reload, and supports ArrowLeft, ArrowRight, Home, and End. (A-028)
+  - “Popular” means the top 3 dishes by votes at the moment the graph is shown. Votes are feed likes for tasting notes and chef backs for chef tests, plus one for a like or back from this browser. The top 3 dishes are highlighted on the graph and listed in the match panel under “Popular right now”. The Community feed opens on its Popular tab. (A-029)
+- **Acceptance criteria:**
+  - AC48. On first load the Graph tab is active and the graph stage starts in the first screen on desktop and on a 390 × 844 phone.
+  - AC49. The chips and custom input sit below the graph, so the graph is directly under the compact title bar.
+  - AC50. Clicking Community or Local offers shows that section only, moves the active tab style and `aria-selected`, and updates the URL hash.
+  - AC51. Browser back and forward move between visited tabs; reloading a tab URL opens that tab; ArrowLeft, ArrowRight, Home, and End move between tabs.
+  - AC52. With no picks, the graph highlights the top popular dishes and their links, and the match panel lists them with vote counts.
+  - AC53. After a like or back changes the counts, showing the graph again recomputes and shows the new counts.
+  - AC54. Picking ingredients replaces the popular view with the match view; the 2+ picks rule is unchanged.
+  - AC55. Sharing a recipe from the header lands on the Community tab with the new post.
+- **Result:** Done. Headless Chrome showed the graph stage starting at 486 px on a 1000 px desktop viewport and 548 px on a 390 × 844 phone. The initial popular list was “Charred Corn Ragu 128 votes, Miso Peach Sorbet 86 votes, Coffee Beet Tamal 64 votes”. Tabs, back/forward, keyboard, reload, like-then-show, selection, search, and recipe submission all passed with zero console errors. See T-012 and `doc/verification.md`.
+
+## P-017 — White page background, full page
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > make the background white and full page.
+- **Requirement taken from this prompt:**
+  - R29. The background is white across the full page.
+- **Acceptance criteria:**
+  - AC56. `html` and `body` paint `#ffffff` for the full document height on every tab, not only the first screen.
+  - AC57. The warm radial gradients are removed from the page background.
+  - AC58. The sticky header uses a white tint, and the browser theme color and PWA manifest colors are `#ffffff`.
+- **Result:** Done. Computed background is `rgb(255, 255, 255)` on `html` and `body` at all eight checked viewports; the header tint is `rgba(255, 255, 255, 0.92)`; meta theme-color, manifest `theme_color`, and `background_color` are `#ffffff`. Cards keep a near-white cream (`#fffdf7`) for contrast. See T-013 and `doc/verification.md`.
+
+## P-018 — Adapt to the screen of the user
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > make it adaptable to the screen of the user
+- **Requirement taken from this prompt:**
+  - R30. The display adapts to the screen of the user.
+- **Acceptance criteria:**
+  - AC59. No horizontal overflow from 320 px phones to 1920 px desktops, and the tab row fits without clipping at 320, 360, and 390 px.
+  - AC60. The graph stage takes the full screen width and its height follows the visible screen height (`dvh` with a `vh` fallback).
+  - AC61. The content container grows from 1160 px to 1400 px on wide screens instead of staying fixed.
+  - AC62. The page uses `100dvh` and safe-area padding so notched phones and mobile browser bars do not cut content.
+  - AC63. Short landscape screens (height ≤ 560 px) get a static header, hidden lede and quick searches, and a shorter graph so the graph still starts in the first screen.
+  - AC64. The graph re-lays out when the stage size changes.
+- **Result:** Done. Checked at 320 × 568, 390 × 844, 768 × 1024, 1024 × 768, 1440 × 1000, 1920 × 1080, and 844 × 390 landscape: no horizontal overflow, 3 popular dish highlights, 57 nodes and 80 edges inside the stage, graph starts in the first screen on every size except no size failed, and the wide container grows to 1400 px with the graph stage spanning the full 1920 px. See T-013 and `doc/verification.md`.
+
+## P-019 — Take the main graph area out of the box
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > the main graph area as well.  take it out of the box
+- **Requirement taken from this prompt:**
+  - R31. The main graph area is also white, full page, and out of the box.
+- **Acceptance criteria:**
+  - AC65. The dark green studio card (rounded background, gradient, shadow, padding) is removed.
+  - AC66. The graph stage spans the full viewport width and sits directly under the light studio header.
+  - AC67. Studio header, chips, custom input, legend, zoom buttons, and match panel use light-theme colours with readable contrast on white.
+- **Result:** Done. The studio shell is a transparent block; the graph stage is 1440 px wide at a 1440 viewport and 390 px wide at 390 px; chips, legend, and controls are restyled for white. See T-013 and `doc/verification.md`.
+
+## P-020 — Let the graph float on the page itself
+
+- **Date:** 2026-12-25
+- **Prompts (in order):**
+  > let the graph float on the page itself
+  > why there is like a boxed and well for the graph area?  have the graph float on the page itself
+- **Requirement taken from this prompt:**
+  - R32. The graph floats on the page itself.
+- **Acceptance criteria:**
+  - AC68. The graph stage has no background colour, no background image, no border, no radius, and no shadow.
+  - AC69. Edges, node discs, and labels draw directly on the white page; labels use white outline strokes so they stay readable over edges.
+  - AC70. Selecting ingredients and the popular highlight stay readable on the light page.
+- **Result:** Done. Computed styles for `.graph-stage` at 1440 × 1000: `background-color rgba(0, 0, 0, 0)`, `background-image none`, `border 0`, `border-radius 0`, `box-shadow none`, width 1440 px from left 0 to right 1440. If a browser still shows the old box, it is showing a cached stylesheet: reload once or reopen the tab so the service worker switches to `foodienod-shell-v4`. See T-013 and `doc/verification.md`.
+
+## P-021 — Map-style graph controls and an extensible actions dropdown
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > have a control on the graph like those for map to zoom in and out and make it extensible so we can have a dropdown of action to do like search.
+- **Requirement taken from this prompt:**
+  - R33. The graph has a map-style zoom control and an extensible actions dropdown (for example search).
+- **Acceptance criteria:**
+  - AC71. A map-style control floats over the graph: stacked + (zoom in), − (zoom out), and Fit (reset) buttons.
+  - AC72. An Actions button opens a dropdown menu of actions; Search dishes focuses the recipe search, Fit graph resets zoom and pan, Clear picks removes all picks (disabled when there are no picks), and Open community feed switches tab.
+  - AC73. The menu is built from one list, `GRAPH_MENU_ACTIONS`; adding an entry adds a menu item and wires its `run()` function without more HTML.
+  - AC74. The menu works with pointer and keyboard: `aria-expanded`, `role="menu"`, ArrowUp/ArrowDown/Home/End, Escape closes and returns focus to the button; clicking outside or switching tabs closes it.
+  - AC75. Zoom, pan, and Fit still change the graph viewport transform, and the controls use at least 36 × 36 px targets on phones.
+- **Result:** Done. In headless Chrome the +, +, −, Fit sequence changed the viewport transform `scale(1.000)` → `scale(1.220)` → `scale(1.488)` → `scale(1.220)` and Fit after a drag reset it to `translate(0.0 0.0) scale(1.000)`. The menu opened with 4 items, Clear picks was disabled with no picks and enabled with 2 picks, clearing restored the 3 popular items, Search focused `#dish-search`, and the Community action switched to `#community`. Zero console errors; no horizontal overflow at 390 px. See T-014 and `doc/verification.md`.
+- **Later change:** P-023 removed the Actions button and its dropdown. The map-style + / − / Fit pad remains; see P-023 and T-015.
+
+## P-022 — Show a recipe on the graph from the recipe popup
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > on the popup receipe, there should be a button to click to go to the graph and have those receipe selected in the graph when you get back to the graph
+- **Requirement taken from this prompt:**
+  - R34. The recipe popup has a button that goes to the graph and selects that recipe on the graph.
+- **Acceptance criteria:**
+  - AC76. The recipe dialog has a “Show on the graph” button next to “Back to the kitchen”.
+  - AC77. Clicking it closes the dialog, opens the Graph tab (`#studio`), selects every ingredient of that dish, and makes that dish the best match and selected (highlighted) on the graph.
+  - AC78. Focus moves to the best-match dish node on the graph, and a live-region message names the dish and the number of selected ingredients.
+  - AC79. It works from a feed dish, a popular item, a search result, or a graph dish node; “Back to the kitchen” and Escape still only close the dialog.
+  - AC80. `dishIngredientKeys(dish)` is a tested pure helper and returns normalized unique keys for the dish.
+- **Result:** Done. From the feed, “Charred Corn Ragu” opened the dialog, then “Show on the graph” closed it and showed the Graph tab with 8 selected ingredient nodes and 8 selected chips, count “8 selected”, best title “Charred Corn Ragu”, 1 best node focused (`dish:charred-corn-ragu`), 48 dimmed nodes, and the announcement “Charred Corn Ragu is selected on the graph with all 8 ingredients.” The same flow from a popular item and from mobile search (“Shakshuka”, 8 selected, compact graph) passed; “Back to the kitchen” left the selection and graph unchanged. See T-014 and `doc/verification.md`.
+
+## P-023 — Remove the Actions button
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > remove the action button
+- **Requirement taken from this prompt:**
+  - R35. The Actions button on the graph is removed. Partly supersedes P-021 (R33).
+- **Acceptance criteria:**
+  - AC81. The graph overlay shows only the map-style + / − / Fit pad; there is no Actions button and no dropdown menu.
+  - AC82. The menu code, styles, and keyboard handling are removed, not hidden; the help text no longer mentions Actions.
+  - AC83. Zoom in, zoom out, and Fit still work, with 36 × 36 px targets on phones and no horizontal overflow.
+- **Result:** Done. The pad is static markup in `index.html`; `GRAPH_MENU_ACTIONS`, `renderGraphControls`, `setGraphMenu`, `runGraphAction`, `clearPicks`, and the `.map-menu*` styles are removed. At 1440 × 1000 the pad has 3 buttons of 40 × 40 px (1258–1300 × 421–543) inside the stage (0–1440 × 409–1269); zoom in gives `translate(-158.4 -94.6) scale(1.220)`, zoom out returns `scale(1.000)`, Fit gives `translate(0.0 0.0) scale(1.000)`; no Actions button or menu exists and the studio text does not contain “Actions”. At 390 × 844 the buttons are 36 × 36 px inside the screen (336–374), zoom works, `scrollWidth` 390 = `innerWidth` 390. Tabs, responsive, and show-on-graph runs pass with zero console errors; cache `foodienod-shell-v6`; `npm run check` 14/14; `npm run proof` exit 0. See T-015 and `doc/verification.md`.
+
+## P-024 — Specs for user pictures, recipes, and procedures in the database
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > provide the specs for the way user can provide pictures and receipe and procedure to add to the database
+- **Requirement taken from this prompt:**
+  - R36. Provide the specs for how users provide pictures, recipes, and procedures to add to the database.
+- **Deliverable:** `doc/recipe-submission-spec.md`.
+- **Acceptance criteria:**
+  - AC84. The spec defines the database tables and rules for users, recipes, ingredient catalog, ingredients, steps, images, revisions, and moderation events.
+  - AC85. The spec defines accepted image types, sizes, counts, variants, EXIF/GPS stripping, malware scan, signed upload flow, alt text, credits, and rights consent.
+  - AC86. The spec defines the form and procedure (3-step wizard, drafts, autosave, checklist, editing after publish) and the server-side validation rules.
+  - AC87. The spec defines the API endpoints, error shape, and status codes for drafts, uploads, submit, reads, search, and moderation.
+  - AC88. The spec defines the publish lifecycle, moderation reasons, security and privacy rules, side effects on graph/search/feed, acceptance criteria for the build, migration from `localStorage`, and open questions.
+- **Result:** Spec written; nothing implemented. The prototype remains text-only and local (A-011, A-013, A-036). See T-016 and D-024.
+
 ## Coverage and gaps
 
 | Area | In this prototype | Needed for the real online service |
 | --- | --- | --- |
-| Ingredient graph | Full sample graph (11 dishes, 46 ingredients, 80 links), 2+ picks with no upper limit, graph nodes, featured chips, custom input, matched dish, alternative matches, pan/zoom | Larger ingredient ontology, synonyms, allergens, dietary rules, personalisation, graph clustering |
-| Recipes and search | 11 seed recipes plus local submissions, search, shared recipe dialog, country/origin/story | Server-backed recipes, media, versioning, moderation, review workflow |
+| Ingredient graph | Graph tab is the front page: full sample graph (11 dishes, 46 ingredients, 80 links) floating full width on a white page, 2+ picks with no upper limit, graph nodes, featured chips below the graph, custom input, matched dish, alternative matches, pan/zoom, map-style + / − / Fit pad over the graph (the P-021 Actions dropdown was removed by P-023), “Popular now” highlight at display time, and “Show on the graph” from any recipe popup | Larger ingredient ontology, synonyms, allergens, dietary rules, personalisation, graph clustering, live server-side popularity |
+| Recipes and search | 11 seed recipes plus local submissions, search, shared recipe dialog, country/origin/story | Server-backed recipes, picture uploads, versioning, moderation, review workflow — spec in `doc/recipe-submission-spec.md` |
 | Community feed | Popular/New tabs, likes, chef backing, local tasting notes | Accounts, shared feed, comments, follows, reporting and moderation |
 | Chef tools | Chef test posts, backs, chef highlights, recipe submission for all users | Verified chef profiles, authoring studio, structured feedback, scheduling for highlights |
 | Local offers | Area filter, save, copy code, demo labels | Restaurant accounts, real offer rules, expiry, redemption, billing, anti-fraud |
 | Web and mobile | Responsive web app, PWA manifest, icons, service worker | HTTPS hosting, install testing on real devices, native packaging if needed |
-| Proofs and tests | Lean model proofs, 11 unit tests, headless browser run | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout |
+| Proofs and tests | Lean model proofs, 14 unit tests, headless browser run | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout and ranking |
 | Accounts and safety | None | Auth, privacy policy, content rules, rate limits, data deletion, legal review |
-| Delivery | Local Git commit | GitHub remote, CI pipeline, hosting, monitoring |
+| User pictures and database submissions | Spec only (`doc/recipe-submission-spec.md`); prototype saves text recipes in the browser | Implement REC-01 to REC-04: schema, image upload pipeline, submission API, moderation, client wizard |
+| Delivery | GitHub repository at https://github.com/wpoosanguansit/foodienod | CI pipeline, hosting, monitoring |

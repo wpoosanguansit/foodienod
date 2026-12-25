@@ -9,12 +9,16 @@ import {
 import {
   buildFlavourGraph,
   cleanText,
+  dishIngredientKeys,
   findDishMatches,
   layoutFlavourGraph,
   normalizeIngredient,
   parseIngredientLines,
   parseStepLines,
   pluralize,
+  rankPopularDishes,
+  resolveSection,
+  SECTION_IDS,
   sanitizeIds,
   searchDishes,
   titleCase,
@@ -50,6 +54,7 @@ const ICONS = {
 };
 
 const el = {
+  sectionTabs: document.getElementById('section-tabs'),
   studioShell: document.getElementById('studio-shell'),
   picker: document.getElementById('ingredient-picker'),
   ingredientCount: document.getElementById('ingredient-count'),
@@ -251,6 +256,8 @@ function loadState() {
 }
 
 const state = loadState();
+let activeSection = 'studio';
+let pendingGraphFocus = false;
 let lastRecipeTrigger = null;
 let lastRecipeSource = 'page';
 
@@ -329,6 +336,11 @@ function renderPicker() {
   el.limitNote.textContent = 'Pick two or more ingredients. A dish must use every pick.';
 }
 
+// Dishes ranked from current feed likes and chef backs at the moment of render.
+function getPopularNow(limit = 3) {
+  return rankPopularDishes(allDishes(), allFeedItems(), state.feedSupport, limit);
+}
+
 function pairingButtons(title = 'Try a pairing') {
   return `<div class="pairings"><p class="pairings-title">${escapeHtml(title)}</p><div class="pairing-list">${starterPairings
     .map((pairing) => `<button class="pairing-btn" type="button" data-pairing="${escapeHtml(pairing.keys.join('|'))}"><span>${escapeHtml(pairing.label)}</span><span aria-hidden="true">→</span></button>`)
@@ -340,11 +352,29 @@ function renderMatchPanel() {
   const { top, alternatives } = getMatchState();
 
   if (picks.length === 0) {
+    const popular = getPopularNow(3);
+    const popularHtml = popular.length
+      ? `<div class="popular-wrap">
+          <p class="pairings-title">Popular right now</p>
+          <ol class="popular-list">${popular
+            .map(
+              (entry, index) => `<li><button class="popular-item" type="button" data-open-recipe="${escapeHtml(entry.dish.id)}">
+                <span class="popular-rank" aria-hidden="true">${index + 1}</span>
+                <span class="alt-emoji theme-${escapeHtml(entry.dish.theme)}" aria-hidden="true">${escapeHtml(entry.dish.emoji)}</span>
+                <span class="popular-copy"><strong>${escapeHtml(entry.dish.name)}</strong><small>${escapeHtml(entry.dish.cuisine)} · ${escapeHtml(entry.dish.country)}</small></span>
+                <span class="popular-score">${entry.score} ${entry.score === 1 ? 'vote' : 'votes'}</span>
+              </button></li>`,
+            )
+            .join('')}</ol>
+          <p class="popular-note">Votes are likes and chef backs in the feed at this moment. Open a dish for its recipe, or pick ingredients to find your own match.</p>
+        </div>`
+      : '';
     el.matchPanel.innerHTML = `
       <div class="match-copy-block">
         <p class="eyebrow">Start here</p>
         <h3 class="match-title">What are you craving?</h3>
-        <p class="match-copy">Pick two or more ingredients on the graph or above. We will link them to a dish that uses every pick.</p>
+        <p class="match-copy">Pick two or more ingredients on the graph or below. We will link them to a dish that uses every pick.</p>
+        ${popularHtml}
       </div>
       <div class="match-action-block">${pairingButtons('Or try a pairing')}</div>`;
     return;
@@ -355,7 +385,7 @@ function renderMatchPanel() {
       <div class="match-copy-block">
         <p class="eyebrow">One more to go</p>
         <h3 class="match-title">Pair ${escapeHtml(picks[0].name)} with something.</h3>
-        <p class="match-copy">A dish needs at least two ingredients. Add one or more and the graph will link them.</p>
+        <p class="match-copy">A dish needs at least two ingredients. Add one or more on the graph or below, and the graph will link them.</p>
       </div>
       <div class="match-action-block">${pairingButtons('Need an idea?')}</div>`;
     return;
@@ -475,6 +505,13 @@ function renderGraph() {
 
   const bestDishId = top ? top.dish.id : null;
   const hasFocus = picks.length > 0;
+  const popularDishIds = hasFocus ? new Set() : new Set(getPopularNow(3).map((entry) => entry.dish.id));
+  const popularIngredientKeys = new Set();
+  if (popularDishIds.size) {
+    for (const edge of layout.edges) {
+      if (popularDishIds.has(edge.dishId)) popularIngredientKeys.add(edge.ingredientKey);
+    }
+  }
   const activeDishes = new Set();
   const activeIngredients = new Set(pickSet);
   if (bestDishId) {
@@ -513,6 +550,7 @@ function renderGraph() {
       if (isBest) classes.push('is-best');
       else if (active) classes.push('is-active');
       if (hasFocus && !active) classes.push('is-dim');
+      if (!hasFocus && popularDishIds.has(edge.dishId)) classes.push('is-popular');
       return `<path class="${classes.join(' ')}" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}" data-edge-ingredient="${escapeHtml(edge.ingredientKey)}" data-edge-dish="${escapeHtml(edge.dishId)}"/>`;
     })
     .join('');
@@ -529,12 +567,14 @@ function renderGraph() {
     const isSelected = !isDish && pickSet.has(node.key);
     const isBest = isDish && node.dishId === bestDishId;
     const isActive = isDish ? activeDishes.has(node.dishId) : activeIngredients.has(node.key);
+    const isPopular = !hasFocus && (isDish ? popularDishIds.has(node.dishId) : popularIngredientKeys.has(node.key));
     const classes = ['gnode', isDish ? 'gnode--dish' : 'gnode--ingredient'];
     if (isDish) classes.push(`theme-${node.theme}`);
     if (isActive) classes.push('is-active');
     else if (hasFocus) classes.push('is-dim');
     if (isSelected) classes.push('is-selected');
     if (isBest) classes.push('is-best');
+    if (isPopular) classes.push('is-popular');
     const aria = isDish
       ? `${node.label}. Dish. Open recipe.`
       : `${node.label}. Ingredient. ${isSelected ? 'Selected. Activate to remove.' : 'Activate to add.'}`;
@@ -560,6 +600,7 @@ function renderGraph() {
     else if (hasFocus) labelClasses.push('is-dim');
     if (isSelected) labelClasses.push('is-selected');
     if (isBest) labelClasses.push('is-best');
+    if (isPopular) labelClasses.push('is-popular');
     labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})">${labelSvg}</g>`);
   }
 
@@ -745,6 +786,7 @@ function openRecipe(dishId, trigger = null, source = 'page') {
   if (!dish) return;
   lastRecipeTrigger = trigger;
   lastRecipeSource = source;
+  el.recipeDialog.dataset.dishId = dish.id;
   closeSearchResults();
   el.recipeHero.className = `recipe-hero theme-${dish.theme}`;
   el.recipeEmoji.textContent = dish.emoji;
@@ -786,6 +828,26 @@ function openRecipe(dishId, trigger = null, source = 'page') {
 function closeRecipeDialog() {
   if (typeof el.recipeDialog.close === 'function') el.recipeDialog.close();
   else el.recipeDialog.removeAttribute('open');
+}
+
+// Close the recipe dialog, open the Graph tab, and select the recipe's
+// ingredients so the recipe is the best match on the graph.
+function showDishOnGraph(dishId) {
+  const dish = findDish(dishId);
+  if (!dish) return;
+  const keys = dishIngredientKeys(dish);
+  if (keys.length < LIMITS.minIngredients) {
+    announce(`${dish.name} needs at least two ingredients to show on the graph.`);
+    return;
+  }
+  state.selectedIngredients = keys.map((key) => ingredientFromKey(key));
+  state.preferredDishId = dish.id;
+  clearIngredientError();
+  pendingGraphFocus = true;
+  closeRecipeDialog();
+  showSection('studio', { scroll: true });
+  renderStudio();
+  announce(`${dish.name} is selected on the graph with all ${pluralize(keys.length, 'ingredient')}.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1193,13 +1255,65 @@ function handleSubmitRecipe(event) {
   populateDishSelect();
   renderFeed();
   renderStudio();
+  showSection('community', { scroll: true });
   window.setTimeout(() => focusFeedCard(feedId), 0);
   announce(`${name} was added. It is now in the New feed, search, and ingredient studio.`);
 }
 
 // ---------------------------------------------------------------------------
+// Section tabs
+// ---------------------------------------------------------------------------
+
+function scrollToSection(panel) {
+  if (!panel) return;
+  const header = document.querySelector('.site-header');
+  const offset = (header?.offsetHeight ?? 0) + 8;
+  const top = panel.getBoundingClientRect().top + window.scrollY - offset;
+  window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+}
+
+function showSection(section, options = {}) {
+  const { updateHash = true, scroll = true, focusTab = false } = options;
+  const next = resolveSection(`#${section}`, SECTION_IDS);
+  activeSection = next;
+  document.querySelectorAll('[data-section-panel]').forEach((panel) => {
+    panel.hidden = panel.id !== next;
+  });
+  document.querySelectorAll('#section-tabs [role="tab"]').forEach((tab) => {
+    const on = tab.dataset.sectionTab === next;
+    tab.classList.toggle('is-active', on);
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focusTab) focusElement(tab, { preventScroll: true });
+  });
+  if (updateHash) {
+    const hash = `#${next}`;
+    if (window.location.hash !== hash) {
+      try {
+        window.history.pushState(null, '', hash);
+      } catch {
+        window.location.hash = hash;
+      }
+    }
+  }
+  if (next === 'studio') {
+    // Recompute what is popular at the moment the graph is shown again.
+    renderMatchPanel();
+    renderGraph();
+  }
+  if (scroll) scrollToSection(document.getElementById(next));
+}
+
+// ---------------------------------------------------------------------------
 // Event wiring and start-up
 // ---------------------------------------------------------------------------
+
+function openRecipeSearch() {
+  if (activeSection !== 'studio') showSection('studio', { scroll: true });
+  el.searchInput.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  focusElement(el.searchInput, { preventScroll: true });
+  if (cleanText(el.searchInput.value, 80)) renderSearchResults();
+}
 
 function bindEvents() {
   el.studioShell.addEventListener('click', (event) => {
@@ -1279,6 +1393,22 @@ function bindEvents() {
   };
   el.graphStage.addEventListener('pointerup', endGraphDrag);
   el.graphStage.addEventListener('pointercancel', endGraphDrag);
+  el.sectionTabs.addEventListener('keydown', (event) => {
+    const tab = event.target.closest?.('[role="tab"]');
+    if (!tab) return;
+    const tabs = Array.from(el.sectionTabs.querySelectorAll('[role="tab"]'));
+    const index = tabs.indexOf(tab);
+    let nextIndex = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    showSection(tabs[nextIndex].dataset.sectionTab, { focusTab: true, scroll: true });
+  });
+  window.addEventListener('popstate', syncSectionFromLocation);
+  window.addEventListener('hashchange', syncSectionFromLocation);
   el.customForm.addEventListener('submit', handleCustomIngredientSubmit);
   el.customInput.addEventListener('input', () => {
     if (!el.ingredientError.hidden) clearIngredientError();
@@ -1304,9 +1434,7 @@ function bindEvents() {
     const target = event.target;
     if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
     event.preventDefault();
-    el.searchInput.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-    focusElement(el.searchInput, { preventScroll: true });
-    if (cleanText(el.searchInput.value, 80)) renderSearchResults();
+    openRecipeSearch();
   });
 
   el.feedTabs.addEventListener('click', (event) => {
@@ -1348,6 +1476,14 @@ function bindEvents() {
   });
   el.recipeDialog.addEventListener('close', () => {
     document.documentElement.classList.remove('dialog-open');
+    if (pendingGraphFocus) {
+      pendingGraphFocus = false;
+      lastRecipeTrigger = null;
+      lastRecipeSource = 'page';
+      const bestNode = el.graphStage.querySelector('.gnode.is-best');
+      if (bestNode) focusElement(bestNode, { preventScroll: true });
+      return;
+    }
     if (lastRecipeSource === 'search' || !lastRecipeTrigger?.isConnected) focusElement(el.searchInput);
     else focusElement(lastRecipeTrigger);
     lastRecipeTrigger = null;
@@ -1366,6 +1502,16 @@ function bindEvents() {
   document.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+    if (target.closest('[data-show-on-graph]')) {
+      showDishOnGraph(el.recipeDialog.dataset.dishId);
+      return;
+    }
+    const sectionTab = target.closest('[data-section-tab]');
+    if (sectionTab) {
+      event.preventDefault();
+      showSection(sectionTab.dataset.sectionTab, { scroll: true });
+      return;
+    }
     if (target.closest('[data-open-submit]')) {
       openSubmitDialog();
       return;
@@ -1388,6 +1534,10 @@ function registerServiceWorker() {
   });
 }
 
+function syncSectionFromLocation() {
+  showSection(resolveSection(window.location.hash), { updateHash: false, scroll: true });
+}
+
 function start() {
   bindEvents();
   renderHighlights();
@@ -1395,6 +1545,8 @@ function start() {
   renderFeed();
   renderOffers();
   renderStudio();
+  const initialSection = resolveSection(window.location.hash);
+  showSection(initialSection, { updateHash: false, scroll: initialSection !== 'studio' });
   if ('ResizeObserver' in window) {
     new ResizeObserver(() => {
       const width = el.graphStage.clientWidth;

@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dishes, ingredientCatalog, starterPairings } from '../src/data.js';
+import { dishes, feedItems, ingredientCatalog, starterPairings } from '../src/data.js';
 import {
   buildFlavourGraph,
   cleanText,
+  dishIngredientKeys,
   findDishMatches,
   layoutFlavourGraph,
   normalizeIngredient,
   parseIngredientLines,
   parseStepLines,
   pluralize,
+  rankPopularDishes,
+  resolveSection,
+  SECTION_IDS,
   sanitizeIds,
   searchDishes,
   titleCase,
@@ -116,6 +120,47 @@ test('buildFlavourGraph links every sample dish and ingredient', () => {
     assert.ok(graph.edges.some((edge) => edge.source === node.id), `${node.label} needs at least one dish link`);
   }
   assert.equal(ingredientNodes.find((node) => node.key === 'tomato').emoji, '🍅');
+});
+
+test('dishIngredientKeys returns normalized unique keys for a dish', () => {
+  const pizza = dishes.find((dish) => dish.id === 'margherita-pizza');
+  const keys = dishIngredientKeys(pizza);
+  assert.equal(keys.length, pizza.ingredients.length);
+  for (const needed of ['pizza dough', 'tomato', 'mozzarella', 'basil']) assert.ok(keys.includes(needed), needed);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.deepEqual(dishIngredientKeys({ ingredients: [{ name: 'Tomatoes' }, { label: 'tomatoes' }, { name: 'Basil' }] }), ['tomato', 'basil']);
+  assert.deepEqual(dishIngredientKeys(null), []);
+});
+
+test('resolveSection maps hashes to a known section and falls back to the graph', () => {
+  assert.deepEqual(SECTION_IDS, ['studio', 'community', 'local']);
+  assert.equal(resolveSection('#community'), 'community');
+  assert.equal(resolveSection('#local'), 'local');
+  assert.equal(resolveSection(' #STUDIO '), 'studio');
+  assert.equal(resolveSection('#nope'), 'studio');
+  assert.equal(resolveSection(''), 'studio');
+  assert.equal(resolveSection(undefined), 'studio');
+});
+
+test('rankPopularDishes ranks by current feed activity and local support', () => {
+  const sampleDishes = [
+    { id: 'a', name: 'Alpha' },
+    { id: 'b', name: 'Beta' },
+    { id: 'c', name: 'Gamma' },
+    { id: 'd', name: 'Delta' },
+  ];
+  const feed = [
+    { id: 'f1', dishId: 'b', kind: 'foodie', likes: 5 },
+    { id: 'f2', dishId: 'a', kind: 'chef', backs: 4 },
+    { id: 'f3', dishId: 'c', kind: 'foodie', likes: 9 },
+    { id: 'f4', dishId: 'd', kind: 'foodie', likes: 0 },
+  ];
+  const top = rankPopularDishes(sampleDishes, feed, [], 2);
+  assert.deepEqual(top.map((entry) => [entry.dish.id, entry.score]), [['c', 9], ['b', 5]]);
+  const withSupport = rankPopularDishes(sampleDishes, feed, ['f2'], 2);
+  assert.deepEqual(withSupport.map((entry) => [entry.dish.id, entry.score]), [['c', 9], ['a', 5]]);
+  assert.deepEqual(rankPopularDishes(sampleDishes, [], [], 3), []);
+  assert.equal(rankPopularDishes(dishes, feedItems, [], 3).length, 3);
 });
 
 test('layoutFlavourGraph is deterministic and keeps nodes inside the stage', () => {

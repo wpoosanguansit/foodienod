@@ -22,6 +22,12 @@ Durable design choices for Foodienod. Each decision links to the thinking entry 
 | D-016 | Board posting and GitHub push are reported as blocked rather than worked around with guessed destinations. | No board integration exists and GitHub is not authenticated. | T-007, T-008 |
 | D-017 | Build the graph from all sample dishes and all ingredients they use (11 dishes, 46 ingredients, 80 links), set in a full-width studio stage at 86vh on desktop and 70vh on mobile. Use a deterministic force layout in `layoutFlavourGraph`, SVG nodes/edges/labels, click-to-select ingredients, click-to-open dishes, drag pan, zoom, fit, and a legend. | P-013 asks for a real graph that fills most of the page and carries sample data. SVG plus a small deterministic layout avoids a graph library and rebuilds when data or size changes. | T-010 |
 | D-018 | Require at least 2 ingredients for a match and remove the upper limit. Every pick must still be in the dish. Ingredient graph nodes, chips, and custom input all toggle the same selection. | P-014 asks for “2 or more” ingredients to reach the dish and replaces the 2–3 cap from P-003. | T-010 |
+| D-019 | Make the Graph tab the default front page with a compact title and search bar; ingredient chips sit below the graph. Put Community and Local offers in tab panels switched by hash links (`#studio`, `#community`, `#local`). Start the graph with the top 3 dishes by votes at display time (feed likes and chef backs plus the local user’s like/back), listed under “Popular right now” and highlighted on the graph. | P-016 asks for the graph as the main thing, tabs to other sections, and a start with what is popular at display time. | T-012 |
+| D-020 | Use a white page for the full document height with no box around the graph: remove the dark studio card, make the graph stage full viewport width and transparent (no background, border, radius, or shadow), and draw nodes, edges, and labels directly on the page in light-theme colours. Use a fluid container (1160–1400 px), `dvh` graph heights, safe-area padding, `100dvh` body, and a short-landscape layout. | P-017 to P-020 ask for a white full-page background, a display that adapts to the user’s screen, and a graph that floats on the page itself instead of sitting in a boxed well. | T-013 |
+| D-021 | Float a map-style control over the graph at its top-right: a vertical + / − / Fit pad plus an Actions dropdown built from one `GRAPH_MENU_ACTIONS` list (Search dishes, Fit graph, Clear picks, Open community feed), with `role="menu"` and keyboard support. **(Actions dropdown removed by D-023; the + / − / Fit pad remains.)** | P-021 asks for map-style zoom and an extensible dropdown such as search. | T-014 |
+| D-022 | Add a “Show on the graph” button to the recipe dialog. It closes the dialog, opens the Graph tab, selects all ingredients of that dish, sets the dish as the preferred/best match, focuses its node, and announces the selection. Driven by the tested `dishIngredientKeys` helper. | P-022 asks for a button on the recipe popup that goes to the graph with that recipe selected. | T-014 |
+| D-023 | Remove the Actions dropdown button, its menu, data list, handlers, and styles. Keep only the map-style + / − / Fit pad, as static markup over the graph. Search stays in the recipe finder and on the `/` shortcut. | P-023 asks to remove the action button; leaving hidden menu code would be dead code and an accessibility risk. | T-015 |
+| D-024 | User pictures and database submissions are specified in `doc/recipe-submission-spec.md`: Postgres tables, object-storage uploads with presigned URLs, a worker that strips EXIF/GPS and makes 320/640/1280/2048 WebP variants, a small JSON API, a review lifecycle, and graph/search/feed side effects on publish. Nothing is implemented; Render is one candidate host for the API and managed Postgres, and no provider is connected. | P-024 asks for the specs, not the build. | T-016 |
 
 ## Architecture at a glance
 
@@ -30,14 +36,14 @@ index.html                 page shell, dialogs, static copy
 assets/
   favicon.svg              brand mark
   icon-192.png, icon-512.png  PWA icons
-  styles.css               base, header, hero, studio, graph, match panel
+  styles.css               base, header, tabs, front bar, studio, floating graph, match panel
   sections.css             community, highlights, offers, dialogs, footer
 src/
   ingredients.js           featured chips and starter pairings
   dishes.js                seed recipes with origin/story + chef highlights
   community.js             seed feed items + local offers
   data.js                  single import point for data
-  logic.js                 pure helpers, graph build + force layout (tested; core rules modelled in Lean)
+  logic.js                 pure helpers, graph build + force layout, section hash map, popular ranking (tested; core rules modelled in Lean)
   app.js                   state, storage, graph rendering, events, PWA registration
 manifest.webmanifest       installable PWA metadata
 sw.js                      app-shell cache
@@ -46,7 +52,7 @@ proofs/
   README.md                proof-to-code map and limits
 tests/
   logic.test.js            node:test unit tests for pure helpers
-doc/                       project records
+doc/                       project records (incl. recipe-submission-spec.md for P-024)
 ```
 
 ## State keys
@@ -66,12 +72,19 @@ doc/                       project records
 4. `getMatchState()` puts a preferred alternative first when it still matches; the rest become “Also matches”.
 5. `buildFlavourGraph(dishes, catalog)` creates one node per dish, one node per ingredient used by at least one dish, and one edge per dish-ingredient use. Local recipes join the same graph.
 6. `layoutFlavourGraph(graph, width, height)` runs a deterministic force simulation (repulsion, edge attraction, collision gap, gravity) and spreads the result to fill the stage. `renderGraph()` draws SVG edges, nodes, and a separate top label layer; it caches layout by stage size and graph shape so selection clicks do not move nodes.
-7. Before picks, the full sample graph is visible. With picks, selected ingredients and the best dish (plus its ingredient links) are highlighted and the rest dim. If there is no dish, only the selected/candidate ingredients and related dishes stay bright and the panel offers starter pairings.
-8. The graph supports click and keyboard selection of ingredients, click on dishes to open the recipe dialog, drag to pan, zoom buttons, and Fit to reset. Compact screens hide labels except for selected ingredients and the best dish.
+7. With no picks, `renderMatchPanel()` and `renderGraph()` ask `getPopularNow()` for the top 3 dishes at that moment. `rankPopularDishes(dishes, feedItems, supportIds, 3)` adds likes (foodie notes) or chef backs (chef tests) per dish plus one for a local like/back, drops zero scores, and sorts by score then name. Those dishes and their links get a gold popular highlight and the panel lists them with vote counts.
+8. With picks, the popular highlight clears; selected ingredients and the best dish (plus its ingredient links) are highlighted and the rest dim. If there is no dish, only the selected/candidate ingredients and related dishes stay bright and the panel offers starter pairings.
+9. The graph supports click and keyboard selection of ingredients, click on dishes to open the recipe dialog, drag to pan, a floating map-style + / − / Fit pad, and compact screens that hide labels except for selected ingredients, the best dish, and popular dishes.
+
+## Page and tab layout
+
+- One tab bar under the header: Graph (`#studio`, default), Community (`#community`), and Local offers (`#local`). `showSection()` toggles the three panels, `aria-selected`, and roving `tabIndex`, pushes the hash, and scrolls to the panel top; `popstate` and `hashchange` resync from the URL. `resolveSection()` in `src/logic.js` maps unknown hashes to the graph.
+- The front bar holds the compact headline and the recipe finder. The graph frame sits directly below the studio header at full viewport width. The chips, custom input, and match panel return to the normal container below the graph.
+- Page background is `#ffffff` for the full document height; cards use near-white cream with hairline borders.
 
 ## Mobile layout choices
 
-- Breakpoints: hero and studio become single-column at ≤ 1000 px; feed layout at ≤ 1020 px (composer moves above the feed); local filters wrap; offer cards flow with `auto-fit`; the recipe method stacks under ingredients at ≤ 700 px.
-- The mobile header wraps navigation onto its own row at ≤ 520 px.
+- Container: `min(clamp(1160px, 80vw, 1400px), calc(100% - 2 * gutter))` with safe-area padding on `body`; grows to 1400 px on wide screens.
+- Breakpoints: front bar and studio header stack at ≤ 1000 px; feed layout at ≤ 1020 px (composer moves above the feed); local filters wrap; offer cards flow with `auto-fit`; the recipe method stacks under ingredients at ≤ 700 px. Tabs tighten at ≤ 640 px and fit 320 px phones.
 - Touch targets use full-width pills and buttons where practical. Carousel and hover-only controls are avoided.
-- The graph stage is the main studio block: `clamp(580px, 86vh, 940px)` on desktop, `clamp(520px, 78vh, 780px)` at ≤ 1000 px, and `clamp(460px, 70vh, 640px)` at ≤ 640 px. The match panel moves below the graph so the graph can use the full studio width.
+- The graph stage is full viewport width and floats on the white page: `clamp(580px, 86dvh, 940px)` on desktop, `clamp(520px, 78dvh, 780px)` at ≤ 1000 px, and `clamp(460px, 70dvh, 640px)` at ≤ 640 px (with `vh` fallbacks). On screens ≤ 560 px tall in landscape the header becomes static, the lede and quick searches hide, the front bar returns to two columns, and the stage uses `clamp(340px, 76dvh, 560px)`. The match panel moves below the graph so the graph can use the full page width.

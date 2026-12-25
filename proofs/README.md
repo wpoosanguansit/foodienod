@@ -28,6 +28,9 @@ These helpers have concrete unit tests in `tests/logic.test.js` but are not mode
 - `titleCase`, `pluralize`: display formatting.
 - `buildFlavourGraph`: node and edge construction from dishes and ingredients.
 - `layoutFlavourGraph`: deterministic force layout, bounds, and compact mode. The layout algorithm itself is not proved in Lean (assumption A-025).
+- `resolveSection`: maps a URL hash to a known section id and falls back to the graph; tested in JS only (display helper).
+- `rankPopularDishes`: adds feed likes/backs per dish plus local support, drops zero scores, sorts by score then name, and takes the top N; tested in JS only (display ordering at the moment of render, assumption A-029).
+- `dishIngredientKeys`: returns the normalized, unique ingredient keys of a dish (used by “Show on the graph”, P-022); tested in JS only.
 - Data invariants: every starter pairing matches a real dish; every seed recipe has country, origin, story, at least 2 ingredients, and at least 3 steps.
 
 ## What is not covered by Lean at all

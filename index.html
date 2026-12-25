@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Foodienod — Cook, share, and discover</title>
   <meta name="description" content="Foodienod links two or more ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
-  <meta name="theme-color" content="#f6f1e7">
+  <meta name="theme-color" content="#ffffff">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Foodienod">
@@ -20,72 +20,86 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="Foodienod home">
+      <a class="brand" href="#studio" aria-label="Foodienod home — open the ingredient graph">
         <span class="brand-mark" aria-hidden="true">F</span>
         <span class="brand-word">Foodienod</span>
       </a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="#studio">Create</a>
-        <a href="#community">Community</a>
-        <a href="#local">Local</a>
-      </nav>
       <button class="header-cta" type="button" data-open-submit>Share a recipe</button>
     </div>
+    <nav class="section-tabs-wrap" aria-label="Sections">
+      <div class="container section-tabs" id="section-tabs" role="tablist" aria-label="Foodienod sections">
+        <a class="section-tab is-active" id="tab-studio" role="tab" href="#studio" aria-controls="studio" aria-selected="true" data-section-tab="studio">Graph</a>
+        <a class="section-tab" id="tab-community" role="tab" href="#community" aria-controls="community" aria-selected="false" tabindex="-1" data-section-tab="community">Community</a>
+        <a class="section-tab" id="tab-local" role="tab" href="#local" aria-controls="local" aria-selected="false" tabindex="-1" data-section-tab="local">Local offers</a>
+      </div>
+    </nav>
   </header>
 
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <p class="eyebrow">Where foodies, chefs, and kitchens meet</p>
-          <h1 id="hero-title">Start with two or more ingredients. <em>Make something memorable.</em></h1>
-          <p class="hero-lede">Foodienod links the ingredients you have into a dish you can cook. Search any recipe, see what foodies love, and find local offers.</p>
-          <ul class="hero-meta" aria-label="How it works">
-            <li>Choose 2 or more ingredients</li>
-            <li>See how they connect</li>
-            <li>Cook with clear steps</li>
-          </ul>
-        </div>
-
-        <div class="hero-search-card" role="search" aria-label="Recipe finder">
-          <p class="eyebrow eyebrow--terracotta">Recipe finder</p>
-          <h2>Looking for a specific dish?</h2>
-          <div class="search-box" id="search-box">
-            <div class="search-field">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-              <label class="sr-only" for="dish-search">Search for a dish</label>
-              <input id="dish-search" type="search" placeholder="Try “miso ramen” or “peach”" autocomplete="off" aria-controls="search-results" aria-expanded="false">
-              <kbd aria-hidden="true">/</kbd>
-            </div>
-            <div class="search-results" id="search-results" aria-label="Dish search results" hidden></div>
-          </div>
-          <p class="search-hint">Type a dish, cuisine, country, or ingredient. Pick a result to open the full recipe and method.</p>
-          <div class="quick-searches">
-            <span>Try</span>
-            <button class="quick-search" type="button" data-search-suggestion="Miso ramen">Miso ramen</button>
-            <button class="quick-search" type="button" data-search-suggestion="Shakshuka">Shakshuka</button>
-            <button class="quick-search" type="button" data-search-suggestion="Mango sticky rice">Mango sticky rice</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="studio-section" id="studio" aria-labelledby="studio-title">
+    <section class="studio-section section-panel" id="studio" role="tabpanel" aria-labelledby="tab-studio" data-section-panel>
       <div class="container">
-        <div class="studio-shell" id="studio-shell">
-          <div class="studio-head">
-            <div class="studio-intro">
+        <div class="front-bar">
+          <div class="front-copy">
+            <p class="eyebrow">Where foodies, chefs, and kitchens meet</p>
+            <h1 id="hero-title">Two or more ingredients. <em>One memorable dish.</em></h1>
+          </div>
+          <div class="front-search" role="search" aria-label="Recipe finder">
+            <label class="front-search-label" for="dish-search">Find a dish</label>
+            <div class="search-box" id="search-box">
+              <div class="search-field">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                <label class="sr-only" for="dish-search">Search for a dish</label>
+                <input id="dish-search" type="search" placeholder="Try “miso ramen” or “peach”" autocomplete="off" aria-controls="search-results" aria-expanded="false">
+                <kbd aria-hidden="true">/</kbd>
+              </div>
+              <div class="search-results" id="search-results" aria-label="Dish search results" hidden></div>
+            </div>
+            <div class="quick-searches">
+              <span>Try</span>
+              <button class="quick-search" type="button" data-search-suggestion="Miso ramen">Miso ramen</button>
+              <button class="quick-search" type="button" data-search-suggestion="Shakshuka">Shakshuka</button>
+              <button class="quick-search" type="button" data-search-suggestion="Mango sticky rice">Mango sticky rice</button>
+            </div>
+          </div>
+        </div>
+        <div class="studio-head">
+          <div class="studio-intro">
               <p class="eyebrow">Ingredient studio</p>
-              <h2 id="studio-title">Every ingredient is a link. Pick 2 or more.</h2>
-              <p>Explore the full sample graph of dishes and ingredients. Pick two or more ingredients on the graph or above. The network lights the dish that uses every pick. Click a dish to open its recipe and steps.</p>
+              <p class="studio-lede">Every ingredient is a link. Pick 2 or more ingredients on the graph, or use the chips below. The network lights the dish that uses every pick. Click a dish to open its recipe and steps.</p>
             </div>
             <dl class="graph-stats" aria-label="Sample graph data">
               <div><dt>Dishes</dt><dd id="graph-dish-count">—</dd></div>
               <div><dt>Ingredients</dt><dd id="graph-ingredient-count">—</dd></div>
               <div><dt>Links</dt><dd id="graph-edge-count">—</dd></div>
             </dl>
+        </div>
+      </div>
+
+      <div class="studio-shell" id="studio-shell">
+          <div class="graph-frame">
+            <div class="graph-topline">
+              <div class="graph-legend" aria-label="Graph legend">
+                <span class="legend-item"><i class="legend-dot legend-dot--ingredient" aria-hidden="true"></i>Ingredient</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--dish" aria-hidden="true"></i>Dish</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--popular" aria-hidden="true"></i>Popular now</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--pick" aria-hidden="true"></i>Your pick</span>
+                <span class="legend-item"><i class="legend-dot legend-dot--match" aria-hidden="true"></i>Best match</span>
+              </div>
+            </div>
+            <div class="graph-canvas">
+              <div class="graph-stage" id="graph-stage" aria-label="Sample graph of dishes and ingredients"></div>
+              <div class="graph-map-controls" id="graph-controls" role="group" aria-label="Graph view controls">
+                <div class="map-pad">
+                  <button class="map-btn" type="button" data-graph-zoom="in" aria-label="Zoom in">+</button>
+                  <button class="map-btn" type="button" data-graph-zoom="out" aria-label="Zoom out">−</button>
+                  <button class="map-btn map-btn--fit" type="button" data-graph-reset aria-label="Fit graph to screen">Fit</button>
+                </div>
+              </div>
+            </div>
+            <p class="graph-help">The graph opens with what is popular right now. Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag to pan. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
           </div>
 
+        <div class="container">
           <div class="studio-controls">
             <div class="picker-block">
               <div class="studio-label-row">
@@ -106,30 +120,12 @@
           </div>
           <p class="field-error" id="ingredient-error" role="alert" hidden></p>
 
-          <div class="graph-frame">
-            <div class="graph-topline">
-              <div class="graph-legend" aria-label="Graph legend">
-                <span class="legend-item"><i class="legend-dot legend-dot--ingredient" aria-hidden="true"></i>Ingredient</span>
-                <span class="legend-item"><i class="legend-dot legend-dot--dish" aria-hidden="true"></i>Dish</span>
-                <span class="legend-item"><i class="legend-dot legend-dot--pick" aria-hidden="true"></i>Your pick</span>
-                <span class="legend-item"><i class="legend-dot legend-dot--match" aria-hidden="true"></i>Best match</span>
-              </div>
-              <div class="graph-actions" role="group" aria-label="Graph view controls">
-                <button class="graph-action" type="button" data-graph-zoom="out" aria-label="Zoom out">−</button>
-                <button class="graph-action" type="button" data-graph-zoom="in" aria-label="Zoom in">+</button>
-                <button class="graph-action graph-action--wide" type="button" data-graph-reset>Fit</button>
-              </div>
-            </div>
-            <div class="graph-stage" id="graph-stage" aria-label="Sample graph of dishes and ingredients"></div>
-            <p class="graph-help">Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag to pan. Use the zoom buttons on a touch screen.</p>
-          </div>
-
           <aside class="studio-side" id="match-panel" aria-label="Suggested dish"></aside>
         </div>
       </div>
     </section>
 
-    <section class="section community" id="community" aria-labelledby="community-title">
+    <section class="section community section-panel" id="community" role="tabpanel" aria-labelledby="tab-community" data-section-panel hidden>
       <div class="container">
         <div class="section-head">
           <div>
@@ -193,7 +189,7 @@
       </div>
     </section>
 
-    <section class="section local" id="local" aria-labelledby="local-title">
+    <section class="section local section-panel" id="local" role="tabpanel" aria-labelledby="tab-local" data-section-panel hidden>
       <div class="container">
         <div class="section-head">
           <div>
@@ -256,7 +252,10 @@
         </div>
         <div class="recipe-foot">
           <p id="recipe-story" class="recipe-story"></p>
-          <button class="btn btn--primary" type="button" data-close-recipe>Back to the kitchen</button>
+          <div class="recipe-foot-actions">
+            <button class="btn btn--primary" type="button" data-show-on-graph>Show on the graph <span aria-hidden="true">→</span></button>
+            <button class="btn btn--ghost" type="button" data-close-recipe>Back to the kitchen</button>
+          </div>
         </div>
       </div>
     </div>

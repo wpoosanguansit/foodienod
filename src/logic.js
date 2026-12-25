@@ -138,6 +138,54 @@ export function buildFlavourGraph(dishes, catalog = []) {
   return { nodes, edges };
 }
 
+// Normalized, de-duplicated ingredient keys used by one dish.
+export function dishIngredientKeys(dish) {
+  const ingredients = Array.isArray(dish?.ingredients) ? dish.ingredients : [];
+  const keys = [];
+  for (const ingredient of ingredients) {
+    const key = normalizeIngredient(ingredient?.name ?? ingredient?.label);
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+// Section tabs shown on the front page. The first id is the default view.
+export const SECTION_IDS = ['studio', 'community', 'local'];
+
+// Map a URL hash such as "#community" to a known section id.
+// Unknown or empty hashes fall back to the first section.
+export function resolveSection(hash, ids = SECTION_IDS) {
+  const allowed = Array.isArray(ids) && ids.length > 0 ? ids : SECTION_IDS;
+  const raw = String(hash ?? '')
+    .replace(/^#/, '')
+    .trim()
+    .toLowerCase();
+  return allowed.includes(raw) ? raw : allowed[0];
+}
+
+// Rank dishes by feed activity at the moment of display. Each feed item adds
+// its likes (foodie notes) or chef backs (chef tests) plus one when the local
+// browser user liked or backed it. Only dishes with a score above zero are
+// returned. Ties are broken by dish name so the result is stable.
+export function rankPopularDishes(dishes, feedItems = [], supportIds = [], limit = 3) {
+  if (!Array.isArray(dishes)) return [];
+  const support = new Set(Array.isArray(supportIds) ? supportIds : []);
+  const totals = new Map();
+  for (const item of Array.isArray(feedItems) ? feedItems : []) {
+    if (!item || typeof item !== 'object' || typeof item.dishId !== 'string' || !item.dishId) continue;
+    const base = item.kind === 'chef' ? Number(item.backs) || 0 : Number(item.likes) || 0;
+    const score = base + (support.has(item.id) ? 1 : 0);
+    totals.set(item.dishId, (totals.get(item.dishId) ?? 0) + score);
+  }
+  const max = Math.max(0, Math.floor(Number(limit) || 0));
+  return dishes
+    .filter((dish) => dish && typeof dish === 'object' && typeof dish.id === 'string' && typeof dish.name === 'string')
+    .map((dish) => ({ dish, score: totals.get(dish.id) ?? 0 }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.dish.name.localeCompare(b.dish.name) || a.dish.id.localeCompare(b.dish.id))
+    .slice(0, max);
+}
+
 // Deterministic force-directed layout for the ingredient/dish graph.
 // It returns new positioned nodes and leaves the input graph unchanged.
 export function layoutFlavourGraph(graph, width, height) {
