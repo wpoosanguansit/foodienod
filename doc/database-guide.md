@@ -384,7 +384,7 @@ The API is read-only, unauthenticated, and has no TLS. Keep it on loopback; do n
 A Raspberry Pi board is a Linux computer, so it can run the database. A task board cannot. The Rust binary is self-contained (serde only) and stores everything in `wal.log` and `snapshot.json`; storage is about 30 MB per node for the current catalog.
 
 1. **Boards and OS:** one to three Raspberry Pi boards on the same LAN with 64-bit Raspberry Pi OS (aarch64) and enough disk for the data plus WAL (1 GB free is ample). A 3-board cluster (one leader, two followers) keeps the 2-of-3 write quorum; a single board runs as a one-node cluster.
-2. **Build an ARM64 binary:** on a Pi with Rust 1.100.1 run `cargo build --release --manifest-path database/Cargo.toml` and copy `database/target/release/foodienod-db` to each board. On another machine, cross-build with an aarch64 Linux linker (`cargo build --release --target aarch64-unknown-linux-musl`); this Mac has the target but no ARM64 linker, so the build must run on a Pi or with a cross toolchain installed. Copy `data/catalog/catalog.json` or import from one machine.
+2. **Build an ARM64 binary:** `npm run db:build:pi` builds `database/target/aarch64-unknown-linux-musl/release/foodienod-db` (about 1.7 MB, statically linked) with the Rust linker `rust-lld`; no external linker is needed. On a Pi with Rust 1.100.1, `cargo build --release --manifest-path database/Cargo.toml` also works.
 3. **Start each node** (example IPs: leader `192.168.1.11`, followers `192.168.1.12` and `192.168.1.13`):
    ```bash
    # leader
@@ -395,13 +395,31 @@ A Raspberry Pi board is a Linux computer, so it can run the database. A task boa
    ./foodienod-db serve --role follower --listen 0.0.0.0:7101 --data-dir ~/foodienod-data/node2 \
      --leader 192.168.1.11:7101 --snapshot-every 1000 --http-listen 0.0.0.0:7104
    ```
-   The script `scripts/db-cluster.sh` is for one machine (loopback, three data directories, ports 7101–7106); on Pi boards start one node per board with the commands above, or run the script unchanged on a single Pi.
+   The script `scripts/db-cluster.sh` is for one machine (loopback, three data directories, ports 7101–7106); on Pi boards start one node per board with the commands above, or run the script unchanged on a single Pi. For a single board, start the leader with `--cluster-size 1` and no `--followers`.
 4. **Import once through the leader:** `./foodienod-db import --catalog catalog.json --endpoint 192.168.1.11:7101`. Followers sync from the leader on start.
 5. **Point the page at the Pi boards:** edit `<meta name="foodienod-db-api" content="http://192.168.1.11:7104,http://192.168.1.12:7104,http://192.168.1.13:7104">` in `index.html` and serve the static page from any machine on the LAN (`python3 -m http.server 4173 --bind 0.0.0.0`). The page tries the URLs in order. A page served from `127.0.0.1` or a private LAN HTTP origin is allowed by CORS; public origins are not.
-6. **Firewall:** open TCP 7104 (read API) and 7101 (cluster) only on the LAN. Do not forward these ports from the internet. TLS, auth, and rate limits are DB-08; internet hosting is OPS-05.
+6. **Firewall:** open TCP 7104 (read API) and 7101 (cluster) only on the LAN. Do not forward these ports from the internet. TLS, auth, and rate limits are DB-08; internet hosting is OPS-05. If the board firewall drops LAN input (for example it allows only `tailscale0`), use `--tailnet` and Tailscale IPs for the cluster and API URLs.
 7. **Backups:** stop a node or copy `snapshot.json` after `./foodienod-db snapshot --data-dir ~/foodienod-data/node1`.
 
-No Pi board was tested from this workspace: no board IP, host name, or SSH access was given, and the ARM64 cross-build stopped at the linker step. OPS-06 tracks the first real deployment (P-039, verification section 16).
+**One-command deploy (SSH):** `scripts/pi-deploy.sh` does steps 2–5 for you. It builds the ARM64 binary if missing, copies it to each board, copies the catalog to the leader, starts the leader and then the followers, imports the catalog once through the leader, waits for each follower to reach the leader's sequence, and checks `/api/graph?limit=30` and `/api/search` on every board API.
+
+```bash
+# three boards: first is the leader, next two are followers
+scripts/pi-deploy.sh --meta pi@192.168.1.11 pi@192.168.1.12 pi@192.168.1.13
+# one board
+scripts/pi-deploy.sh pi@raspberrypi.local
+# with a specific SSH key
+scripts/pi-deploy.sh --identity ~/.ssh/id_ed25519 pi@board1 pi@board2 pi@board3
+```
+
+The script needs a non-interactive SSH key login (add your public key to `~/.ssh/authorized_keys` on each board). Each board must report `aarch64` from `uname -m`. With passwordless sudo it installs a `foodienod-db-node` systemd service that restarts on boot; without sudo it starts the node with `nohup` and a PID file (start it again after a reboot). The install folder is `~/foodienod` (`--dir` changes it). `--meta` sets the `foodienod-db-api` meta tag in `index.html` to the board APIs and bumps the service worker cache version so the page reloads. `--port`, `--http-port`, `--no-import`, and `--build` change the defaults. Use stable LAN addresses (DHCP reservation) for the boards. `--tailnet` uses each target's host name or IP (for example a Tailscale IP) as the cluster and API address instead of reading the board's LAN IP; use it when the board firewall allows only the Tailscale interface:
+
+```bash
+# boards behind a firewall that allows only tailscale0 (Tailscale IPs or names)
+scripts/pi-deploy.sh --identity ~/.ssh/id_ed25519 --tailnet --meta infra@100.65.202.98 infra@100.119.254.28 infra@100.68.167.38
+```
+
+**Deployed on this LAN (2026-12-25):** three online Pi boards over Tailscale — leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`), user `infra`, key `~/.ssh/id_ecdsa`. The boards run Arch Linux ARM (aarch64) and their `infra_filter` nftables firewall drops LAN input except SSH, so the deploy used `--tailnet` and the Tailscale IPs. `index.html` lists `http://100.65.202.98:7104,http://100.119.254.28:7104,http://100.68.167.38:7104` and `sw.js` is v12. All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and seq 89. Reboot auto-start, page load in a browser, and failover were not tested (P-041 Done, verification section 18).
 
 ---
 
@@ -503,6 +521,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | 18 | Add `/api/ingredients` and `/api/match`, cap `/api/graph` at 30 dishes, and verify the 30-dish start view with the Selected dishes window (P-037) | Database engineer / frontend | `database/src/http.rs`; 17th Rust test; `doc/verification.md` section 14; CSV 54 rows | Done (UX-09) |
 | 19 | Replace zoom-on-select with highlight-in-place and verify selected dish drag (P-038) | Frontend | `src/app.js`, `index.html`; verification section 15 | Done (UX-10) |
 | 20 | Answer the Raspberry Pi boards question, allow private LAN origins in CORS, write the Pi steps (P-039) | Database engineer / SRE | `database/src/http.rs`; guide section 6.11; verification section 16; OPS-06 Backlog | Partial (CORS + guide done; ARM64 build and Pi deployment open) |
+| 21 | Build the ARM64 static binary, write `scripts/pi-deploy.sh`, and deploy the cluster to the three online Pi boards over Tailscale (P-041) | Database engineer / SRE | `package.json` (`db:build:pi`); `scripts/pi-deploy.sh`; `index.html` meta; `sw.js` v12; guide section 6.11; verification section 18; OPS-06 | Done (3 Pi boards: leader pi03, followers pi05/pi10; 8,771 / 1,003 / 7,932, seq 89 on all nodes; each API 30 / 170 / 276; meta + cache bump) |
 
 ---
 

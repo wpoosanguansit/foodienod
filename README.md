@@ -50,9 +50,19 @@ npm start
 
 The graph should say “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. In this workspace the cluster is left running in the background; `npm run db:down` stops it and keeps the data. If the cluster is stopped, reload and the page shows “Database offline · showing built-in sample”.
 
-**Run it on Raspberry Pi boards:** a Raspberry Pi is a Linux computer and can run the cluster nodes. Build the binary on a Pi (`cargo build --release --manifest-path database/Cargo.toml`), start one node per board with `--listen 0.0.0.0:7101 --http-listen 0.0.0.0:7104` and the Pi IPs for `--leader`/`--followers`, import once through the leader, and point `foodienod-db-api` in `index.html` at the Pi API URLs. Step list: [`doc/database-guide.md`](doc/database-guide.md) section 6.11. No Pi boards are connected to this workspace yet (OPS-06).
+**Deployed on Raspberry Pi boards:** the database cluster runs on three Raspberry Pi boards over Tailscale: leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`). Each board runs the `foodienod-db-node` systemd service (user `infra`, key `~/.ssh/id_ecdsa`). All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 89`; each read API returns the 30-dish start graph and search. `index.html` lists the three Pi APIs in `foodienod-db-api` and `sw.js` is `foodienod-shell-v12`. Reload the page once. The board firewall allows only SSH and Tailscale, so the API URLs are Tailscale IPs; open the page at `http://192.168.1.20:4173`.
 
-There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v11`.
+To rebuild and redeploy:
+
+```bash
+npm run db:build:pi
+scripts/pi-deploy.sh --identity ~/.ssh/id_ecdsa --tailnet --meta \
+  infra@100.65.202.98 infra@100.119.254.28 infra@100.68.167.38
+```
+
+The boards run Arch Linux ARM (aarch64) with key-only SSH, passwordless sudo, and an `infra_filter` firewall that drops LAN input except SSH. `--tailnet` uses each target host as the cluster and API address. Other boards: `scripts/pi-deploy.sh --meta pi@192.168.1.11 pi@192.168.1.12 pi@192.168.1.13` (leader + 2 followers) or one board `scripts/pi-deploy.sh pi@raspberrypi.local`. Step list and flags: [`doc/database-guide.md`](doc/database-guide.md) section 6.11.
+
+There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v12`.
 
 ## Run the database
 
@@ -61,6 +71,7 @@ Requirements: Rust and Cargo (tested with 1.100.1), Node 20+ for the catalog scr
 ```bash
 npm run db:test     # 17 Rust unit tests: B-tree, WAL, snapshots, graph queries, HTTP API
 npm run db:build    # release binary database/target/release/foodienod-db
+npm run db:build:pi # static ARM64 binary for Raspberry Pi boards
 npm run db:up       # start leader 127.0.0.1:7101, followers 7102/7103, HTTP APIs 7104-7106
 npm run db:import -- --endpoint 127.0.0.1:7101   # load 8,771 dishes through the leader
 npm run db:status   # health, counts, seq, and lastBatchId from all nodes
@@ -69,7 +80,7 @@ curl 'http://127.0.0.1:7104/api/graph?limit=30'   # 30-dish start view (use ?lim
 curl 'http://127.0.0.1:7104/api/ingredients'      # all 1,003 ingredients for the picker
 curl 'http://127.0.0.1:7104/api/match?keys=garlic%7Conion&limit=8'   # full-database dish match
 curl 'http://127.0.0.1:7104/api/search?q=paella&limit=6'   # database recipe search
-# Raspberry Pi: build on a Pi with `cargo build --release --manifest-path database/Cargo.toml`; see database-guide section 6.11
+# Raspberry Pi: npm run db:build:pi builds the ARM64 binary; scripts/pi-deploy.sh deploys to the boards; see database-guide section 6.11
 ```
 
 Quick queries:
@@ -119,6 +130,7 @@ database/                  Rust crate `foodienod-db`
 scripts/
   fetch-catalog.mjs        TheMealDB + Wikidata + seed snapshot builder
   db-cluster.sh            local 3-node cluster manager
+  pi-deploy.sh             one-command deploy to Raspberry Pi boards over SSH
 data/catalog/catalog.json  committed open catalog snapshot
 examples/dish-example.json safe sample record for put-dish/delete-dish
 manifest.webmanifest       PWA metadata
@@ -141,7 +153,7 @@ doc/                       requirements, thinking log, assumptions, decisions,
 - **Pictures are URLs.** 4,873 dishes and 986 ingredients have real source URLs; not all URLs were checked one by one, images are not copied, and licenses differ per picture. A full audit is DB-09.
 - **Local cluster, not production.** Three processes on one machine with three copies and quorum writes; no automatic leader election, TLS, auth, multi-zone deployment, or load test yet (DB-08). Keep the ports on loopback.
 - **Only the graph view and recipe finder are wired to the database.** The Graph tab starts from 30 dishes and 170 ingredients (`/api/graph?limit=30`), the picker lists all 1,003 ingredients (`/api/ingredients`), the selected dishes window and match panel use database dish rows (full-database matching through `/api/match`), and the recipe finder searches all 8,771 dishes (`/api/search`). Dishes without ingredient links (7,970 Wikidata rows) are searchable but not graph nodes; selected searched or matched dishes join the graph on demand. The Community feed, highlights, local offers, voting, and recipe submissions still use the built-in data and `localStorage`; they do not read or write the database yet.
-- **Remote hosting is not built.** Task boards track work but cannot host or run the database (P-033). Raspberry Pi boards *can* run it (P-039): the read API now allows private LAN HTTP origins, and `doc/database-guide.md` section 6.11 gives the build, start, import, and meta-tag steps. Not done yet: an ARM64 binary (this Mac has no ARM64 Linux linker) and the actual Pi deployment (no board access given) — OPS-06. Internet hosting is Backlog task OPS-05 and needs a chosen compute host with persistent storage, TLS, and auth.
+- **Raspberry Pi cluster, not internet hosting.** Task boards track work but cannot host or run the database (P-033). The database now runs on three Raspberry Pi boards (`pi03` leader, `pi05` and `pi10` followers) over Tailscale: the enabled `foodienod-db-node` service on each, 8,771 dishes / 1,003 ingredients / 7,932 links and `seq 89` on every node (OPS-06 Done, P-041). The page's API list uses the Tailscale IPs because the board firewall allows only SSH and Tailscale. Not checked: reboot auto-start, failover on the Pi cluster, and a page opened from a device outside the tailnet. Internet hosting is Backlog task OPS-05 and needs a chosen compute host with persistent storage, TLS, and auth.
 - **No accounts, photo uploads, payments, moderation, or real offer redemption yet.** User pictures and server-backed submissions remain a spec in `doc/recipe-submission-spec.md`.
 - **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 15 JS tests cover browser helpers; 17 Rust tests and cluster runs cover the database; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
 - **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 57-row CSV are ready; posting is blocked (OPS-01, OPS-04).
