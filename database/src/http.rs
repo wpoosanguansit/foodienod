@@ -161,11 +161,27 @@ fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value
                 Err(error) => (500, json!({"ok": false, "error": error})),
             }
         }
+        "/api/search" => {
+            let query = params.get("q").map(String::as_str).unwrap_or("");
+            let limit = params
+                .get("limit")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(8)
+                .clamp(1, 20);
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match build_search_payload(&store, query, limit) {
+                Ok(payload) => (200, payload),
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
         _ => (
             404,
             json!({
                 "ok": false,
-                "error": "unknown route; use /api/health, /api/graph, /api/dish, or /api/ingredient"
+                "error": "unknown route; use /api/health, /api/graph, /api/dish, /api/ingredient, or /api/search"
             }),
         ),
     }
@@ -263,6 +279,24 @@ fn decode_component(value: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+/// Prefix search through the ordered `T term dish` index and return full
+/// dish rows so the browser can open a recipe without a second request.
+pub fn build_search_payload(store: &Storage, query: &str, limit: usize) -> Result<Value, String> {
+    let rows = store.search(query, limit)?;
+    let mut results = Vec::new();
+    for row in rows {
+        if let Some(dish) = store.get_dish(&row.dish.id)? {
+            results.push(json!({"dish": dish, "score": row.score}));
+        }
+    }
+    Ok(json!({
+        "ok": true,
+        "query": query,
+        "limit": limit,
+        "results": results,
+    }))
 }
 
 /// Build a small graph view from the database: seed dishes first, then
@@ -462,6 +496,31 @@ mod tests {
         );
         assert!(allowed_origin(Some("https://evil.example")).is_none());
         assert!(allowed_origin(None).is_none());
+    }
+
+    #[test]
+    fn search_payload_returns_full_dishes_with_scores() {
+        let dir = temp_dir();
+        let mut store = Storage::open(&dir, 0).unwrap();
+        store
+            .put_dish(&dish("seed-one", "Seed Pasta", "seed"))
+            .unwrap();
+        store
+            .put_dish(&dish("meal-one", "Meal Pasta", "themealdb"))
+            .unwrap();
+
+        let payload = build_search_payload(&store, "pasta", 5).unwrap();
+        let results = payload["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(results[0]["score"].as_i64().unwrap() > 0);
+        let first_dish = &results[0]["dish"];
+        assert!(first_dish["id"] == "seed-one" || first_dish["id"] == "meal-one");
+        assert_eq!(first_dish["ingredients"].as_array().unwrap().len(), 2);
+
+        let none = build_search_payload(&store, "zzzz", 5).unwrap();
+        assert!(none["results"].as_array().unwrap().is_empty());
+        drop(store);
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

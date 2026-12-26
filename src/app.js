@@ -276,6 +276,8 @@ const graphCache = { key: '', layout: null };
 const graphSource = { status: 'loading', via: '', meta: null };
 let databaseDishes = [];
 let databaseIngredients = new Map();
+let databaseSearchDishes = new Map();
+let extraGraphDishes = new Map();
 let graphFromDatabase = null;
 const graphView = { scale: 1, tx: 0, ty: 0, width: 0, height: 0, dragging: false, moved: false, suppressClick: false, pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0, mode: 'pan', nodeId: null };
 const NODE_PADDING = 5;
@@ -283,11 +285,11 @@ let lastStageWidth = 0;
 let lastStageHeight = 0;
 
 function allDishes() {
-  return [...state.localRecipes, ...(databaseDishes.length ? databaseDishes : dishes)];
+  return [...state.localRecipes, ...(databaseDishes.length ? databaseDishes : dishes), ...extraGraphDishes.values()];
 }
 
 function findDish(id) {
-  return allDishes().find((dish) => dish.id === id) ?? null;
+  return allDishes().find((dish) => dish.id === id) ?? databaseSearchDishes.get(id) ?? null;
 }
 
 function getCatalogItem(key) {
@@ -348,16 +350,17 @@ function currentGraph() {
     ),
     edges: graphFromDatabase.edges.map((edge) => ({ ...edge })),
   };
-  if (state.localRecipes.length) {
-    const local = buildFlavourGraph(state.localRecipes, ingredientCatalog);
+  const added = [...state.localRecipes, ...extraGraphDishes.values()];
+  if (added.length) {
+    const part = buildFlavourGraph(added, ingredientCatalog);
     const nodeIds = new Set(graph.nodes.map((node) => node.id));
     const edgeIds = new Set(graph.edges.map((edge) => edge.id));
-    for (const node of local.nodes) {
+    for (const node of part.nodes) {
       if (nodeIds.has(node.id)) continue;
       nodeIds.add(node.id);
       graph.nodes.push(node);
     }
-    for (const edge of local.edges) {
+    for (const edge of part.edges) {
       if (edgeIds.has(edge.id)) continue;
       edgeIds.add(edge.id);
       graph.edges.push(edge);
@@ -850,50 +853,113 @@ function chooseDish(dishId) {
 // Search
 // ---------------------------------------------------------------------------
 
+let searchRequestSeq = 0;
+
 function closeSearchResults() {
+  searchRequestSeq += 1;
   el.searchResults.hidden = true;
   el.searchResults.innerHTML = '';
+  delete el.searchResults.dataset.query;
   el.searchInput.setAttribute('aria-expanded', 'false');
 }
 
-function renderSearchResults() {
-  const query = cleanText(el.searchInput.value, 80);
-  if (!query) {
-    closeSearchResults();
-    return [];
-  }
-  const results = searchDishes(allDishes(), query);
+function dishSearchSubtitle(dish) {
+  return [dish.cuisine, dish.time, dish.country]
+    .filter((value) => value && value !== 'Not stated')
+    .join(' · ');
+}
+
+function renderSearchList(results, query) {
   if (results.length === 0) {
-    el.searchResults.innerHTML = `<p class="search-empty">No dish matches “${escapeHtml(query)}”. Try “ramen”, “peach”, or “tomato”.</p>`;
+    el.searchResults.innerHTML = `<p class="search-empty">No dish matches “${escapeHtml(query)}”. Try “ramen”, “paella”, or “tomato”.</p>`;
   } else {
     el.searchResults.innerHTML = results
       .slice(0, 6)
       .map((dish) => `<button class="search-result" type="button" data-open-recipe="${escapeHtml(dish.id)}" data-search-dish="${escapeHtml(dish.id)}">
         <span class="search-result-emoji theme-${escapeHtml(dish.theme)}" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
-        <span class="search-result-copy"><strong>${escapeHtml(dish.name)}</strong><small>${escapeHtml(dish.cuisine)} · ${escapeHtml(dish.time)} · ${escapeHtml(dish.country)}</small></span>
-        <span class="search-result-go" aria-hidden="true">Open recipe →</span>
+        <span class="search-result-copy"><strong>${escapeHtml(dish.name)}</strong><small>${escapeHtml(dishSearchSubtitle(dish))}</small></span>
+        <span class="search-result-go" aria-hidden="true">${dish.steps.length ? 'Open recipe →' : 'Open dish →'}</span>
       </button>`)
       .join('');
   }
   el.searchResults.hidden = false;
+  el.searchResults.dataset.query = query;
   el.searchInput.setAttribute('aria-expanded', 'true');
   return results;
 }
 
-function handleSearchKeydown(event) {
+async function fetchSearchFromDatabase(query, limit = 8) {
+  for (const baseUrl of DB_API_URLS) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent(query)}&limit=${limit}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      window.clearTimeout(timer);
+      if (!response.ok) continue;
+      const payload = await response.json();
+      if (!payload || !Array.isArray(payload.results)) continue;
+      return payload.results;
+    } catch {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+async function renderSearchResults() {
+  const query = cleanText(el.searchInput.value, 80);
+  const seq = ++searchRequestSeq;
+  if (!query) {
+    closeSearchResults();
+    return [];
+  }
+  if (graphSource.status !== 'database') {
+    return renderSearchList(searchDishes(allDishes(), query), query);
+  }
+  const localResults = searchDishes(state.localRecipes, query);
+  const rawResults = await fetchSearchFromDatabase(query, 8);
+  if (seq !== searchRequestSeq) return [];
+  if (rawResults === null) {
+    return renderSearchList(searchDishes(allDishes(), query), query);
+  }
+  const merged = [];
+  const seen = new Set();
+  for (const dish of localResults) {
+    if (merged.length >= 6) break;
+    seen.add(dish.id);
+    merged.push(dish);
+  }
+  for (const row of rawResults) {
+    const dish = mergeDatabaseDish(row?.dish, merged.length);
+    if (!dish) continue;
+    databaseSearchDishes.set(dish.id, dish);
+    if (merged.length >= 6 || seen.has(dish.id)) continue;
+    seen.add(dish.id);
+    merged.push(dish);
+  }
+  return renderSearchList(merged, query);
+}
+
+async function handleSearchKeydown(event) {
   if (event.key === 'Escape') {
     closeSearchResults();
     return;
   }
   if (event.key === 'Enter') {
     event.preventDefault();
-    const first = el.searchResults.querySelector('[data-search-dish]') ?? (renderSearchResults(), el.searchResults.querySelector('[data-search-dish]'));
+    const query = cleanText(el.searchInput.value, 80);
+    if (el.searchResults.hidden || el.searchResults.dataset.query !== query) await renderSearchResults();
+    const first = el.searchResults.querySelector('[data-search-dish]');
     if (first) first.click();
     else announce('No dish matches that search.');
     return;
   }
   if (event.key === 'ArrowDown') {
-    if (el.searchResults.hidden) renderSearchResults();
+    const query = cleanText(el.searchInput.value, 80);
+    if (el.searchResults.hidden || el.searchResults.dataset.query !== query) await renderSearchResults();
     const first = el.searchResults.querySelector('.search-result');
     if (first) {
       event.preventDefault();
@@ -951,12 +1017,16 @@ function openRecipe(dishId, trigger = null, source = 'page') {
   const tags = dish.tags ?? [];
   el.recipeTags.hidden = tags.length === 0;
   el.recipeTags.innerHTML = tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
-  el.recipeIngredients.innerHTML = dish.ingredients
-    .map((item) => `<li><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.amount)}</strong></li>`)
-    .join('');
-  el.recipeSteps.innerHTML = dish.steps
-    .map((step, index) => `<li><span class="step-number">${String(index + 1).padStart(2, '0')}</span><p>${escapeHtml(step)}</p></li>`)
-    .join('');
+  el.recipeIngredients.innerHTML = dish.ingredients.length
+    ? dish.ingredients
+        .map((item) => `<li><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.amount)}</strong></li>`)
+        .join('')
+    : '<li class="recipe-note">This source gives no ingredient list yet.</li>';
+  el.recipeSteps.innerHTML = dish.steps.length
+    ? dish.steps
+        .map((step, index) => `<li><span class="step-number">${String(index + 1).padStart(2, '0')}</span><p>${escapeHtml(step)}</p></li>`)
+        .join('')
+    : '<li class="recipe-note">This source gives no cooking steps yet.</li>';
   el.recipeTip.hidden = !dish.tip;
   el.recipeTip.innerHTML = dish.tip ? `<span>Chef’s note</span><p>${escapeHtml(dish.tip)}</p>` : '';
   el.recipeStory.textContent = dish.story ?? '';
@@ -981,6 +1051,11 @@ function showDishOnGraph(dishId) {
   if (keys.length < LIMITS.minIngredients) {
     announce(`${dish.name} needs at least two ingredients to show on the graph.`);
     return;
+  }
+  if (graphFromDatabase && !databaseDishes.some((item) => item.id === dish.id)) {
+    extraGraphDishes.set(dish.id, dish);
+    graphCache.key = '';
+    graphCache.layout = null;
   }
   state.selectedIngredients = keys.map((key) => ingredientFromKey(key));
   state.preferredDishId = dish.id;
@@ -1775,6 +1850,8 @@ async function loadGraphFromDatabase() {
   }
   databaseDishes = [];
   databaseIngredients = new Map();
+  databaseSearchDishes = new Map();
+  extraGraphDishes = new Map();
   graphFromDatabase = null;
   graphSource.status = 'offline';
   graphSource.meta = null;

@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-033)
+- **Date:** 2026-12-25 (updated after P-034)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -220,7 +220,7 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-033 in order with prompt quotes and R1–R49 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host).
+- `doc/requirements.md` has P-001 to P-034 in order with prompt quotes and R1–R50 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search).
 - `doc/thinking-log.md` has T-001 to T-020 in order.
 - `doc/assumptions.md` has A-001 to A-051.
 - `doc/decisions.md` has D-001 to D-035.
@@ -259,7 +259,7 @@ Visual findings after the final layout tuning:
 
 Command: `cargo test --manifest-path database/Cargo.toml`
 
-Result at P-029: **exit 0; 11 tests passed, 0 failed.** (P-031 added three tests; current count is **14/14** in section 10.1.)
+Result at P-029: **exit 0; 11 tests passed, 0 failed.** (P-031 added three tests and P-034 added one; current count is **15/15** in section 11.1.)
 
 ```text
 btree::tests::insert_get_and_replace_work ... ok
@@ -352,8 +352,8 @@ During the first recovery attempt, a diagnostic check queried node3 while it was
 | TLS, authentication, rate limits | Not built | Plain JSON over loopback only. Do not expose ports 7101–7103. DB-08. |
 | Millions-of-rows load test | Not run | Verified 8,771 dishes / 300k keys. Sharding and disk-page plan is documented, not implemented. DB-07. |
 | Every source picture URL and license | Not verified | Sample checks only; 5,859 URLs and per-image license review are DB-09. |
-| Browser UI connected to the Rust database | Graph view done in P-031; other views not built | The Graph tab and graph recipe dialog read `/api/graph`. Search, feed, highlights, offers, votes, and submissions still use seed/local data; see section 10. |
-| Formal Lean proof of the Rust B-tree or server | Not done | 14 Rust tests and cluster failure runs cover the engine; see A-046. |
+| Browser UI connected to the Rust database | Graph view done in P-031; recipe finder done in P-034; other views not built | The Graph tab, graph recipe dialog, and recipe finder read `/api/graph` and `/api/search`. Feed, highlights, offers, votes, and submissions still use seed/local data; see sections 10 and 11. |
+| Formal Lean proof of the Rust B-tree or server | Not done | 15 Rust tests and cluster failure runs cover the engine; see A-046. |
 
 ## 9. Graph node dragging verification (P-030)
 
@@ -383,7 +383,7 @@ Environment: same date and tools as the top of this file. The test cluster was r
 
 ### 10.1 Database and API
 
-- `cargo test --manifest-path database/Cargo.toml`: **14 passed, 0 failed.** New tests: `removing_missing_keys_never_changes_the_tree`, `parses_query_strings_and_allows_only_loopback_origins`, `graph_payload_uses_the_source_index_and_dish_edges`; existing store test also checks `dishes_by_source` before and after delete.
+- `cargo test --manifest-path database/Cargo.toml`: **14 passed, 0 failed at P-031** (P-034 added one test; current count 15/15 in section 11.1). New P-031 tests: `removing_missing_keys_never_changes_the_tree`, `parses_query_strings_and_allows_only_loopback_origins`, `graph_payload_uses_the_source_index_and_dish_edges`; existing store test also checks `dishes_by_source` before and after delete.
 - Fresh cluster import: `npm run db:import -- --endpoint 127.0.0.1:7101` → 1,003 ingredients, 8,771/8,771 dishes. All three nodes at `seq 89`, same `lastBatchId`, counts 8,771 dishes / 1,003 ingredients / 7,932 links.
 - `curl http://127.0.0.1:7104/api/graph?limit=16` → `{"ok":true}`, `meta`: totalDishes 8,771, totalIngredients 1,003, totalLinks 7,932, shownDishes 16, shownIngredients 78, shownLinks 119, seq 89. 16 dishes (11 seeds, then `themealdb-52764` … `themealdb-52769`), 94 graph nodes, 119 edges.
 - Follower read APIs: `http://127.0.0.1:7105/api/graph?limit=2` and `:7106` returned `ok True`, 2 shown dishes, total 8,771 each.
@@ -407,7 +407,7 @@ Script: `/tmp/foodienod-db-graph-check.mjs` in headless Chrome 159 via CDP, cach
 | Pairing | Tomato + basil → best title `Margherita Pizza`, 2 selected nodes, 1 best node |
 | Node drag after DB load | Dragged `ingredient:bread` by +48 × +30 → layout delta 48 × 30; selected chips 0; recipe dialog stayed closed |
 | Mobile 390 × 844 | Source note present; 94 nodes (16 dishes); `scrollWidth` 390 = `innerWidth` 390 |
-| Cache | `caches.keys()` = `["foodienod-shell-v8"]` |
+| Cache | `caches.keys()` = `["foodienod-shell-v8"]` at P-031; v9 after P-034 |
 | Console | Zero errors and zero exceptions |
 | Screenshot | `doc/screenshots/graph-database.jpg` — inspected; 11 seed dishes + 5 TheMealDB dishes are visible. Long ingredient labels overlap in a few crowded spots (cosmetic follow-up). |
 
@@ -418,11 +418,50 @@ A first script run used the wrong TheMealDB id (`themealdb-52772`) and a second 
 - `lsof -nP -iTCP -sTCP:LISTEN`: no task-board service; listening items were system services, Zed, Python 4173, Chrome 9222, and the database ports.
 - Bundled board CLIs: `linear`, `trello`, `notion`, `asana`, `clickup`, `jira` absent. `gh` is logged in as `wpoosanguansit`, token scopes `gist`, `read:org`, `repo`; `gh project list --owner wpoosanguansit` fails with “missing required scopes [read:project]”.
 - Rex: sessions `amber-marsh` (idle shell, `Documents/Projects/rex`), `dusty-reef` (idle shell, `~`), `Tutor` (this session); actions are tutor/system actions, not a task board.
-- Result: nothing posted; OPS-01 and OPS-04 remain Blocked. No task board is a compute host, so remote database hosting is Backlog OPS-05. CSV has 50 data rows (Done 28, Blocked 2, Backlog 20).
+- Result: nothing posted; OPS-01 and OPS-04 remain Blocked. No task board is a compute host, so remote database hosting is Backlog OPS-05. CSV had 50 data rows at P-032 (Done 28, Blocked 2, Backlog 20); after P-034 it has 51 (Done 29, Blocked 2, Backlog 20).
 
 ### 10.4 Not checked / still open
 
 - Offline fallback when all three HTTP ports are down was built and the fallback branch is code-reviewed, but not exercised in a browser run; the graph fields and source note for the fallback are the existing static sample (11 dishes / 46 ingredients / 80 links).
 - Full cluster failure suite (follower loss, two-follower quorum fail, leader down/restart, follower recovery) was run in P-025/P-029 before the `R` index change; P-031 re-ran a fresh import and a replicated put/delete plus follower API reads, not the whole failure table. `BTree::remove` missing-key behaviour is covered by a new unit test.
 - Physical phone touch drag, screen reader pass, multi-host TLS/hosted deployment, and write API for browser submissions were not tested/built.
-- Search, Community feed, highlights, offers, and submissions are not database-backed yet (A-048).
+- Search was not database-backed at P-031; P-034 added it and section 11 covers the new check. Community feed, highlights, offers, votes, and submissions are still not database-backed (A-048, A-052).
+
+## 11. Database-backed recipe search verification (P-034)
+
+Environment: same date and tools as the top of this file. The cluster was rebuilt from the P-034 release binary and started on the same three nodes; all nodes reported 8,771 dishes, 1,003 ingredients, 7,932 links, and `seq 91`. The follow-up prompt was “please continue”; the chosen scope was database-backed recipe search.
+
+### 11.1 Database and API
+
+- `cargo test --manifest-path database/Cargo.toml`: **15 passed, 0 failed.** New test: `search_payload_returns_full_dishes_with_scores` (two dishes, scores > 0, full ingredients, empty query for no match).
+- `curl 'http://127.0.0.1:7104/api/search?q=paella&limit=3'` → 3 results: `themealdb-53151 Paella` (score 8, 14 ingredients, 10 steps), `wikidata-q212121 paella` (score 8, 0 ingredients, 0 steps), `themealdb-52942 Roast fennel and aubergine paella` (score 8, 15 ingredients, 4 steps).
+- Follower search APIs: `http://127.0.0.1:7105/api/search?q=ramen&limit=1` and `:7106` returned `Miso Ramen`.
+- Limits: `limit=999` → `limit 20` with 20 results; empty/no `q` → `{"ok":true,"query":"","results":[]}`.
+- The route reads through the existing prefix index and then point-reads each result dish; it adds no new index and no write route.
+
+### 11.2 Browser check
+
+Script: `/tmp/foodienod-db-search-check.mjs` in headless Chrome 159 via CDP, cache disabled, service worker bypassed, `localStorage` cleared, 1440 × 1000 and 390 × 844. Result: **9 check groups passed, exit 0, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Initial graph | Source note `Rust database · 8,771 dishes · 1,003 ingredients · showing 16`; 94 nodes (16 dishes), 119 edges |
+| Search request and results | Typed `paella`: 6 results and resource `http://127.0.0.1:7104/api/search?q=paella&limit=8`; first three were Paella, Wikidata paella, and Roast fennel and aubergine paella; recipe rows showed “Open recipe →”, Wikidata showed “Open dish →” |
+| Wikidata recipe dialog | Clicked Wikidata `paella` → title `paella`, meta `Recipe details not stated by source`, ingredient note `This source gives no ingredient list yet.`, step note `This source gives no cooking steps yet.`, 0 ingredients, 0 steps |
+| TheMealDB recipe dialog | Clicked `themealdb-53151` → title `Paella`, 14 ingredients, 10 steps |
+| Show on the graph | Best title `Paella`, best node `Paella — dish`, 17 dishes, 105 nodes, 133 edges, 14 selected nodes, count pill `14 selected`, Graph tab active |
+| Ramen search and dialog | Typed `ramen`: 6 results; first was `themealdb-53193 Drunken noodles (pad kee mao)` with “Open recipe →”; it opened with 11 ingredients and 6 steps |
+| Enter key | Typed `Miso ramen` and sent Enter before the list painted → opened `miso-ramen` with 5 steps |
+| Empty search | `zzzznotadish` → `No dish matches “zzzznotadish”. Try “ramen”, “paella”, or “tomato”.` |
+| Phone 390 × 844 with list open | 6 results; `scrollWidth` 390 = `innerWidth` 390; list left 27, right 363 |
+| Cache and console | `caches.keys()` = `["foodienod-shell-v9"]`; zero console errors and exceptions |
+| Screenshot | `doc/screenshots/search-database.jpg` — inspected; the search card shows 6 paella results over the graph with full titles and “Open recipe →” / “Open dish →” labels. The dropdown covers the graph stats while open (normal overlay). |
+
+The first script run printed all checks as passed with `failures: []`, but the script exited 13 because it awaited `Page.close` before closing the WebSocket. The close line was removed and the script was rerun; it then printed the same passing result and exited 0.
+
+**Not checked:** offline search fallback when all API ports are down (code path only, not exercised); local recipe results mixed into a database search in a browser run; physical phone input; screen reader pass.
+
+### 11.3 Still open
+
+- Community feed, chef highlights, local offers, feed votes, and recipe submissions still read/write seed data or `localStorage`; they are not in the database yet.
+- The read API is still loopback-only, unauthenticated, and has no TLS or write route. Online hosting remains Backlog OPS-05. No running task board was found; CSV rows are ready for import.

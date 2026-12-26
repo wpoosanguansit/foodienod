@@ -587,6 +587,7 @@
   line-height: 1.4;
 }
 .recipe-ingredients li:last-child { border-bottom: 0; }
+.recipe-ingredients li.recipe-note, .recipe-steps li.recipe-note { display: block; border-bottom: 0; color: var(--muted); font-size: 0.86rem; font-style: italic; line-height: 1.5; }
 .recipe-ingredients span { color: var(--ink); }
 .recipe-ingredients strong { color: var(--muted); font-weight: 700; text-align: right; }
 .recipe-tip {
