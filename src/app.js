@@ -46,7 +46,7 @@ const LIMITS = {
 
 const THEMES = ['saffron', 'tomato', 'olive', 'plum', 'ocean', 'cocoa', 'berry'];
 
-const GRAPH_LIMIT = 'all';
+const GRAPH_DISH_LIMIT = 30;
 const DB_API_URLS = (
   document.querySelector('meta[name="foodienod-db-api"]')?.content ??
   'http://127.0.0.1:7104,http://127.0.0.1:7105,http://127.0.0.1:7106'
@@ -95,20 +95,10 @@ const el = {
   areaFilters: document.getElementById('area-filters'),
   offersGrid: document.getElementById('offers-grid'),
   offerSaveCount: document.getElementById('offer-save-count'),
-  recipeDialog: document.getElementById('recipe-dialog'),
-  recipeHero: document.getElementById('recipe-hero'),
-  recipeEmoji: document.getElementById('recipe-emoji'),
-  recipeEyebrow: document.getElementById('recipe-eyebrow'),
-  recipeTitle: document.getElementById('recipe-title'),
-  recipeMeta: document.getElementById('recipe-meta'),
-  recipeOrigin: document.getElementById('recipe-origin'),
-  recipeDescription: document.getElementById('recipe-description'),
-  recipeChef: document.getElementById('recipe-chef'),
-  recipeTags: document.getElementById('recipe-tags'),
-  recipeIngredients: document.getElementById('recipe-ingredients'),
-  recipeSteps: document.getElementById('recipe-steps'),
-  recipeTip: document.getElementById('recipe-tip'),
-  recipeStory: document.getElementById('recipe-story'),
+  selectedDishes: document.getElementById('selected-dishes'),
+  selectedDishesHead: document.getElementById('selected-dishes-handle'),
+  selectedDishesList: document.getElementById('selected-dishes-list'),
+  selectedDishesCount: document.getElementById('selected-dishes-count'),
   submitDialog: document.getElementById('submit-dialog'),
   submitForm: document.getElementById('submit-form'),
   submitName: document.getElementById('submit-name'),
@@ -262,7 +252,8 @@ function loadState() {
     savedOffers: sanitizeIds(readStorage(KEYS.savedOffers, []), localOffers.map((offer) => offer.id)),
     selectedIngredients: [],
     ingredientFilter: '',
-    preferredDishId: null,
+    selectedDishIds: [],
+    expandedDishIds: [],
     feedTab: 'popular',
     activeArea: 'all',
   };
@@ -270,9 +261,6 @@ function loadState() {
 
 const state = loadState();
 let activeSection = 'studio';
-let pendingGraphFocus = false;
-let lastRecipeTrigger = null;
-let lastRecipeSource = 'page';
 
 const graphCache = { key: '', layout: null };
 const graphSource = { status: 'loading', via: '', meta: null };
@@ -379,15 +367,7 @@ function updateGraphSourceNote() {
     const totalIngredients = Number(meta.totalIngredients) || 0;
     const shownDishes = Number(meta.shownDishes) || 0;
     const shownIngredients = Number(meta.shownIngredients) || 0;
-    const ingredientText =
-      shownIngredients >= totalIngredients
-        ? `all ${totalIngredients.toLocaleString('en-US')} ingredients`
-        : `${shownIngredients.toLocaleString('en-US')} of ${totalIngredients.toLocaleString('en-US')} ingredients`;
-    const dishText =
-      shownDishes >= totalDishes
-        ? `${totalDishes.toLocaleString('en-US')} dishes`
-        : `${shownDishes.toLocaleString('en-US')} dishes with recipes · ${totalDishes.toLocaleString('en-US')} dishes in total`;
-    el.graphSource.textContent = `Rust database · ${ingredientText} · ${dishText}`;
+    el.graphSource.textContent = `Rust database · ${shownDishes} dishes and ${shownIngredients} ingredients shown · search all ${totalDishes.toLocaleString('en-US')} dishes and ${totalIngredients.toLocaleString('en-US')} ingredients`;
   } else if (graphSource.status === 'offline') {
     el.graphSource.textContent = 'Database offline · showing built-in sample';
   } else {
@@ -416,14 +396,74 @@ function clearIngredientError() {
   el.ingredientError.hidden = true;
 }
 
+let remoteMatches = { key: '', results: [] };
+let matchRequestSeq = 0;
+
+function picksKey(picks) {
+  return picks.map((item) => item.key).join('|');
+}
+
 function getMatchState() {
   const picks = state.selectedIngredients;
-  const matches = findDishMatches(allDishes(), picks.map((item) => item.key));
-  let top = matches[0] ?? null;
-  if (state.preferredDishId) {
-    top = matches.find((match) => match.dish.id === state.preferredDishId) ?? top;
-  }
+  const matches =
+    picks.length >= 2 && remoteMatches.key === picksKey(picks)
+      ? remoteMatches.results
+      : findDishMatches(allDishes(), picks.map((item) => item.key));
+  const top = matches[0] ?? null;
   return { matches, top, alternatives: matches.filter((match) => match.dish.id !== top?.dish.id) };
+}
+
+async function fetchMatchesFromDatabase(keys, limit = 8) {
+  for (const baseUrl of DB_API_URLS) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
+    try {
+      const query = encodeURIComponent(keys.join('|'));
+      const response = await fetch(`${baseUrl}/api/match?keys=${query}&limit=${limit}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      window.clearTimeout(timer);
+      if (!response.ok) continue;
+      const payload = await response.json();
+      if (!payload || !Array.isArray(payload.results)) continue;
+      return payload.results;
+    } catch {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+// Find dishes in the full database that use every picked ingredient.
+function refreshRemoteMatches() {
+  const picks = state.selectedIngredients;
+  const seq = ++matchRequestSeq;
+  if (graphSource.status !== 'database' || picks.length < 2) {
+    remoteMatches = { key: '', results: [] };
+    return Promise.resolve();
+  }
+  const key = picksKey(picks);
+  return fetchMatchesFromDatabase(picks.map((item) => item.key)).then((rows) => {
+    if (seq !== matchRequestSeq) return;
+    if (rows === null) {
+      remoteMatches = { key: '', results: [] };
+      return;
+    }
+    const results = [];
+    for (const row of rows) {
+      const dish = mergeDatabaseDish(row?.dish, results.length);
+      if (!dish) continue;
+      databaseSearchDishes.set(dish.id, dish);
+      results.push({ dish, matched: [], missing: Array.isArray(row.missing) ? row.missing : [] });
+    }
+    remoteMatches = { key, results };
+    if (picksKey(state.selectedIngredients) === key) {
+      renderMatchPanel();
+      renderGraph();
+      announceMatch();
+    }
+  });
 }
 
 // Every ingredient the browser knows: the built-in catalogue first, then all
@@ -507,7 +547,7 @@ function renderMatchPanel() {
           <p class="pairings-title">Popular right now</p>
           <ol class="popular-list">${popular
             .map(
-              (entry, index) => `<li><button class="popular-item" type="button" data-open-recipe="${escapeHtml(entry.dish.id)}">
+              (entry, index) => `<li><button class="popular-item" type="button" data-select-dish="${escapeHtml(entry.dish.id)}">
                 <span class="popular-rank" aria-hidden="true">${index + 1}</span>
                 <span class="alt-emoji theme-${escapeHtml(entry.dish.theme)}" aria-hidden="true">${escapeHtml(entry.dish.emoji)}</span>
                 <span class="popular-copy"><strong>${escapeHtml(entry.dish.name)}</strong><small>${escapeHtml(entry.dish.cuisine)} · ${escapeHtml(entry.dish.country)}</small></span>
@@ -515,7 +555,7 @@ function renderMatchPanel() {
               </button></li>`,
             )
             .join('')}</ol>
-          <p class="popular-note">Votes are likes and chef backs in the feed at this moment. Open a dish for its recipe, or pick ingredients to find your own match.</p>
+          <p class="popular-note">Votes are likes and chef backs in the feed at this moment. Select a dish to add it to your selected dishes, or pick ingredients to find your own match.</p>
         </div>`
       : '';
     el.matchPanel.innerHTML = `
@@ -552,6 +592,7 @@ function renderMatchPanel() {
   }
 
   const dish = top.dish;
+  const dishSelected = state.selectedDishIds.includes(dish.id);
   const alsoNeed = top.missing;
   const alsoText = alsoNeed
     .slice(0, 4)
@@ -575,12 +616,12 @@ function renderMatchPanel() {
       </div>
     </div>
     <div class="match-action-block">
-      <button class="btn btn--primary btn--full" type="button" data-open-recipe="${escapeHtml(dish.id)}">View recipe &amp; steps <span aria-hidden="true">→</span></button>
+      <button class="btn btn--primary btn--full" type="button" data-select-dish="${escapeHtml(dish.id)}">${dishSelected ? 'Selected — in your window' : 'Select dish and show recipe'} <span aria-hidden="true">→</span></button>
       ${
         alternatives.length
           ? `<div class="alt-matches"><p class="pairings-title">Also matches</p>${alternatives
               .slice(0, 3)
-              .map((match) => `<button class="alt-match" type="button" data-choose-dish="${escapeHtml(match.dish.id)}"><span class="alt-emoji" aria-hidden="true">${escapeHtml(match.dish.emoji)}</span><span><strong>${escapeHtml(match.dish.name)}</strong><small>${escapeHtml(match.dish.cuisine)} · ${escapeHtml(match.dish.time)}</small></span><span class="alt-arrow" aria-hidden="true">→</span></button>`)
+              .map((match) => `<button class="alt-match" type="button" data-select-dish="${escapeHtml(match.dish.id)}"><span class="alt-emoji" aria-hidden="true">${escapeHtml(match.dish.emoji)}</span><span><strong>${escapeHtml(match.dish.name)}</strong><small>${escapeHtml(match.dish.cuisine)} · ${escapeHtml(match.dish.time)}</small></span><span class="alt-arrow" aria-hidden="true">→</span></button>`)
               .join('')}</div>`
           : ''
       }
@@ -678,6 +719,7 @@ function moveGraphNode(nodeId, x, y) {
 function renderGraph() {
   const picks = state.selectedIngredients.map((item) => item.key);
   const pickSet = new Set(picks);
+  const selectedDishSet = new Set(state.selectedDishIds);
   const { top } = getMatchState();
   const graph = currentGraph();
   const stageWidth = Math.round(el.graphStage.clientWidth) || 1200;
@@ -702,7 +744,9 @@ function renderGraph() {
   if (el.graphEdgeCount) el.graphEdgeCount.textContent = String(layout.edges.length);
 
   const bestDishId = top ? top.dish.id : null;
-  const hasFocus = picks.length > 0;
+  // Selected dishes highlight themselves and their ingredients; the rest of
+  // the graph dims in place. The view (pan and zoom) is not changed.
+  const hasFocus = picks.length > 0 || selectedDishSet.size > 0;
   const popularDishIds = hasFocus ? new Set() : new Set(getPopularNow(3).map((entry) => entry.dish.id));
   const popularIngredientKeys = new Set();
   if (popularDishIds.size) {
@@ -710,14 +754,17 @@ function renderGraph() {
       if (popularDishIds.has(edge.dishId)) popularIngredientKeys.add(edge.ingredientKey);
     }
   }
-  const activeDishes = new Set();
+  const activeDishes = new Set(selectedDishSet);
   const activeIngredients = new Set(pickSet);
+  for (const edge of layout.edges) {
+    if (selectedDishSet.has(edge.dishId)) activeIngredients.add(edge.ingredientKey);
+  }
   if (bestDishId) {
     activeDishes.add(bestDishId);
     for (const edge of layout.edges) {
       if (edge.dishId === bestDishId) activeIngredients.add(edge.ingredientKey);
     }
-  } else if (hasFocus) {
+  } else if (picks.length > 0) {
     for (const edge of layout.edges) {
       if (pickSet.has(edge.ingredientKey)) activeDishes.add(edge.dishId);
     }
@@ -733,8 +780,9 @@ function renderGraph() {
       const b = positionById.get(edge.target);
       if (!a || !b) return '';
       const isBest = Boolean(bestDishId) && edge.dishId === bestDishId;
+      const isDishSelected = selectedDishSet.has(edge.dishId);
       const touchesPick = pickSet.has(edge.ingredientKey) && (bestDishId ? edge.dishId === bestDishId : activeDishes.has(edge.dishId));
-      const active = hasFocus && (isBest || touchesPick);
+      const active = (hasFocus && (isBest || touchesPick)) || isDishSelected;
       const classes = ['gedge'];
       if (isBest) classes.push('is-best');
       else if (active) classes.push('is-active');
@@ -745,33 +793,33 @@ function renderGraph() {
     .join('');
 
   const nodeRank = (node) => {
-    if (node.type === 'dish') return node.dishId === bestDishId ? 4 : 1;
-    return pickSet.has(node.key) ? 3 : 0;
+    if (node.type === 'dish') return node.dishId === bestDishId ? 4 : selectedDishSet.has(node.dishId) ? 3 : activeDishes.has(node.dishId) ? 2 : 1;
+    return pickSet.has(node.key) ? 4 : activeIngredients.has(node.key) ? 2 : 0;
   };
   const orderedNodes = [...layout.nodes].sort((a, b) => nodeRank(a) - nodeRank(b));
   const nodeParts = [];
   const labelParts = [];
   for (const node of orderedNodes) {
     const isDish = node.type === 'dish';
-    const isSelected = !isDish && pickSet.has(node.key);
+    const isSelected = isDish ? selectedDishSet.has(node.dishId) : pickSet.has(node.key);
     const isBest = isDish && node.dishId === bestDishId;
     const isActive = isDish ? activeDishes.has(node.dishId) : activeIngredients.has(node.key);
     const isPopular = !hasFocus && (isDish ? popularDishIds.has(node.dishId) : popularIngredientKeys.has(node.key));
     const classes = ['gnode', isDish ? 'gnode--dish' : 'gnode--ingredient'];
     if (isDish) classes.push(`theme-${node.theme}`);
     if (isActive) classes.push('is-active');
-    else if (hasFocus) classes.push('is-dim');
+    else if (hasFocus && !isSelected) classes.push('is-dim');
     if (isSelected) classes.push('is-selected');
     if (isBest) classes.push('is-best');
     if (isPopular) classes.push('is-popular');
     const aria = isDish
-      ? `${node.label}. Dish. Open recipe. Drag or use arrow keys to move.`
+      ? `${node.label}. Dish. ${isSelected ? 'Selected. Activate to remove from selected dishes.' : 'Activate to select.'} Drag or use arrow keys to move.`
       : `${node.label}. Ingredient. ${isSelected ? 'Selected. Activate to remove.' : 'Activate to add.'} Drag or use arrow keys to move.`;
     const actionAttrs = isDish
-      ? `data-open-recipe="${escapeHtml(node.dishId)}"`
+      ? `data-select-dish="${escapeHtml(node.dishId)}"`
       : `data-ingredient="${escapeHtml(node.key)}"`;
     const emojiSize = layout.dense ? (isDish ? 30 : 17) : layout.compact ? (isDish ? 19 : 13) : (isDish ? 28 : 17);
-    nodeParts.push(`<g class="${classes.join(' ')}" transform="translate(${node.x} ${node.y})" data-graph-node="${isDish ? 'dish' : 'ingredient'}" data-node-id="${escapeHtml(node.id)}" ${actionAttrs} role="button" tabindex="0" aria-label="${escapeHtml(aria)}"${isDish ? '' : ` aria-pressed="${isSelected}"`}>
+    nodeParts.push(`<g class="${classes.join(' ')}" transform="translate(${node.x} ${node.y})" data-graph-node="${isDish ? 'dish' : 'ingredient'}" data-node-id="${escapeHtml(node.id)}" ${actionAttrs} role="button" tabindex="0" aria-label="${escapeHtml(aria)}" aria-pressed="${isSelected}">
         <title>${escapeHtml(node.label)}${isDish ? ' — dish' : ' — ingredient'}</title>
         <circle class="gnode-halo" r="${node.radius + (layout.compact ? 5 : 7)}"/>
         <circle class="gnode-disc" r="${node.radius}"/>
@@ -788,7 +836,7 @@ function renderGraph() {
         : `<text class="gnode-label" x="0" y="${labelY}" text-anchor="middle">${escapeHtml(truncateLabel(node.label, layout.compact ? 12 : 16))}</text>`;
       const labelClasses = ['glabel', isDish ? 'glabel--dish' : 'glabel--ingredient'];
       if (isActive) labelClasses.push('is-active');
-      else if (hasFocus) labelClasses.push('is-dim');
+      else if (hasFocus && !isSelected) labelClasses.push('is-dim');
       if (isSelected) labelClasses.push('is-selected');
       if (isBest) labelClasses.push('is-best');
       if (isPopular) labelClasses.push('is-popular');
@@ -812,16 +860,16 @@ function renderGraph() {
 }
 
 function renderStudio(options = {}) {
-  const { focusIngredient = null, focusCustom = false, focusRecipeButton = false, shouldAnnounce = false } = options;
+  const { focusIngredient = null, focusCustom = false, shouldAnnounce = false } = options;
   renderPicker();
   renderMatchPanel();
   renderGraph();
+  renderSelectedDishes();
   if (focusIngredient) {
     const chip = Array.from(el.picker.querySelectorAll('[data-ingredient]')).find((node) => node.dataset.ingredient === focusIngredient);
     focusElement(chip);
   }
   if (focusCustom) focusElement(el.customInput);
-  if (focusRecipeButton) focusElement(el.matchPanel.querySelector('[data-open-recipe]'));
   if (shouldAnnounce) announceMatch();
 }
 
@@ -841,17 +889,17 @@ function toggleIngredient(key) {
   const index = state.selectedIngredients.findIndex((item) => item.key === key);
   if (index >= 0) {
     state.selectedIngredients.splice(index, 1);
-    state.preferredDishId = null;
     clearIngredientError();
     renderStudio({ focusIngredient: key, shouldAnnounce: true });
+    refreshRemoteMatches();
     return;
   }
   const ingredient = ingredientFromKey(key);
   if (!ingredient.key || state.selectedIngredients.some((item) => item.key === ingredient.key)) return;
   state.selectedIngredients.push(ingredient);
-  state.preferredDishId = null;
   clearIngredientError();
   renderStudio({ focusIngredient: ingredient.key, shouldAnnounce: true });
+  refreshRemoteMatches();
 }
 
 function handleCustomIngredientSubmit(event) {
@@ -878,25 +926,18 @@ function handleCustomIngredientSubmit(event) {
   const ingredient = ingredientFromKey(key);
   ingredient.name = getCatalogItem(key)?.name ?? titleCase(text);
   state.selectedIngredients.push(ingredient);
-  state.preferredDishId = null;
   el.customInput.value = '';
   clearIngredientError();
   renderStudio({ focusCustom: true, shouldAnnounce: true });
+  refreshRemoteMatches();
 }
 
 function applyPairing(rawKeys) {
   const keys = rawKeys.split('|').filter(Boolean);
   state.selectedIngredients = keys.map((key) => ingredientFromKey(key)).filter((item) => item.key);
-  state.preferredDishId = null;
   clearIngredientError();
   renderStudio({ shouldAnnounce: true });
-}
-
-function chooseDish(dishId) {
-  const { matches } = getMatchState();
-  if (!matches.some((match) => match.dish.id === dishId)) return;
-  state.preferredDishId = dishId;
-  renderStudio({ shouldAnnounce: true, focusRecipeButton: true });
+  refreshRemoteMatches();
 }
 
 // ---------------------------------------------------------------------------
@@ -925,10 +966,10 @@ function renderSearchList(results, query) {
   } else {
     el.searchResults.innerHTML = results
       .slice(0, 6)
-      .map((dish) => `<button class="search-result" type="button" data-open-recipe="${escapeHtml(dish.id)}" data-search-dish="${escapeHtml(dish.id)}">
+      .map((dish) => `<button class="search-result" type="button" data-select-dish="${escapeHtml(dish.id)}" data-search-dish="${escapeHtml(dish.id)}">
         <span class="search-result-emoji theme-${escapeHtml(dish.theme)}" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
         <span class="search-result-copy"><strong>${escapeHtml(dish.name)}</strong><small>${escapeHtml(dishSearchSubtitle(dish))}</small></span>
-        <span class="search-result-go" aria-hidden="true">${dish.steps.length ? 'Open recipe →' : 'Open dish →'}</span>
+        <span class="search-result-go" aria-hidden="true">${state.selectedDishIds.includes(dish.id) ? 'Selected ✓' : dish.steps.length ? 'Select dish →' : 'Select dish →'}</span>
       </button>`)
       .join('');
   }
@@ -1036,85 +1077,172 @@ function handleSearchResultsKeydown(event) {
 }
 
 // ---------------------------------------------------------------------------
-// Recipe dialog
+// Selected dishes window (replaces the old recipe popup)
 // ---------------------------------------------------------------------------
 
-function openRecipe(dishId, trigger = null, source = 'page') {
-  const dish = findDish(dishId);
-  if (!dish) return;
-  lastRecipeTrigger = trigger;
-  lastRecipeSource = source;
-  el.recipeDialog.dataset.dishId = dish.id;
-  closeSearchResults();
-  el.recipeHero.className = `recipe-hero theme-${dish.theme}`;
-  el.recipeEmoji.textContent = dish.emoji;
-  el.recipeEyebrow.textContent = `${dish.cuisine} · ${dish.meal}`;
-  el.recipeTitle.textContent = dish.name;
-  el.recipeMeta.textContent = recipeMetaText(dish);
-  el.recipeOrigin.textContent = [dish.country, dish.origin].filter(Boolean).join(' · ');
-  el.recipeOrigin.hidden = !el.recipeOrigin.textContent;
-  el.recipeDescription.textContent = dish.description ?? '';
-  if (dish.chef) {
-    el.recipeChef.hidden = false;
-    el.recipeChef.textContent = `In development with ${dish.chef.name} · ${dish.chef.kitchen} · ${dish.chef.stage}`;
-  } else if (dish.author) {
-    el.recipeChef.hidden = false;
-    el.recipeChef.textContent = `Shared by ${dish.author}`;
-  } else {
-    el.recipeChef.hidden = true;
-    el.recipeChef.textContent = '';
-  }
-  const tags = dish.tags ?? [];
-  el.recipeTags.hidden = tags.length === 0;
-  el.recipeTags.innerHTML = tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
-  el.recipeIngredients.innerHTML = dish.ingredients.length
-    ? dish.ingredients
+function renderDishDetails(dish) {
+  const origin = [dish.country, dish.origin].filter(Boolean).join(' · ');
+  const tags =
+    Array.isArray(dish.tags) && dish.tags.length
+      ? `<div class="post-tags recipe-tags">${dish.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>`
+      : '';
+  const chefLine = dish.chef
+    ? `In development with ${dish.chef.name} · ${dish.chef.kitchen} · ${dish.chef.stage}`
+    : dish.author
+      ? `Shared by ${dish.author}`
+      : '';
+  const ingredientsHtml = dish.ingredients.length
+    ? `<ul class="recipe-ingredients">${dish.ingredients
         .map((item) => `<li><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.amount)}</strong></li>`)
-        .join('')
-    : '<li class="recipe-note">This source gives no ingredient list yet.</li>';
-  el.recipeSteps.innerHTML = dish.steps.length
-    ? dish.steps
+        .join('')}</ul>`
+    : '<p class="recipe-note">This source gives no ingredient list yet.</p>';
+  const stepsHtml = dish.steps.length
+    ? `<ol class="recipe-steps">${dish.steps
         .map((step, index) => `<li><span class="step-number">${String(index + 1).padStart(2, '0')}</span><p>${escapeHtml(step)}</p></li>`)
-        .join('')
-    : '<li class="recipe-note">This source gives no cooking steps yet.</li>';
-  el.recipeTip.hidden = !dish.tip;
-  el.recipeTip.innerHTML = dish.tip ? `<span>Chef’s note</span><p>${escapeHtml(dish.tip)}</p>` : '';
-  el.recipeStory.textContent = dish.story ?? '';
-  el.recipeStory.hidden = !dish.story;
-  document.documentElement.classList.add('dialog-open');
-  if (typeof el.recipeDialog.showModal === 'function') el.recipeDialog.showModal();
-  else el.recipeDialog.setAttribute('open', '');
-  el.recipeDialog.scrollTop = 0;
+        .join('')}</ol>`
+    : '<p class="recipe-note">This source gives no cooking steps yet.</p>';
+  const tipHtml = dish.tip ? `<div class="recipe-tip"><span>Chef’s note</span><p>${escapeHtml(dish.tip)}</p></div>` : '';
+  return `
+    ${origin ? `<p class="recipe-origin">${escapeHtml(origin)}</p>` : ''}
+    ${dish.description ? `<p class="recipe-desc">${escapeHtml(dish.description)}</p>` : ''}
+    ${chefLine ? `<p class="recipe-chef">${escapeHtml(chefLine)}</p>` : ''}
+    ${tags}
+    <div class="recipe-columns selected-dish-columns">
+      <section class="recipe-col" aria-label="Ingredients">
+        <h3>Ingredients</h3>
+        ${ingredientsHtml}
+        ${tipHtml}
+      </section>
+      <section class="recipe-col" aria-label="Method">
+        <h3>Method</h3>
+        ${stepsHtml}
+      </section>
+    </div>
+    ${dish.story ? `<p class="recipe-story">${escapeHtml(dish.story)}</p>` : ''}`;
 }
 
-function closeRecipeDialog() {
-  if (typeof el.recipeDialog.close === 'function') el.recipeDialog.close();
-  else el.recipeDialog.removeAttribute('open');
-}
-
-// Close the recipe dialog, open the Graph tab, and select the recipe's
-// ingredients so the recipe is the best match on the graph.
-function showDishOnGraph(dishId) {
-  const dish = findDish(dishId);
-  if (!dish) return;
-  const keys = dishIngredientKeys(dish);
-  if (keys.length < LIMITS.minIngredients) {
-    announce(`${dish.name} needs at least two ingredients to show on the graph.`);
+function renderSelectedDishes() {
+  if (!el.selectedDishes || !el.selectedDishesList) return;
+  const selected = state.selectedDishIds.map((id) => findDish(id)).filter(Boolean);
+  el.selectedDishes.hidden = selected.length === 0;
+  if (el.selectedDishesCount) el.selectedDishesCount.textContent = String(selected.length);
+  if (!selected.length) {
+    el.selectedDishesList.innerHTML = '';
     return;
   }
-  if (graphFromDatabase && !databaseDishes.some((item) => item.id === dish.id)) {
-    extraGraphDishes.set(dish.id, dish);
-    graphCache.key = '';
-    graphCache.layout = null;
+  el.selectedDishesList.innerHTML = selected
+    .map((dish) => {
+      const expanded = state.expandedDishIds.includes(dish.id);
+      const meta = [dish.cuisine, dish.time, dish.difficulty]
+        .filter((value) => value && value !== 'Not stated')
+        .join(' · ');
+      return `<article class="selected-dish" data-selected-dish="${escapeHtml(dish.id)}">
+        <div class="selected-dish-head">
+          <span class="selected-dish-emoji theme-${escapeHtml(dish.theme)}" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
+          <div class="selected-dish-copy">
+            <h3>${escapeHtml(dish.name)}</h3>
+            <p>${escapeHtml(meta)}</p>
+          </div>
+        </div>
+        <div class="selected-dish-actions">
+          <button class="btn btn--ghost btn--small" type="button" data-toggle-dish-details="${escapeHtml(dish.id)}" aria-expanded="${expanded}" aria-controls="selected-dish-details-${escapeHtml(dish.id)}">${expanded ? 'Hide details' : 'Show details'}</button>
+          <button class="btn btn--ghost btn--small" type="button" data-remove-dish="${escapeHtml(dish.id)}" aria-label="Remove ${escapeHtml(dish.name)} from selected dishes">Remove</button>
+        </div>
+        <div class="selected-dish-details" id="selected-dish-details-${escapeHtml(dish.id)}"${expanded ? '' : ' hidden'}>
+          ${renderDishDetails(dish)}
+        </div>
+      </article>`;
+    })
+    .join('');
+  // Re-clamp after the list renders: expanding details changes the height.
+  applySelectedDishesPosition();
+}
+
+// The Selected dishes window sits over the graph and can be dragged by its
+// header (or moved with the arrow keys when the header has focus).
+let selectedDishesPosition = null;
+
+function isStackedPanel() {
+  return window.matchMedia('(max-width: 760px)').matches;
+}
+
+function clampSelectedDishesPosition(left, top) {
+  const panel = el.selectedDishes;
+  const host = panel?.offsetParent;
+  if (!panel || panel.hidden || !host) return null;
+  const maxLeft = Math.max(8, host.clientWidth - panel.offsetWidth - 8);
+  const maxTop = Math.max(8, host.clientHeight - panel.offsetHeight - 8);
+  return {
+    left: Math.round(Math.min(maxLeft, Math.max(8, left))),
+    top: Math.round(Math.min(maxTop, Math.max(8, top))),
+  };
+}
+
+function applySelectedDishesPosition() {
+  const panel = el.selectedDishes;
+  if (!panel) return;
+  if (panel.hidden || !selectedDishesPosition || isStackedPanel()) {
+    panel.style.left = '';
+    panel.style.top = '';
+    return;
   }
-  state.selectedIngredients = keys.map((key) => ingredientFromKey(key));
-  state.preferredDishId = dish.id;
-  clearIngredientError();
-  pendingGraphFocus = true;
-  closeRecipeDialog();
-  showSection('studio', { scroll: true });
+  const position = clampSelectedDishesPosition(selectedDishesPosition.left, selectedDishesPosition.top);
+  if (!position) return;
+  selectedDishesPosition = position;
+  panel.style.left = `${position.left}px`;
+  panel.style.top = `${position.top}px`;
+}
+
+// Add a selected dish to the graph so its ingredients can be explored.
+function addDishToGraph(dish) {
+  if (!dish || !graphFromDatabase) return false;
+  if (databaseDishes.some((item) => item.id === dish.id)) return false;
+  if (extraGraphDishes.has(dish.id)) return false;
+  extraGraphDishes.set(dish.id, dish);
+  graphCache.key = '';
+  graphCache.layout = null;
+  return true;
+}
+
+// Clicking a dish toggles it in the selected dishes window and highlights it
+// (with its ingredients) in place; the graph view is not zoomed or moved.
+function toggleDishSelection(dishId) {
+  const dish = findDish(dishId);
+  if (!dish) return;
+  closeSearchResults();
+  const index = state.selectedDishIds.indexOf(dish.id);
+  if (index >= 0) {
+    state.selectedDishIds.splice(index, 1);
+    state.expandedDishIds = state.expandedDishIds.filter((id) => id !== dish.id);
+    renderStudio();
+    announce(`${dish.name} removed from selected dishes.`);
+    return;
+  }
+  state.selectedDishIds.push(dish.id);
+  addDishToGraph(dish);
   renderStudio();
-  announce(`${dish.name} is selected on the graph with all ${pluralize(keys.length, 'ingredient')}.`);
+  announce(`${dish.name} selected and highlighted. Use Show details in the selected dishes window to view its recipe.`);
+}
+
+function toggleDishDetails(dishId) {
+  const expanded = state.expandedDishIds.includes(dishId);
+  state.expandedDishIds = expanded
+    ? state.expandedDishIds.filter((id) => id !== dishId)
+    : [...state.expandedDishIds, dishId];
+  renderSelectedDishes();
+  if (!expanded) {
+    const button = Array.from(el.selectedDishesList.querySelectorAll('[data-toggle-dish-details]')).find(
+      (item) => item.dataset.toggleDishDetails === dishId,
+    );
+    focusElement(button);
+  }
+}
+
+function clearSelectedDishes() {
+  state.selectedDishIds = [];
+  state.expandedDishIds = [];
+  renderStudio();
+  announce('Selected dishes cleared.');
 }
 
 // ---------------------------------------------------------------------------
@@ -1134,7 +1262,7 @@ function renderHighlights() {
           <h3>${escapeHtml(highlight.name)}</h3>
           <p class="highlight-kitchen">${escapeHtml(highlight.kitchen)}</p>
           <p class="highlight-quote">“${escapeHtml(highlight.quote)}”</p>
-          <button class="highlight-link" type="button" data-open-recipe="${escapeHtml(dish.id)}">See ${escapeHtml(firstName)}’s dish <span aria-hidden="true">→</span></button>
+          <button class="highlight-link" type="button" data-select-dish="${escapeHtml(dish.id)}">See ${escapeHtml(firstName)}’s dish <span aria-hidden="true">→</span></button>
         </div>
       </article>`;
     })
@@ -1194,7 +1322,7 @@ function renderFeedCard(item) {
       <span class="avatar theme-${escapeHtml(item.theme)}" aria-hidden="true">${escapeHtml(item.avatar)}</span>
       <div><h3 id="feed-author-${escapeHtml(item.id)}">${escapeHtml(item.author)}</h3><p>${escapeHtml(item.role)} · ${escapeHtml(item.time)}</p></div>
     </header>
-    <button class="feed-dish" type="button" data-open-recipe="${escapeHtml(dish.id)}" aria-label="Open recipe for ${escapeHtml(dish.name)}">
+    <button class="feed-dish" type="button" data-select-dish="${escapeHtml(dish.id)}" aria-label="Select ${escapeHtml(dish.name)} to view its recipe">
       <span class="feed-dish-emoji theme-${escapeHtml(dish.theme)}" aria-hidden="true">${escapeHtml(dish.emoji)}</span>
       <span class="feed-dish-copy"><strong>${escapeHtml(dish.name)}</strong><small>${escapeHtml(placeLine)}</small></span>
       <span class="feed-dish-go" aria-hidden="true">Recipe →</span>
@@ -1593,11 +1721,10 @@ function bindEvents() {
       resetGraphView();
       return;
     }
-    const target = event.target.closest?.('[data-ingredient], [data-pairing], [data-choose-dish]');
+    const target = event.target.closest?.('[data-ingredient], [data-pairing]');
     if (!target) return;
     if (target.dataset.ingredient) toggleIngredient(target.dataset.ingredient);
     else if (target.dataset.pairing) applyPairing(target.dataset.pairing);
-    else if (target.dataset.chooseDish) chooseDish(target.dataset.chooseDish);
   });
 
   el.graphStage.addEventListener(
@@ -1699,6 +1826,75 @@ function bindEvents() {
   };
   el.graphStage.addEventListener('pointerup', endGraphDrag);
   el.graphStage.addEventListener('pointercancel', endGraphDrag);
+
+  const moveSelectedDishesBy = (dx, dy) => {
+    const panel = el.selectedDishes;
+    const host = panel?.offsetParent;
+    if (!panel || panel.hidden || !host || isStackedPanel()) return;
+    const panelRect = panel.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    const base = selectedDishesPosition ?? {
+      left: panelRect.left - hostRect.left,
+      top: panelRect.top - hostRect.top,
+    };
+    selectedDishesPosition = { left: base.left + dx, top: base.top + dy };
+    applySelectedDishesPosition();
+  };
+  if (el.selectedDishesHead) {
+    let panelDrag = null;
+    el.selectedDishesHead.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.target.closest?.('button, a, input')) return;
+      const panel = el.selectedDishes;
+      const host = panel?.offsetParent;
+      if (!panel || panel.hidden || !host || isStackedPanel()) return;
+      const panelRect = panel.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      panelDrag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        left: panelRect.left - hostRect.left,
+        top: panelRect.top - hostRect.top,
+        moved: false,
+      };
+      try {
+        el.selectedDishesHead.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture can fail if the pointer already ended.
+      }
+    });
+    el.selectedDishesHead.addEventListener('pointermove', (event) => {
+      if (!panelDrag || event.pointerId !== panelDrag.pointerId) return;
+      const dx = event.clientX - panelDrag.startX;
+      const dy = event.clientY - panelDrag.startY;
+      if (!panelDrag.moved && Math.hypot(dx, dy) < 3) return;
+      if (!panelDrag.moved) {
+        panelDrag.moved = true;
+        el.selectedDishesHead.classList.add('is-dragging');
+      }
+      event.preventDefault();
+      selectedDishesPosition = { left: panelDrag.left + dx, top: panelDrag.top + dy };
+      applySelectedDishesPosition();
+    });
+    const endPanelDrag = (event) => {
+      if (!panelDrag || (event && event.pointerId !== panelDrag.pointerId)) return;
+      panelDrag = null;
+      el.selectedDishesHead.classList.remove('is-dragging');
+    };
+    el.selectedDishesHead.addEventListener('pointerup', endPanelDrag);
+    el.selectedDishesHead.addEventListener('pointercancel', endPanelDrag);
+    el.selectedDishesHead.addEventListener('keydown', (event) => {
+      if (event.target.closest?.('button')) return;
+      const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const direction = arrows[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 48 : 16;
+      moveSelectedDishesBy(direction[0] * step, direction[1] * step);
+    });
+    window.addEventListener('resize', applySelectedDishesPosition);
+  }
   el.sectionTabs.addEventListener('keydown', (event) => {
     const tab = event.target.closest?.('[role="tab"]');
     if (!tab) return;
@@ -1740,7 +1936,7 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (el.recipeDialog.open || el.submitDialog.open) return;
+    if (el.submitDialog.open) return;
     const target = event.target;
     if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
     event.preventDefault();
@@ -1776,28 +1972,9 @@ function bindEvents() {
     else if (target.dataset.copyCode) handleCopyCode(target);
   });
 
-  document.querySelectorAll('[data-close-recipe]').forEach((button) => button.addEventListener('click', closeRecipeDialog));
   document.querySelectorAll('[data-close-submit]').forEach((button) => button.addEventListener('click', closeSubmitDialog));
-  el.recipeDialog.addEventListener('click', (event) => {
-    if (event.target === el.recipeDialog) closeRecipeDialog();
-  });
   el.submitDialog.addEventListener('click', (event) => {
     if (event.target === el.submitDialog) closeSubmitDialog();
-  });
-  el.recipeDialog.addEventListener('close', () => {
-    document.documentElement.classList.remove('dialog-open');
-    if (pendingGraphFocus) {
-      pendingGraphFocus = false;
-      lastRecipeTrigger = null;
-      lastRecipeSource = 'page';
-      const bestNode = el.graphStage.querySelector('.gnode.is-best');
-      if (bestNode) focusElement(bestNode, { preventScroll: true });
-      return;
-    }
-    if (lastRecipeSource === 'search' || !lastRecipeTrigger?.isConnected) focusElement(el.searchInput);
-    else focusElement(lastRecipeTrigger);
-    lastRecipeTrigger = null;
-    lastRecipeSource = 'page';
   });
   el.submitDialog.addEventListener('close', () => {
     document.documentElement.classList.remove('dialog-open');
@@ -1812,10 +1989,6 @@ function bindEvents() {
   document.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    if (target.closest('[data-show-on-graph]')) {
-      showDishOnGraph(el.recipeDialog.dataset.dishId);
-      return;
-    }
     const sectionTab = target.closest('[data-section-tab]');
     if (sectionTab) {
       event.preventDefault();
@@ -1826,10 +1999,23 @@ function bindEvents() {
       openSubmitDialog();
       return;
     }
-    const recipeTrigger = target.closest('[data-open-recipe]');
-    if (recipeTrigger) {
-      const source = el.searchResults.contains(recipeTrigger) ? 'search' : 'page';
-      openRecipe(recipeTrigger.dataset.openRecipe, recipeTrigger, source);
+    const dishTrigger = target.closest('[data-select-dish]');
+    if (dishTrigger) {
+      toggleDishSelection(dishTrigger.dataset.selectDish);
+      return;
+    }
+    const detailsTrigger = target.closest('[data-toggle-dish-details]');
+    if (detailsTrigger) {
+      toggleDishDetails(detailsTrigger.dataset.toggleDishDetails);
+      return;
+    }
+    const removeTrigger = target.closest('[data-remove-dish]');
+    if (removeTrigger) {
+      toggleDishSelection(removeTrigger.dataset.removeDish);
+      return;
+    }
+    if (target.closest('[data-clear-dishes]')) {
+      clearSelectedDishes();
       return;
     }
     if (!el.searchBox.contains(target)) closeSearchResults();
@@ -1853,7 +2039,7 @@ async function fetchGraphPayload() {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(`${baseUrl}/api/graph?limit=${GRAPH_LIMIT}`, {
+      const response = await fetch(`${baseUrl}/api/graph?limit=${GRAPH_DISH_LIMIT}`, {
         signal: controller.signal,
         cache: 'no-store',
       });
@@ -1877,16 +2063,38 @@ async function fetchGraphPayload() {
   return null;
 }
 
+async function fetchIngredientsFromDatabase() {
+  for (const baseUrl of DB_API_URLS) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${baseUrl}/api/ingredients`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      window.clearTimeout(timer);
+      if (!response.ok) continue;
+      const payload = await response.json();
+      if (!payload || !Array.isArray(payload.ingredients) || payload.ingredients.length === 0) continue;
+      return payload.ingredients;
+    } catch {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 async function loadGraphFromDatabase() {
   graphSource.status = 'loading';
   updateGraphSourceNote();
-  const result = await fetchGraphPayload();
+  const [result, ingredientRows] = await Promise.all([fetchGraphPayload(), fetchIngredientsFromDatabase()]);
   if (result) {
     const merged = result.payload.dishes.map(mergeDatabaseDish).filter(Boolean);
     if (merged.length > 0) {
       databaseDishes = merged;
+      const ingredientSource = ingredientRows ?? (Array.isArray(result.payload.ingredients) ? result.payload.ingredients : []);
       databaseIngredients = new Map(
-        (Array.isArray(result.payload.ingredients) ? result.payload.ingredients : [])
+        ingredientSource
           .filter((item) => item && typeof item.key === 'string')
           .map((item) => [normalizeIngredient(item.key), item]),
       );

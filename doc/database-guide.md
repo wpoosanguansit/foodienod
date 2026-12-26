@@ -362,24 +362,52 @@ Routes (all `GET`; no write route):
 | Route | Result |
 | --- | --- |
 | `/api/health` | `{ ok, service, stats }` with the database counts |
-| `/api/graph?limit=16` | `{ ok, graph: { nodes, edges }, dishes, ingredients, meta }`; `limit` is clamped to 1–24, default 16 |
+| `/api/graph?limit=30` | `{ ok, graph: { nodes, edges }, dishes, ingredients, meta }`; numeric `limit` is clamped to 1–30, default 16; `limit=all` or `limit=0` returns the full link graph (801 dishes, 1,003 ingredients, 7,932 links) |
+| `/api/ingredients` | `{ ok, count, ingredients: [{ key, name, description, imageUrl }] }` for all 1,003 ingredients (picker) |
+| `/api/match?keys=garlic%7Conion&limit=8` | `{ ok, keys, results: [{ dish, selectedCount, missingCount, missing }] }`; every pick must be used; `limit` clamped to 1–20, default 8; full dish rows so the match panel can show the recipe |
 | `/api/search?q=QUERY&limit=8` | `{ ok, query, limit, results: [{ dish, score }] }`; `limit` is clamped to 1–20, default 8; empty `q` returns `results: []`; uses the `T` prefix index and returns full dish rows |
 | `/api/dish?id=DISH_ID` | Full `Dish` record or 404 |
 | `/api/ingredient?key=KEY` | `Ingredient` record or 404 |
 
-CORS allows only loopback web origins (`http://127.0.0.1:*`, `http://localhost:*`, `http://[::1]:*`). Responses send `Cache-Control: no-store`. Failures return JSON `{ "ok": false, "error": "..." }` with a 4xx/5xx status.
+CORS allows loopback web origins (`http://127.0.0.1:*`, `http://localhost:*`, `http://[::1]:*`) and private LAN HTTP origins (`http://10.x`, `http://172.16–31.x`, `http://192.168.x`, `*.local`; any port). Public origins are rejected. Responses send `Cache-Control: no-store`. Failures return JSON `{ "ok": false, "error": "..." }` with a 4xx/5xx status.
 
-`/api/graph` selects all 11 seed dishes first and then TheMealDB recipes up to `limit`, using the `R source dish` index. It reads each dish's ingredient lines through `E d` and ingredient labels from `I`. The payload for the current catalog at `limit=16` is 16 dishes, 78 ingredients, and 119 links (94 nodes). The browser's `.graph-source` note shows visible counts and the full database totals (`8,771` dishes, `1,003` ingredients).
+`/api/graph` selects all 11 seed dishes first and then TheMealDB recipes up to `limit`, using the `R source dish` index. It reads each dish's ingredient lines through `E d` and ingredient labels from `I`. The payload for the current catalog at `limit=30` is 30 dishes, 170 ingredients, and 276 links (200 nodes); at `limit=16` it is 16 dishes, 78 ingredients, 119 links (94 nodes); `limit=all` is the full link graph. The browser's `.graph-source` note shows visible counts and the full database totals (`8,771` dishes, `1,003` ingredients). Since P-037 the browser asks for `limit=30`, fills the chip picker from `/api/ingredients`, and matches picks against the full database through `/api/match`.
+
+`/api/match` calls `store.match_dishes` (same rule as the CLI `match` command: every picked ingredient must be used) and then point-reads each dish row to add `missing` ingredient lines. Picks are joined with `|` in `keys`; an empty `keys` returns no results.
 
 `/api/search` uses the existing `T term dish` prefix index (section 3.5) and then point-reads each result dish, so the browser receives scored full dish rows in one request. A query like `paella` returns TheMealDB recipes with ingredients/steps and Wikidata rows with metadata only; the browser shows up to 6 results and adds a searched recipe to the graph when the user chooses “Show on the graph”. The response stays O(log n + k) for k returned rows and never scans all dishes.
 
 The API is read-only, unauthenticated, and has no TLS. Keep it on loopback; do not expose it to the internet without the DB-08 security layer.
 
+### 6.11 Running on Raspberry Pi boards
+
+A Raspberry Pi board is a Linux computer, so it can run the database. A task board cannot. The Rust binary is self-contained (serde only) and stores everything in `wal.log` and `snapshot.json`; storage is about 30 MB per node for the current catalog.
+
+1. **Boards and OS:** one to three Raspberry Pi boards on the same LAN with 64-bit Raspberry Pi OS (aarch64) and enough disk for the data plus WAL (1 GB free is ample). A 3-board cluster (one leader, two followers) keeps the 2-of-3 write quorum; a single board runs as a one-node cluster.
+2. **Build an ARM64 binary:** on a Pi with Rust 1.100.1 run `cargo build --release --manifest-path database/Cargo.toml` and copy `database/target/release/foodienod-db` to each board. On another machine, cross-build with an aarch64 Linux linker (`cargo build --release --target aarch64-unknown-linux-musl`); this Mac has the target but no ARM64 linker, so the build must run on a Pi or with a cross toolchain installed. Copy `data/catalog/catalog.json` or import from one machine.
+3. **Start each node** (example IPs: leader `192.168.1.11`, followers `192.168.1.12` and `192.168.1.13`):
+   ```bash
+   # leader
+   ./foodienod-db serve --role leader --listen 0.0.0.0:7101 --data-dir ~/foodienod-data/node1 \
+     --followers 192.168.1.12:7101,192.168.1.13:7101 --cluster-size 3 --snapshot-every 1000 \
+     --http-listen 0.0.0.0:7104
+   # follower on each other Pi
+   ./foodienod-db serve --role follower --listen 0.0.0.0:7101 --data-dir ~/foodienod-data/node2 \
+     --leader 192.168.1.11:7101 --snapshot-every 1000 --http-listen 0.0.0.0:7104
+   ```
+   The script `scripts/db-cluster.sh` is for one machine (loopback, three data directories, ports 7101–7106); on Pi boards start one node per board with the commands above, or run the script unchanged on a single Pi.
+4. **Import once through the leader:** `./foodienod-db import --catalog catalog.json --endpoint 192.168.1.11:7101`. Followers sync from the leader on start.
+5. **Point the page at the Pi boards:** edit `<meta name="foodienod-db-api" content="http://192.168.1.11:7104,http://192.168.1.12:7104,http://192.168.1.13:7104">` in `index.html` and serve the static page from any machine on the LAN (`python3 -m http.server 4173 --bind 0.0.0.0`). The page tries the URLs in order. A page served from `127.0.0.1` or a private LAN HTTP origin is allowed by CORS; public origins are not.
+6. **Firewall:** open TCP 7104 (read API) and 7101 (cluster) only on the LAN. Do not forward these ports from the internet. TLS, auth, and rate limits are DB-08; internet hosting is OPS-05.
+7. **Backups:** stop a node or copy `snapshot.json` after `./foodienod-db snapshot --data-dir ~/foodienod-data/node1`.
+
+No Pi board was tested from this workspace: no board IP, host name, or SSH access was given, and the ARM64 cross-build stopped at the linker step. OPS-06 tracks the first real deployment (P-039, verification section 16).
+
 ---
 
 ## 7. Security notes
 
-- The server protocol and the HTTP read API have no authentication, encryption, or rate limits. They must stay on loopback or a private network. The HTTP API is read-only and allows CORS only for loopback origins.
+- The server protocol and the HTTP read API have no authentication, encryption, or rate limits. They must stay on loopback or a private network. The HTTP API is read-only and allows CORS only for loopback and private LAN HTTP origins (P-039).
 - `put_dish` accepts a caller-supplied `source`, including the external bypass for empty ingredient lists. Do not expose writes to untrusted users without an API layer that enforces roles and the P-024 submission rules.
 - Image URLs are data, not verified files. The server never downloads them. A browser fetching them contacts TheMealDB or Wikimedia Commons directly and may send a referrer and IP address. A production service should mirror approved images to its own storage/CDN.
 - Catalog text is untrusted third-party text. Escape it before rendering in HTML. This database stores and returns JSON only.
@@ -443,7 +471,7 @@ Production target: a rights register per image (source, author, license, permiss
 | `database/src/btree.rs` | Custom B-tree, ordered range/prefix scans, comparison counter, unit tests |
 | `database/src/store.rs` | Keyspace, `R` source index, JSON types, graph queries, WAL, snapshots, recovery, tests |
 | `database/src/server.rs` | TCP JSON-lines server, leader/follower replication, quorum writes, sync/repair |
-| `database/src/http.rs` | Read-only HTTP JSON API and CORS for the browser graph |
+| `database/src/http.rs` | Read-only HTTP JSON API and CORS (loopback + private LAN origins) for the browser graph, ingredients, match, and search |
 | `database/src/main.rs` | CLI: serve, `--http-listen`, import, snapshot, put/delete, queries |
 | `scripts/fetch-catalog.mjs` | TheMealDB + Wikidata + seed snapshot builder |
 | `scripts/db-cluster.sh` | Local three-node cluster manager |
@@ -457,7 +485,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | --- | --- | --- | --- | --- |
 | 1 | Choose custom on-disk index and persistence model | Database engineer / formal methods | B-tree keyspace plan, WAL + snapshot design | Done (DB-01) |
 | 2 | Implement and test the B-tree | Database engineer | `database/src/btree.rs`, height/comparison tests | Done (DB-01) |
-| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs` (16 Rust tests across all modules after P-036) | Done (DB-02) |
+| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs` (17 Rust tests across all modules after P-037) | Done (DB-02) |
 | 4 | Implement leader/follower server and quorum replication | Distributed systems engineer | `database/src/server.rs`, CLI | Done (DB-03) |
 | 5 | Fetch open catalog from TheMealDB and Wikidata with pictures and metadata | Data / recipe lead | `scripts/fetch-catalog.mjs`, `data/catalog/catalog.json` | Done (DB-04) |
 | 6 | Build cluster script, import full catalog, test node loss and recovery | DevOps / QA | `scripts/db-cluster.sh`, verification record | Done (DB-05) |
@@ -472,6 +500,9 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | 15 | Add read-only `/api/search` route over the `T` prefix index with full dish rows and scored results | Database engineer | `database/src/http.rs`; 15th Rust test; limit 1–20, default 8 | Done (API-05) |
 | 16 | Wire recipe finder to `/api/search`, add no-recipe notes, and add searched recipes to the graph on demand | Frontend | `src/app.js`, `assets/sections.css`, `sw.js` v9; local recipe merge; offline fallback | Done (API-05) |
 | 17 | Verify and document database search | QA / technical writer | `doc/verification.md` section 11; screenshot `search-database.jpg`; CSV 51 rows | Done (API-05) |
+| 18 | Add `/api/ingredients` and `/api/match`, cap `/api/graph` at 30 dishes, and verify the 30-dish start view with the Selected dishes window (P-037) | Database engineer / frontend | `database/src/http.rs`; 17th Rust test; `doc/verification.md` section 14; CSV 54 rows | Done (UX-09) |
+| 19 | Replace zoom-on-select with highlight-in-place and verify selected dish drag (P-038) | Frontend | `src/app.js`, `index.html`; verification section 15 | Done (UX-10) |
+| 20 | Answer the Raspberry Pi boards question, allow private LAN origins in CORS, write the Pi steps (P-039) | Database engineer / SRE | `database/src/http.rs`; guide section 6.11; verification section 16; OPS-06 Backlog | Partial (CORS + guide done; ARM64 build and Pi deployment open) |
 
 ---
 

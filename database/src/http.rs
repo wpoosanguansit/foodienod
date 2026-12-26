@@ -5,7 +5,7 @@
 //! on 7104-7106 that reads the same local Storage and returns JSON with CORS
 //! headers for loopback web origins.
 
-use crate::store::{Dish, Storage};
+use crate::store::{normalize_key, Dish, Storage};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 pub const DEFAULT_GRAPH_DISHES: usize = 16;
-pub const MAX_GRAPH_DISHES: usize = 24;
+pub const MAX_GRAPH_DISHES: usize = 30;
 
 pub fn serve(listener: TcpListener, store: Arc<Mutex<Storage>>) {
     for incoming in listener.incoming() {
@@ -132,6 +132,55 @@ fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value
                 Err(error) => (500, json!({"ok": false, "error": error})),
             }
         }
+        "/api/ingredients" => {
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match store.all_ingredients() {
+                Ok(items) => {
+                    let ingredients: Vec<Value> = items
+                        .into_iter()
+                        .map(|item| {
+                            json!({
+                                "key": item.key,
+                                "name": item.name,
+                                "description": item.description,
+                                "imageUrl": item.image_url,
+                            })
+                        })
+                        .collect();
+                    let count = ingredients.len();
+                    (
+                        200,
+                        json!({"ok": true, "count": count, "ingredients": ingredients}),
+                    )
+                }
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
+        "/api/match" => {
+            let raw = params.get("keys").map(String::as_str).unwrap_or("");
+            let keys: Vec<String> = raw
+                .split('|')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect();
+            let limit = params
+                .get("limit")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(8)
+                .clamp(1, 20);
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match build_match_payload(&store, &keys, limit) {
+                Ok(payload) => (200, payload),
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
         "/api/dish" => {
             let Some(id) = params.get("id") else {
                 return (400, json!({"ok": false, "error": "dish needs ?id=DISH_ID"}));
@@ -238,10 +287,35 @@ fn allowed_origin(origin: Option<&str>) -> Option<String> {
     let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"]
         .iter()
         .any(|prefix| lower.starts_with(prefix));
-    if local {
+    if local || is_lan_http_origin(&lower) {
         Some(origin.to_string())
     } else {
         None
+    }
+}
+
+// Allow pages served over plain HTTP on a private LAN (for example on a
+// Raspberry Pi board: http://192.168.1.20:4173 or http://foodienod.local:4173)
+// so a browser on another machine can read the API. Public origins stay out.
+fn is_lan_http_origin(lower: &str) -> bool {
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return false;
+    };
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    if host.ends_with(".local") {
+        return true;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() != 4 || parts.iter().any(|part| part.parse::<u8>().is_err()) {
+        return false;
+    }
+    let first: u8 = parts[0].parse().unwrap_or(0);
+    let second: u8 = parts[1].parse().unwrap_or(0);
+    match first {
+        10 => true,
+        192 => second == 168,
+        172 => (16..=31).contains(&second),
+        _ => false,
     }
 }
 
@@ -304,6 +378,59 @@ pub fn build_search_payload(store: &Storage, query: &str, limit: usize) -> Resul
         "query": query,
         "limit": limit,
         "results": results,
+    }))
+}
+
+/// Full dishes that use every key, with the ingredients the dish still
+/// needs beside the picks.
+pub fn build_match_payload(
+    store: &Storage,
+    keys: &[String],
+    limit: usize,
+) -> Result<Value, String> {
+    let rows = store.match_dishes(keys, limit)?;
+    let resolved: Vec<String> = keys
+        .iter()
+        .map(|key| normalize_key(key))
+        .filter(|key| !key.is_empty())
+        .collect();
+    let mut results = Vec::new();
+    for row in rows {
+        let Some(dish) = store.get_dish(&row.dish.id)? else {
+            continue;
+        };
+        let missing: Vec<Value> = dish
+            .ingredients
+            .iter()
+            .filter(|line| {
+                let raw = if line.name.trim().is_empty() {
+                    &line.label
+                } else {
+                    &line.name
+                };
+                let key = normalize_key(raw);
+                !resolved.iter().any(|pick| pick == &key)
+            })
+            .map(|line| {
+                json!({
+                    "name": line.name,
+                    "label": line.label,
+                    "amount": line.amount,
+                })
+            })
+            .collect();
+        results.push(json!({
+            "dish": dish,
+            "selectedCount": row.selected_count,
+            "missingCount": missing.len(),
+            "missing": missing,
+        }));
+    }
+    Ok(json!({
+        "ok": true,
+        "keys": keys,
+        "results": results,
+        "limit": limit
     }))
 }
 
@@ -533,7 +660,17 @@ mod tests {
             allowed_origin(Some("http://localhost:4173")).as_deref(),
             Some("http://localhost:4173")
         );
+        assert_eq!(
+            allowed_origin(Some("http://192.168.1.20:4173")).as_deref(),
+            Some("http://192.168.1.20:4173")
+        );
+        assert_eq!(
+            allowed_origin(Some("http://foodienod.local:4173")).as_deref(),
+            Some("http://foodienod.local:4173")
+        );
+        assert!(allowed_origin(Some("http://8.8.8.8:4173")).is_none());
         assert!(allowed_origin(Some("https://evil.example")).is_none());
+        assert!(allowed_origin(Some("http://172.15.0.2:4173")).is_none());
         assert!(allowed_origin(None).is_none());
     }
 
@@ -625,6 +762,39 @@ mod tests {
             .collect();
         assert!(names.contains(&"saffron"));
         assert!(names.contains(&"tomato"));
+        drop(store);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn match_payload_returns_full_dishes_with_missing_lines() {
+        let dir = temp_dir();
+        let mut store = Storage::open(&dir, 0).unwrap();
+        let mut first = dish("seed-one", "Seed One", "seed");
+        first.ingredients.push(IngredientLine {
+            name: "chilli".to_string(),
+            label: "Chilli".to_string(),
+            amount: "1".to_string(),
+        });
+        store.put_dish(&first).unwrap();
+        store
+            .put_dish(&dish("meal-one", "Meal One", "themealdb"))
+            .unwrap();
+
+        let keys = vec!["tomato".to_string(), "basil".to_string()];
+        let payload = build_match_payload(&store, &keys, 5).unwrap();
+        let results = payload["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        let seed = results
+            .iter()
+            .find(|row| row["dish"]["id"] == "seed-one")
+            .unwrap();
+        assert_eq!(seed["missingCount"], 1);
+        assert_eq!(seed["missing"][0]["label"], "Chilli");
+        assert!(seed["dish"]["steps"].is_array());
+
+        let none = build_match_payload(&store, &["tomato".to_string()], 5).unwrap();
+        assert!(none["results"].as_array().unwrap().is_empty());
         drop(store);
         fs::remove_dir_all(&dir).ok();
     }

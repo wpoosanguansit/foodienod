@@ -543,3 +543,111 @@ Script notes: the first interaction script used `scrollIntoView` with smooth pag
 - Community feed, highlights, offers, votes, and submissions still use seed data or `localStorage`; there is no write API.
 - No running task board; UX-08 is recorded in the CSV only (53 data rows). Remote hosting stays Backlog OPS-05.
 - “Show all ingredients” shows all 1,003 ingredients and the 801 dishes that have recipe links. The 7,970 Wikidata dishes without ingredient links remain searchable but are not graph nodes (A-056).
+
+## 14. Popular dish graph, selected dishes window, and dish zoom verification (P-037)
+
+Environment: same date and tools as the top of this file; release binary rebuilt and the cluster restarted on the same data (all nodes `seq 91`), web server on `127.0.0.1:4173`. Prompts: “the graph is too noisy and unusable. maybe just show the popular now like 20-30 dishes…”, plus “clicking on the dish should be like zooming into that dish”.
+
+### 14.1 Database and API
+
+- `cargo test --manifest-path database/Cargo.toml`: **17 passed, 0 failed.** New test: `match_payload_returns_full_dishes_with_missing_lines` (two dishes; every picked key required; missing lines; `limit` clamp).
+- `GET http://127.0.0.1:7104/api/ingredients` → 1,003 rows with `key`, `name`, `description`, `imageUrl`.
+- `GET /api/match?keys=tomato%7Cbasil` → 4 results, including Margherita Pizza with `missingCount` 4; `keys=garlic%7Conion` → Salt cod tortilla, Air fryer patatas bravas, Algerian Kefta (Meatballs), Antiguan Breakfast, Bistek; `keys=tomato%7Ccubed%20feta%20cheese` → 0 results (no dish uses both), so the picker test used garlic + onion.
+- `GET /api/graph?limit=30` → `meta.shownDishes 30`, `shownIngredients 170`, `shownLinks 276`, 200 nodes. Numeric `limit` is clamped to 1–30 (`MAX_GRAPH_DISHES`); default is 16; `limit=all` still returns the P-036 full graph (801 dishes / 1,003 ingredients / 7,932 links).
+- `npm run check`: 15/15 JS tests.
+
+### 14.2 Browser check
+
+Scripts: `/tmp/foodienod-dishes-check.mjs` and `/tmp/foodienod-p037-extra.mjs` in headless Chrome via CDP at 1440 × 1000 and 390 × 844, using real `mousePressed`/`mouseReleased` input, `Page.reload` with cache disabled. Result: **all check groups passed, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Initial load | `Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients`; stats Dishes 30, Ingredients 170, Links 276; 200 graph nodes (30 dish, 170 ingredient); stage is not dense (`is-dense` absent); 1,003 picker chips; no `#recipe-dialog` element; `#selected-dishes` exists and is hidden |
+| Dish node click + zoom | Real click on the Margherita Pizza node → Selected dishes window shown with 1 item (`Margherita Pizza`), details hidden, button `Show details`; viewport changed to `translate(-894.0 -531.2) scale(2.200)`; node centre at 68% width, 50% height of the 1440 px stage (right of the open window); node marked selected |
+| Show details | Real click → details shown in the window, 6 ingredients and 5 steps, button `Hide details`, `aria-expanded="true"`, no `dialog[open]` |
+| Hide details | Real click → details hidden again, button `Show details` |
+| Second dish from search | Typed `shakshuka` in the dish finder → 6 results labelled `Select dish →`; real click on the first result → count 2, titles `Margherita Pizza`, `Shakshuka`, both nodes selected, search list closed; view moved to `translate(-866.0 -1003.9) scale(2.800)` |
+| Full-database match | Filter `garlic` → 10 chips; picked `garlic`; filter `onion` → picked `onion`; match panel showed `Best match Salt cod tortilla`, `Your picks Garlic · Onion`, `Also needed Olive Oil, Jersey Royal Potatoes, Egg, Parsley +1 more`, 3 alternatives, button `Select dish and show recipe →` |
+| Add matched dish | Real click on the match button → count 3 (added `Salt cod tortilla`), dish nodes 30 → 31, selected nodes 3, window still shown |
+| Remove / Clear all | `Remove` on the first dish → count 2; `Clear all` → window hidden, 0 selected dish nodes |
+| Other dish triggers | `feed-dish[data-select-dish]` 4, `highlight-link[data-select-dish]` 2, `[data-open-recipe]` 0, `#recipe-dialog` absent; a real click on the popular item selected `Charred Corn Ragu` and showed the window (details hidden) |
+| Fit | Viewport returned to `translate(0.0 0.0) scale(1.000)` |
+| Phone 390 × 844 | Window `position: static` (in flow below the graph), 358 px wide, count 1 after selecting `Shakshuka` from search; `scrollWidth` 390 = `innerWidth` 390 |
+| Console | Zero console errors and exceptions in both runs |
+| Cache | `sw.js` moved to `foodienod-shell-v11`; the long-lived multi-tab test browser first listed an old `foodienod-shell-v9` key, and after re-registration listed `[\"foodienod-shell-v11\"]` |
+| Screenshots | `doc/screenshots/graph-selected-two.jpg` (two selected dishes with the zoomed graph in force layout), `doc/screenshots/graph-selected-details.jpg` (Charred Corn Ragu details open inside the window), `doc/screenshots/graph-selected-mobile.jpg` (window in flow under the graph at 390 px) — inspected |
+
+Notes: an earlier test picked `feta` + `tomato`, which showed `No dish yet`; `curl` confirmed `/api/match` returns 0 rows for that pair (no recipe uses both), so the test was changed to `garlic` + `onion`. That earlier run was a harness choice, not a page bug. Feed test detail: the first feed card is Charred Corn Ragu, the same dish the popular list had just selected, so the feed click toggled it off (count 1 → 0) as designed.
+
+**Not checked:** physical phone touch, screen reader, reduced-motion behaviour in a real browser (the code skips the animation with `prefers-reduced-motion`), offline fallback with the cluster stopped, and local-recipe (no database) rendering of the new window.
+
+### 14.3 Still open
+
+- Community feed, highlights, offers, votes, and submissions still use seed data or `localStorage`; there is no write API.
+- No running task board; UX-09 is recorded in the CSV only (54 data rows). Remote hosting stays Backlog OPS-05.
+- The 30-dish start view is a slice: 11 seed + 19 TheMealDB dishes. The 7,970 Wikidata rows without ingredient links remain searchable but do not become graph nodes (A-056).
+
+
+## 15. Highlight-in-place selection and movable selected dishes verification (P-038)
+
+Prompts: “can the zoom be like just highlighting what are selected and now expanding the whole graph?” and “selected dish should be movable as well”. Changes: `zoomToGraphPoint`/`zoomToDishNode` removed; `renderGraph` focuses on selected dishes (dish + ingredients bright, rest dim); selected dish nodes use the existing drag. Rust 17/17, `npm run check` 15/15, cluster rebuilt and healthy on 7104–7106.
+
+Script: `/tmp/foodienod-highlight-check.mjs` (headless Chrome via CDP, real mouse press/move/release, 1440 × 1000 and 390 × 844, cache disabled). Result: **all checks passed, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Select a dish node | Real click on the Margherita Pizza node: viewport stayed `translate(0.0 0.0) scale(1.000)`; Selected dishes window shown with count 1; active nodes = Margherita Pizza + 6 ingredients; 193 dim nodes; 6 active edges; 270 dim edges; 7 active labels; 193 dim labels |
+| Drag the selected dish | Real 70 × 45 drag: node `translate(851.8 436.9)` → `translate(921.8 481.9)`, screen centre (851.8, 587.5) → (921.8, 632.5); label moved to the same transform; 6 connected edge paths updated; still selected; window still shown; viewport unchanged |
+| Select from search and drag | `salt cod tortilla` in the finder → real click on the first result added `dish:themealdb-53171` to the graph and window (count 2); a real 60 × 40 drag moved it to `translate(746.8 590.5)`; both dishes stayed selected; viewport unchanged |
+| Deselect by node click | Real click on the first dish node: count 1 (Salt cod tortilla), 196 dim nodes, viewport unchanged (no zoom) |
+| Phone 390 × 844 | Selecting `Shakshuka` from search: no overflow (`scrollWidth` 390 = `innerWidth` 390), count 1, viewport `translate(0.0 0.0) scale(1.000)`, 191 dim nodes, 9 active nodes |
+| Console | Zero console errors and exceptions |
+| Screenshots | `doc/screenshots/graph-selected-details.jpg` (Margherita Pizza highlighted, details open in window), `graph-selected-two.jpg` (Margherita Pizza + Shakshuka highlighted, all else dim), `graph-selected-mobile.jpg` — regenerated and inspected |
+
+**Not checked:** physical touch drag on a phone, screen reader, keyboard arrow move of a selected dish (unchanged code path, earlier checked for ingredients).
+
+### 15.1 Still open
+
+- The earlier zoom-on-click behaviour recorded in section 14.2 is superseded by this section; section 14 remains as the P-037 record.
+- Pi board deployment is tracked in section 16.
+
+## 16. Raspberry Pi board question and LAN CORS verification (P-039)
+
+Prompt: “why can't we run the db on the pi boards?” Correction: “boards” means Raspberry Pi single-board computers, not task boards.
+
+- Code: `database/src/http.rs` `allowed_origin` now also allows private LAN HTTP origins (`http://10.x`, `http://172.16–31.x`, `http://192.168.x`, `*.local`; any port) in addition to loopback. Public origins stay rejected. Assertions added to `parses_query_strings_and_allows_only_loopback_origins`.
+- `cargo test --manifest-path database/Cargo.toml`: **17 passed, 0 failed.** Release binary rebuilt; cluster restarted on the same data; `/api/health` returned 200 on 7104, 7105, and 7106; `/api/graph?limit=30` still 30 / 170 / 276.
+- `curl -H 'Origin: …' http://127.0.0.1:7104/api/health`: `http://127.0.0.1:4173` → `Access-Control-Allow-Origin: http://127.0.0.1:4173`; `http://192.168.1.20:4173` → same origin echoed; `http://foodienod.local:4173` → same origin echoed; `http://8.8.8.8:4173` → no header.
+- ARM64 cross-build attempt: `cargo build --release --manifest-path database/Cargo.toml --target aarch64-unknown-linux-musl` failed at the link step because this Mac has no ARM64 Linux linker (`clang: error: linker command failed with exit code 1`; GNU ld options rejected by the Apple linker). The `aarch64-unknown-linux-musl` target itself is installed.
+- Data footprint for planning: `.data` (3 nodes) 95 MB; release binary 1.4 MB (macOS x86_64).
+
+**Not checked / not done:** no ARM64 binary was produced; no Raspberry Pi board was contacted, copied to, or started; no network scan was done and no board IP, host name, SSH user, or OS version was provided. Steps are written in `doc/database-guide.md` section 6.11 and tracked as OPS-06.
+
+
+## 17. Movable Selected dishes window verification (P-040)
+
+Prompt: “the selected dishes panel is still not moveable”. Change: the `#selected-dishes-handle` header drags the window inside `.graph-canvas` (3 px threshold, clamped with 8 px padding), arrow keys on the focused header move it 16 px (Shift 48), clicks on Clear all do not start a drag, and `renderSelectedDishes` re-clamps after content renders and on window resize; at ≤ 760 px the window is static and drag is off.
+
+Scripts: `/tmp/foodienod-panel-drag-check.mjs`, `/tmp/foodienod-panel-drag2.mjs`, `/tmp/foodienod-panel-drag3.mjs` in headless Chrome via CDP with real mouse press/move/release at 1440 × 1000 and 390 × 844. Result: **all checks passed after one fix, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Default position | Window shown after selecting `Shakshuka` from the finder: left 140, top 12, 380 × 213 in an 860 px-high, 1440 px-wide canvas; `position: absolute`; no inline left/top |
+| Header drag | Real 320 × 140 drag from the header: left 140 → 460, top 12 → 152 (inline `460px` / `152px`); graph viewport stayed `translate(0.0 0.0) scale(1.000)`; dish still selected; window open; details closed |
+| Over-drag clamp | Real 1500 × 1100 drag: stopped at left 1052, top 639 (1440 − 380 − 8, 860 − 213 − 8); whole window inside the canvas |
+| Keyboard move | Focused header + ArrowLeft, ArrowLeft, ArrowUp: 140 / 12 → 108 / 8 (horizontal −32 px, top clamped at 8) |
+| Show details at moved position | Real click on the moved `Show details`: details open with 8 ingredients and 5 steps, button `Hide details`; the window had been at top 639 and re-clamped to top 16 (height 836 in an 860 px canvas) so it stayed fully inside |
+| Hide details | Real click: details hidden; window stays at the moved position |
+| Clear all / reopen | Real click on the moved `Clear all`: window hidden, 0 selected dish nodes; selecting a dish again reopened the window at the last dragged position (108 / 8) |
+| Phone 390 × 844 | `position: static`, no inline left, header `cursor: default`, `scrollWidth` 390 = `innerWidth` 390, count 1 |
+| Console | Zero console errors and exceptions across the three runs |
+| Screenshot | `doc/screenshots/graph-selected-moved.jpg` (window moved to the middle of the graph, Shakshuka highlighted) — inspected |
+
+Fix found during the check: the first build called the clamp before the list rendered, so expanding details on a window near the bottom let it grow below the canvas (top 639 with height 836). Moving the clamp call after `innerHTML` fixed it (top 16, inside = true).
+
+**Not checked:** physical touch drag (pointer events use the same code path), screen reader announcement of the window move, persistence of the window position across a page reload (position is kept in page memory only).
+
+### 17.1 Still open
+
+- Window position is not saved in `localStorage`; reload resets it to the top-left default (A-064).
+- Pi board deployment remains section 16 / OPS-06.

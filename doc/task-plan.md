@@ -122,16 +122,20 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 56 | Document and verify the database search continuation (API-05) | Technical writer / QA | Step 55 | P-034, R50, T-021, A-052 to A-054, D-036 to D-037, verification section 11, search screenshot; CSV 51 rows; commit and push | Done |
 | 57 | Fix mouse clicks on graph nodes: capture the pointer only after the drag threshold, not on node press (UX-07) | Frontend | Step 16, Step 48 | Real mouse clicks select/deselect an ingredient and open a dish recipe; drag, pan, tabs, and search clicks pass; zero console errors; verification section 12 | Done |
 | 58 | Serve the full link graph: add `limit=all` to `/api/graph`, list all 1,003 ingredients and 801 linked dishes, add dense layout, all-ingredient picker with filter, and verify both use cases (UX-08) | Database engineer / frontend | Step 48, Step 55 | Payload 801 dishes / 1,003 ingredients / 7,932 links; page shows 1,804 nodes and 1,003 chips; filter and real clicks pass; mobile no overflow; 16 Rust / 15 JS tests; verification section 13; commit and push | Done |
+| 59 | Start from a 30-dish popular view, reach all dishes and ingredients from there, replace the recipe popup with the Selected dishes window (multi-select, show/hide details), and zoom into a clicked dish (UX-09) | Frontend / database engineer | Step 48, Step 55 | `/api/graph?limit=30` (30 dishes / 170 ingredients / 276 links), `/api/ingredients` (1,003), `/api/match`; selected window with Show/Hide details; dish click zooms to scale 2.2 (later replaced by highlight in step 60); mobile no overflow; 17 Rust / 15 JS tests; verification section 14; commit and push | Done |
+| 60 | Highlight selected dishes and their ingredients in place (no zoom on selection) and verify selected dish nodes drag with a real mouse (UX-10) | Frontend | Step 59 | Viewport stays `translate(0.0 0.0) scale(1.000)` on select; 193 dim / 7 active nodes for one dish; 70 × 45 drag moves selected dish with label and edges; phone no overflow; zero console errors; verification section 15 | Done |
+| 61 | Answer the Raspberry Pi boards question, allow private LAN HTTP origins in the read API CORS, write Pi deployment steps, and record the ARM64 build and board-access gaps (OPS-06) | Database engineer / SRE | Step 46, Step 52 | Answer recorded; CORS echoes LAN and `.local` origins and rejects public origins; Rust 17/17; guide section 6.11; OPS-06 Backlog; ARM64 cross-build and Pi deployment not done (no linker / no board access); verification section 16 | In progress |
+| 62 | Make the Selected dishes window movable by its header (pointer drag, clamps, arrow keys) and verify at desktop and phone widths (UX-11) | Frontend | Step 60 | Drag 320 × 140 moves window 140 / 12 → 460 / 152; over-drag clamps at 1052 / 639; keyboard moves 16 px; details expansion re-clamps inside canvas; Clear all and reopen keep position; phone static/no overflow; zero console errors; verification section 17 | Done |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (31) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04, API-05 |
+| Done (34) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
-| Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
+| Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-06, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
 
-Total: 53 data rows in `doc/board-tasks.csv`.
+Total: 57 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 

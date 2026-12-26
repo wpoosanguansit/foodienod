@@ -66,7 +66,7 @@
         <div class="studio-head">
           <div class="studio-intro">
               <p class="eyebrow">Ingredient studio</p>
-              <p class="studio-lede">Every ingredient is a link. Pick 2 or more ingredients on the graph, or use the chips below. The network lights the dish that uses every pick. Click a dish to open its recipe and steps.</p>
+              <p class="studio-lede">Pick 2 or more ingredients on the graph or below to find dishes you can cook. Click a dish to select it. Selected dishes show up in a window with their recipe; open or hide the details there.</p>
             </div>
             <dl class="graph-stats" aria-label="Visible graph data">
               <div><dt>Dishes</dt><dd id="graph-dish-count">—</dd></div>
@@ -97,8 +97,18 @@
                   <button class="map-btn map-btn--fit" type="button" data-graph-reset aria-label="Fit graph to screen">Fit</button>
                 </div>
               </div>
+              <aside class="selected-dishes card" id="selected-dishes" aria-labelledby="selected-dishes-title" hidden>
+                <header class="selected-dishes-head" id="selected-dishes-handle" tabindex="0" title="Drag to move this window">
+                  <div>
+                    <p class="eyebrow">Your selection</p>
+                    <h2 id="selected-dishes-title">Selected dishes <span class="count-pill" id="selected-dishes-count">0</span></h2>
+                  </div>
+                  <button class="btn btn--ghost selected-dishes-clear" type="button" data-clear-dishes>Clear all</button>
+                </header>
+                <div class="selected-dishes-list" id="selected-dishes-list"></div>
+              </aside>
             </div>
-            <p class="graph-help">The graph shows all ingredients from the Rust database and every dish that has a recipe. Pick the ingredients you have to find dishes you can cook. Click a dish node to see the ingredients it needs. Drag a node to move it, or drag empty space to pan. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
+            <p class="graph-help">The graph opens with 30 popular recipes from the Rust database and their ingredients. Click a dish node or a dish in search, the feed, or the match panel to select it: the dish and its ingredients highlight while the rest of the graph dims in place. Selected dishes appear in the window over the graph; drag that window by its header to move it, and select Show details to view the recipe and Hide details to close it. Pick ingredients to find dishes you can cook from the full database (8,771 dishes, 1,003 ingredients). Drag a node to move it, or drag empty space to pan. Use + and − to zoom and Fit to reset. Press / to search.</p>
           </div>
 
         <div class="container">
@@ -222,48 +232,6 @@
       <p class="footer-note">Early prototype. Sample people, chefs, kitchens, dishes, and offers are fictional. Notes, recipes, likes, and saves stay in this browser. The web app is installable on mobile as a PWA.</p>
     </div>
   </footer>
-
-  <dialog class="recipe-dialog" id="recipe-dialog" aria-labelledby="recipe-title">
-    <div class="recipe-shell">
-      <div class="recipe-hero" id="recipe-hero">
-        <span class="recipe-emoji-tile" aria-hidden="true"><span id="recipe-emoji">🍲</span></span>
-        <div class="recipe-hero-copy">
-          <p class="eyebrow" id="recipe-eyebrow">Recipe</p>
-          <h2 id="recipe-title">Recipe title</h2>
-          <p class="recipe-meta" id="recipe-meta"></p>
-        </div>
-        <button class="recipe-close" type="button" data-close-recipe aria-label="Close recipe">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <div class="recipe-content">
-        <div class="recipe-intro">
-          <p class="recipe-origin" id="recipe-origin"></p>
-          <p class="recipe-desc" id="recipe-description"></p>
-          <p class="recipe-chef" id="recipe-chef" hidden></p>
-          <div class="post-tags recipe-tags" id="recipe-tags"></div>
-        </div>
-        <div class="recipe-columns">
-          <section class="recipe-col" aria-labelledby="recipe-ingredients-title">
-            <h3 id="recipe-ingredients-title">Ingredients</h3>
-            <ul class="recipe-ingredients" id="recipe-ingredients"></ul>
-            <div class="recipe-tip" id="recipe-tip" hidden></div>
-          </section>
-          <section class="recipe-col" aria-labelledby="recipe-method-title">
-            <h3 id="recipe-method-title">Method</h3>
-            <ol class="recipe-steps" id="recipe-steps"></ol>
-          </section>
-        </div>
-        <div class="recipe-foot">
-          <p id="recipe-story" class="recipe-story"></p>
-          <div class="recipe-foot-actions">
-            <button class="btn btn--primary" type="button" data-show-on-graph>Show on the graph <span aria-hidden="true">→</span></button>
-            <button class="btn btn--ghost" type="button" data-close-recipe>Back to the kitchen</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </dialog>
 
   <dialog class="submit-dialog" id="submit-dialog" aria-labelledby="submit-title">
     <form class="submit-shell" id="submit-form" novalidate>
