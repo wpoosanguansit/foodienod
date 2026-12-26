@@ -710,3 +710,45 @@ Prompts: “there is no security around the database at all.” and “distribut
 - The page from a phone or another tailnet device, where the CA is not trusted (the page falls back to the built-in sample until the CA is trusted or the warning is accepted per board).
 - Tailscale `serve`/`cert` HTTPS (not enabled on this tailnet).
 - Token or certificate rotation, CA key protection beyond file mode 600, audit-log rotation/tamper protection, per-user roles, and the remaining DB-08 items (automatic failover, 3+ failure domains, backup automation, load test, image CDN).
+
+## 21. Effect UI web UI (P-043)
+
+### 21.1 Static checks and build
+
+- `npm run check`: `tsc --noEmit` 0 errors; `node --test tests/logic.test.js` 15/15 pass (323 ms). `npx tsc --noEmit --noUnusedLocals --noUnusedParameters` also 0 errors (unused import of `baseEngagement` in `App.ts` and `Html` type in `view.ts` removed).
+- `npm run build` (Vite 8.4.6): 460 modules; `dist/assets/index-*.js` 325.67 kB (gzip 107.46 kB), `dist/assets/index-*.css` 46.83 kB (gzip 9.57 kB), `dist/index.html` 1.25 kB. The `closeBundle` step copies `assets/`, `manifest.webmanifest`, and `sw.js` into `dist/`, and the manifest link in `dist/index.html` is `./manifest.webmanifest`.
+- `dist/` added to `.gitignore`; old `src/app.js` removed (no code or test imports it).
+
+### 21.2 Headless Chrome (Chrome 159, CDP, 1440 × 1100, fresh tab)
+
+- **Local Rust database** (`test-local.html`, meta `http://127.0.0.1:7104,7105,7106`): source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; 30 dish nodes, 170 ingredient nodes, 276 links; `/api/graph`, `/api/ingredients`, `/api/search`, `/api/match` requests seen. Pairing chips tomato + basil → Margherita Pizza (6 active edges, 270 dim); select in match panel → Selected dishes window; Show details → 5 steps; custom ingredient duplicate error; filter chips; zoom and Fit transform; Community tab and hash routing; feed note post and “Back this dish” 128 → 129; New tab; Local offers (4 cards, Riverside filter 2, save count 1); Share a recipe dialog (validation error, then new recipe appears in the New feed, hash `#community`, dialog closed); search `paella` → 6 results, click selects; `/` shortcut focuses the dish finder and does nothing while typing in an input.
+- **Pointer and keyboard:** node drag moved `dish:avocado-toast` from `translate(627.2 567.5)` to `translate(717.2 617.5)` without selecting (click suppressed); plain node click selects (aria-pressed true); Selected dishes header drag sets `left: 260px; top: 60px`; ingredient node click; arrow keys move a focused node (+12 ×3); Enter toggles; pairing corn | chilli → “Charred Corn Ragu” with `/api/match?keys=corn%7Cchilli&limit=8`; tab ArrowRight → `#community`, focus `tab-community`; `history.back()` returns to Studio; Clear all hides the window.
+- **Offline:** meta `http://127.0.0.1:7198,7199` → “Database offline · showing built-in sample”, 12 dish nodes / 46 ingredients / 83 links (the sample plus 1 local test recipe), 0 console errors.
+- **Pi HTTPS (built `dist/index.html`, cluster CA):** meta lists the three `https://…:7104` Pi APIs; requests to `https://100.65.202.98:7104/api/graph?limit=30` and `/api/ingredients`; source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; 0 console errors. The run showed 31 dishes / 279 links because the shared Chrome profile still held the “Test Lemon Rice” local recipe from an earlier flow (`localStorage` on `127.0.0.1:4180`, not data from the database); `localStorage` was cleared afterwards.
+- **Screenshots reviewed:** `/tmp/ui-shot-studio.jpg` (Selected dishes window with details, highlighted dish and 6 active ingredient nodes), `/tmp/ui-shot-community.jpg` (Popular/New feed, shares, chef highlights), `/tmp/ui-shot-local.jpg` (4 offer cards), `/tmp/ui-shot-dialog.jpg` (Share a recipe dialog with backdrop); earlier `/tmp/ui-step2.jpg`. All match the previous design.
+
+### 21.3 Previously unchecked items, now tested (2026-12-26, Chrome 159 headless, built app from `dist/` on `http://127.0.0.1:4173/`)
+
+- **Selected dishes panel arrow keys:** with one dish selected, focus on `#selected-dishes-handle`, ArrowRight → `left: 149px; top: 12px`, ArrowDown → `top: 28px`, Shift+ArrowRight → `left: 197px` (+48); Clear all hides the panel.
+- **Dialog cancel:** Escape closes the open dialog (`open: false`) and removes the `dialog-open` class from `<html>`; the close button works. At that time a mouse click on the backdrop outside the form did not close the dialog (the old `src/app.js` also closed only on Escape or the close button). P-044 added backdrop-click close; see section 21.5.
+- **Clipboard copy:** with clipboard permission granted, clicking the first Local offers code `PASTA2` set label “Copied”, class `is-copied`, live region “Code PASTA2 copied.” and the clipboard text read back as `PASTA2`. In a second fresh profile the same click failed (“Copy failed”, `is-copy-error`; headless Chrome has no window focus), and the button reset to “Copy” between 1.4 s and 2.0 s (the `ResetCopy` 1800 ms timer). Both the success and failure paths work; the headless failure is a browser focus limit, not an app error.
+- **Phone width 390 × 844 with touch (mobile emulation):**
+  - No horizontal overflow (`scrollWidth` 390 = `clientWidth`) on Graph idle, Graph with a selected dish, Graph with details open, Community, Local offers, and the open dialog. The dialog form fits (left 19, right 371 of 390).
+  - Real touch events: tap the tomato + basil pairing chip → match panel “Best match Margherita Pizza”; tap the select button → Selected dishes window appears, `position: static`, left 16, right 374 (inside 390), count 1; tap “Show details” → recipe columns and 5 steps; tap the Community tab → `#community` selected.
+  - Touch drag on a graph node: `ingredient:coriander` `translate(193.8 320)` → `translate(233.8 344)` (+40, +24), node stays unselected (`aria-pressed: false`), picks stay Tomato + Basil. Zero console errors.
+- **Service-worker update from an old cache:** on a fresh profile, loaded the page, unregistered the worker, and seeded a `foodienod-shell-v13` cache with an old entry. After the next load and reload: caches = `['foodienod-shell-v14']`, v13 deleted, v14 holds the shell assets plus the runtime-cached page and hashed bundle. Then offline (`Network.emulateNetworkConditions offline`): reload still rendered the app from the cache with “Database offline · showing built-in sample”, 11 dishes, 46 ingredients, 0 console errors.
+- **Fresh install:** copied `package.json` + `package-lock.json` to an empty directory in `/tmp`, `npm ci` exit 0 (one npm notice about `fsevents` install scripts), copied the repository without `node_modules`, `dist`, `.git`, `.data`, `.tools`, `database/target`; `npm run check` 15/15; `npm run build` passed and wrote `assets/`, `index.html`, `manifest.webmanifest`, `sw.js`. A first attempt failed only because the test copy left out `sw.js` (the copy step expects it); with `sw.js` present the build passed.
+- **Other browsers:** Firefox is not installed on this Mac. Safari is installed, but `safaridriver --enable` asks for the admin password, so Safari was not automated. Brave is Chromium-based and was not tested separately.
+
+### 21.4 Still not checked
+
+- Firefox and Safari (reasons above), and Brave separately.
+- A real phone or tablet, and Safari on iOS.
+- Serving `dist/` from a Raspberry Pi board (OPS-08, Backlog).
+
+### 21.5 Dialog backdrop close (P-044)
+
+- `src/ui/sections.ts`: the Share a recipe dialog has `.on("click", Msg.SubmitDialogClosed())`; the form inside has `.on("click", () => undefined)` so form clicks stop at the form. Effect UI gives each click only to the innermost element with a handler (D-052).
+- Headless Chrome 159, built app from `dist/` on `http://127.0.0.1:4173/`, 1440 × 1000: opened the dialog with the header button; real mouse clicks on `#submit-title`, `#submit-name`, the story textarea (`#submit-story`), and an empty part of `#submit-form` left `open: true`; backdrop clicks at (40, 500), (1400, 120), and (720, 985) closed it (`open: false`); Escape, the Cancel button, and `.dialog-close` closed it. 0 console errors.
+- Phone 390 × 844 with touch: a touch inside the form kept `open: true`; a touch on the backdrop at (4, 833) (top element `submit-dialog`) closed it. 0 console errors.
+- `npm run check` passes (`tsc --noEmit` 0 errors, 15/15 JS tests) and `npm run build` passes (325.73 kB JS, 107.47 kB gzip).

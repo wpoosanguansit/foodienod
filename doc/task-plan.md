@@ -128,24 +128,26 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 62 | Make the Selected dishes window movable by its header (pointer drag, clamps, arrow keys) and verify at desktop and phone widths (UX-11) | Frontend | Step 60 | Drag 320 × 140 moves window 140 / 12 → 460 / 152; over-drag clamps at 1052 / 639; keyboard moves 16 px; details expansion re-clamps inside canvas; Clear all and reopen keep position; phone static/no overflow; zero console errors; verification section 17 | Done |
 | 63 | Build the ARM64 static binary (`db:build:pi`), write `scripts/pi-deploy.sh` for one or three Pi boards, test the Pi start/import/read flags on one Mac, and deploy the 3-node cluster to the online Pi boards over Tailscale (OPS-06, P-041) | Database engineer / SRE | Step 61 | Binary `ELF 64-bit ARM aarch64, statically linked`, 1.7 MB; 3-node bind-any run: 8,771 / 1,003 / 7,932, seq 89 on all nodes, graph 30 / 170 / 276 and search 3 results on each API; deployed on `pi03` (leader), `pi05`, `pi10` as user `infra` with `--tailnet`: active and enabled `foodienod-db-node` units, 8,771 / 1,003 / 7,932 and seq 89 on all three nodes, each API graph 30 / 170 / 276 and search 3, CORS echoes LAN origin; `index.html` points at the three Pi API URLs, `sw.js` v12; live checks: browser page from the Pi APIs (30 / 170 / 276, search 6 results), leader stop with follower reads and browser fallback to pi05, 2-of-3 writes with pi10 down (seq 89 to 91), pi10 re-sync, reboot auto-start on all three; verification sections 18 and 19 | Done |
 | 64 | Secure the database cluster: TLS on the TCP and HTTP ports, per-node certificates from a cluster CA, TCP token auth, audit log, per-IP rate limits, HTTPS page meta, and CA trust steps; distribute DB-10, DB-11, OPS-07 and document (P-042) | Database engineer / SRE / security | Step 63 | Rust 20/20; TLS + token round trip tested; local 3-node cluster over HTTPS with write/delete and audit lines; Pi cluster redeployed: HTTPS health `security {tls, auth, audit}` true on all three, no-token and wrong-token TCP → `unauthorized`, plain HTTP/TCP refused, writes `seq 92 → 93` with `replicas 3`, audit log `snapshot_served` / `auth_failed` / `write` / `rate_limited`, 180 rapid search requests = 120 × 200 + 60 × 429; browser page over HTTPS 30 / 170 / 276 and `paella` 6 results, zero console errors; `index.html` HTTPS URLs, `sw.js` v13; verification section 20; DB-10, DB-11, OPS-07 Done; DB-08 Backlog for remaining hardening | Done |
+| 65 | Port the whole web UI to Effect 4.2.2 + Effect UI (`effect/ui`), add the Vite + TypeScript build, remove the old `src/app.js`, bump `sw.js` to v14, verify in headless Chrome, and distribute UX-12 to UX-14 Done + OPS-08 Backlog (P-043) | Frontend / QA / technical writer | Step 56, Step 64 | `src/ui/*` (model, App commands/update, derive, data, api, view, sections); `tsc --noEmit` 0 errors; 15/15 JS tests; `vite build` → `dist/` with assets + manifest + sw.js; headless Chrome zero console errors over local DB, offline sample, and Pi HTTPS; screenshots reviewed; README and records updated; verification section 21 | Done |
+| 66 | Check the items left open after P-043, close the Share a recipe dialog on a backdrop click, and commit the Effect UI code and docs (P-044) | Frontend / QA | Step 65 | Panel arrow keys +16/+48; copy success and failure paths; phone 390 × 844 touch checks; service-worker update from v13 and offline reload from cache; fresh `npm ci` + check + build; backdrop click closes the dialog while form clicks keep it open; `npm run check` and build pass; verification sections 21.3 to 21.5; UX-15 Done; CSV 65 rows | Done |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (38) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
+| Done (42) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
-| Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
+| Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-08, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 60 data rows in `doc/board-tasks.csv`.
+Total: 65 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
-- **Tech lead / backend:** PLT-01, PLT-02, OPS-03, OPS-05; API wiring of the rest of the browser prototype (feed, submissions) to the Rust database (search done in API-05).
+- **Tech lead / backend:** PLT-01, PLT-02, OPS-03, OPS-05, OPS-08; API wiring of the rest of the browser prototype (feed, submissions) to the Rust database (search done in API-05).
 - **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, DB-10, DB-11, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
 - **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
-- **Frontend / design:** UX follow-ups, web and PWA items, accessory states.
+- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.
 - **Trust, safety, and legal:** MOD-01, SEC-01, DB-09, image license review.

@@ -1,5 +1,5 @@
 // Minimal app-shell cache for the installable Foodienod PWA.
-const CACHE_NAME = 'foodienod-shell-v13';
+const CACHE_NAME = 'foodienod-shell-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -9,12 +9,6 @@ const ASSETS = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './manifest.webmanifest',
-  './src/app.js',
-  './src/data.js',
-  './src/ingredients.js',
-  './src/dishes.js',
-  './src/community.js',
-  './src/logic.js',
 ];
 
 self.addEventListener('install', (event) => {

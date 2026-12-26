@@ -5,8 +5,8 @@
   "type": "module",
   "description": "An early web and mobile-ready prototype of a shared table for foodies, chefs, and restaurants.",
   "scripts": {
-    "start": "python3 -m http.server 4173 --bind 127.0.0.1",
-    "check": "node --check src/ingredients.js && node --check src/dishes.js && node --check src/community.js && node --check src/data.js && node --check src/logic.js && node --check src/app.js && node --test tests/logic.test.js",
+    "start": "vite build && vite preview --port 4173 --host 127.0.0.1 --strictPort",
+    "check": "tsc --noEmit && node --test tests/logic.test.js",
     "check:all": "npm run check && npm run proof && npm run db:test",
     "proof": "lean proofs/Foodienod.lean",
     "catalog:fetch": "node scripts/fetch-catalog.mjs",
@@ -18,6 +18,15 @@
     "db:status": "bash scripts/db-cluster.sh status",
     "db:logs": "bash scripts/db-cluster.sh logs",
     "db:import": "database/target/release/foodienod-db import --catalog data/catalog/catalog.json",
-    "db:snapshot": "database/target/release/foodienod-db snapshot"
+    "db:snapshot": "database/target/release/foodienod-db snapshot",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --host 127.0.0.1 --strictPort"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "effect": "^4.2.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }
