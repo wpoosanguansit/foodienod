@@ -111,3 +111,7 @@ examples/dish-example.json safe sample record for put-dish/delete-dish
 - Breakpoints: front bar and studio header stack at ≤ 1000 px; feed layout at ≤ 1020 px (composer moves above the feed); local filters wrap; offer cards flow with `auto-fit`; the recipe method stacks under ingredients at ≤ 700 px. Tabs tighten at ≤ 640 px and fit 320 px phones.
 - Touch targets use full-width pills and buttons where practical. Carousel and hover-only controls are avoided.
 - The graph stage is full viewport width and floats on the white page: `clamp(580px, 86dvh, 940px)` on desktop, `clamp(520px, 78dvh, 780px)` at ≤ 1000 px, and `clamp(460px, 70dvh, 640px)` at ≤ 640 px (with `vh` fallbacks). On screens ≤ 560 px tall in landscape the header becomes static, the lede and quick searches hide, the front bar returns to two columns, and the stage uses `clamp(340px, 76dvh, 560px)`. The match panel moves below the graph so the graph can use the full page width.
+
+## Graph pointer handling (D-038)
+
+- Graph node drags must not capture the pointer on `pointerdown`. A real mouse click ends its `pointerup` and `click` on the capture element; capturing the graph stage at node press sent the click to the stage and broke node selection and dish opening (P-035). Capture the stage only in `pointermove` after the 5 px drag threshold. Empty-space pan may capture on press because the press target is already the stage. Browser checks for clickable graph controls must use real pointer events, not programmatic `element.click()`.

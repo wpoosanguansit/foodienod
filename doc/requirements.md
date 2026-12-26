@@ -1,6 +1,6 @@
 # Requirements Log
 
-This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-034`, and keep the numbering sequential.
+This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-035`, and keep the numbering sequential.
 
 - P-025 to P-029 (2026-12-25) moved the data layer from browser-only `localStorage` to a custom Rust graph database. The P-024 submission spec remains a future API/upload design; the Rust database now holds the world catalog.
 - P-031 (2026-12-25) wired the Graph tab to the running Rust database through a new read-only HTTP API. P-032 and P-033 asked to post work to running task boards and to have those boards host and run the database; no task board is running or connected, and a task board is not a compute host.
@@ -31,7 +31,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R17 | Show a chef highlight of the week or month | P-009 | Done | Chef of the week and Chef of the month cards in the Community section |
 | R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 14 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
 | R19 | Make every assumption explicit | P-010 | Done | `doc/assumptions.md` |
-| R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011, P-032 | Partial / Blocked | Plan and board-ready CSV are complete (51 rows); no running task board is connected. `gh` is logged in but the token lacks `project` scope; no board CLI; Rex sessions are terminals |
+| R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011, P-032 | Partial / Blocked | Plan and board-ready CSV are complete (52 rows); no running task board is connected. `gh` is logged in but the token lacks `project` scope; no board CLI; Rex sessions are terminals |
 | R21 | Always push code to the GitHub repo | P-012, P-015 | Done | Public repo https://github.com/wpoosanguansit/foodienod; `origin` set; `main` pushed and tracks `origin/main` |
 | R22 | The ingredient graph is a real node-link network that takes up most of the page | P-013 | Done | Full-width studio graph (86vh tall on desktop, 70vh on mobile) with 57 sample nodes and 80 edges, pan, zoom, fit, and legend |
 | R23 | Fill the graph with sample data | P-013 | Done | Graph is built from all 11 sample dishes, 46 ingredients, and 80 dish-ingredient links; user recipes add to it |
@@ -62,6 +62,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R48 | Always distribute the work to the boards that are running as well | P-032 | Blocked | Checked on 2026-12-25: no task-board service running or connected; no board CLI; `gh` token lacks `project` scope; Rex has only three terminal sessions. New API-01 to API-04, OPS-04, and OPS-05 rows were added in `doc/board-tasks.csv` (50 data rows at P-032; 51 after API-05 in P-034) for import |
 | R49 | Have the boards host and run the database | P-033 | Blocked / not possible on a task board | A task board tracks tasks; it does not run Rust processes or hold data. No board is connected to try. The database runs as the local three-node cluster (`npm run db:up`); remote hosting needs a compute host and is OPS-05 (Backlog) |
 | R50 | Continue using the database for dish search and open any found recipe | P-034 | Done | `GET /api/search` searches all 8,771 dishes through the prefix index and returns scored full rows. The recipe finder shows up to 6 results (database + local recipes), opens seed/TheMealDB recipes, gives no-recipe notes for Wikidata rows, and adds a searched recipe to the graph on “Show on the graph”. Checked in headless Chrome; 15 Rust tests; cache v9 |
+| R51 | Graph nodes respond to normal mouse clicks | P-035 | Done | Removed pointer capture on node press so a plain click stays on the node. Headless Chrome with real mouse events: ingredient node click selects and deselects it, dish node click opens its recipe, drag and pan still work, zero console errors |
 
 ## Gaps and interpretations
 
@@ -69,7 +70,7 @@ This file records every user prompt in order, with the requirements taken from i
 - **R15 (mobile).** The mobile implementation is a responsive PWA: manifest, icons, service worker, safe-area viewport, and mobile layout. A native App Store / Play Store package is not built yet (assumption A-005).
 - **R18 (Lean proofs).** Lean is installed and `proofs/Foodienod.lean` proves the core rules around selection size, matching, ID sanitizing, text limits, toggling, and search filtering. DOM, CSS, graph layout, and browser API code cannot be directly proved in this Lean model. Unit tests and browser checks cover those parts. See assumption A-014, A-025 and `proofs/README.md`.
 - **P-003 vs P-014 (selection size).** P-003 originally kept picks to 2 or 3. P-014 asks for 2 or more. The upper limit is removed: a dish matches when it uses every pick and there are at least 2 picks. Assumption A-026 records this change.
-- **R20/R48 (board distribution).** Checked again on 2026-12-25: no task-board CLI is installed, no board service is running on local ports, and Rex has only terminal sessions (`amber-marsh`, `dusty-reef`, `Tutor`). `gh` is now authenticated, but its token has `gist`, `read:org`, and `repo` scopes only, so `gh project list` is rejected for missing `read:project`. The plan and CSV are in `doc/task-plan.md` and `doc/board-tasks.csv` (51 data rows after P-034). Nothing was posted to unrelated sessions.
+- **R20/R48 (board distribution).** Checked again on 2026-12-25: no task-board CLI is installed, no board service is running on local ports, and Rex has only terminal sessions (`amber-marsh`, `dusty-reef`, `Tutor`). `gh` is now authenticated, but its token has `gist`, `read:org`, and `repo` scopes only, so `gh project list` is rejected for missing `read:project`. The plan and CSV are in `doc/task-plan.md` and `doc/board-tasks.csv` (51 data rows after P-034; 52 after UX-07 in P-035). Nothing was posted to unrelated sessions.
 - **R21 (GitHub push).** At first there was no Git repository, no remote, and no GitHub login or token. Local commits were made. In P-015 the user completed the GitHub device login, the public repository `wpoosanguansit/foodienod` was created, `origin` was added, and `main` was pushed. See T-011.
 - **R28 (popular now).** “Popular at the moment of display” is computed from the data this browser has when the graph is shown: the seed feed likes and chef backs, plus one for a like or back from this browser. There is no server, so it is not a live global trend. The choice is recorded in assumption A-029.
 - **R33 (graph actions dropdown).** P-021 asked for a map-style zoom control and an extensible actions dropdown. Both were built (T-014), then P-023 asked to remove the action button, so the Actions dropdown and its code were removed and the + / − / Fit pad stays (T-015, D-023). Search remains in the recipe finder and on the `/` shortcut. R33 is therefore recorded as partial.
@@ -600,6 +601,21 @@ This file records every user prompt in order, with the requirements taken from i
   - AC116. A Wikidata result opens with notes that the source gives no ingredient list or cooking steps.
   - AC117. Phone width with the search list open has no horizontal overflow; cache v9; zero console errors.
 - **Result:** Done. Rust tests 15/15 (new `search_payload_returns_full_dishes_with_scores`); follower search APIs on 7105/7106 returned Miso Ramen. In headless Chrome at 1440 × 1000, “paella” returned 6 results and resource `http://127.0.0.1:7104/api/search?q=paella&limit=8`; Wikidata `paella` opened with the two no-recipe notes; TheMealDB Paella opened with 14 ingredients and 10 steps; “Show on the graph” gave 17 dishes, 105 nodes, 133 edges, 14 selected nodes, and best match Paella; “ramen” returned 6 results and opened Drunken noodles (11 ingredients, 6 steps); Enter opened Miso Ramen (5 steps); empty query showed the empty message; at 390 × 844 `scrollWidth` 390 = `innerWidth` 390; cache `foodienod-shell-v9`; zero console errors. Screenshot `doc/screenshots/search-database.jpg` inspected. Offline search fallback is code-reviewed, not browser-tested. See T-021, A-052 to A-054, D-036 to D-037, and `doc/verification.md` section 11.
+
+## P-035 — Make graph node clicks work with a mouse
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > why user can't click around like before?
+- **Requirement taken from this prompt:**
+  - R51. Graph nodes respond to normal mouse clicks: click an ingredient to add or remove it, and click a dish to open its recipe.
+- **Cause:** The P-030 node-drag code called `setPointerCapture` on the graph stage during `pointerdown` on any node. Pointer capture retargets `pointerup`, `mouseup`, and `click` to the graph stage, not the node. A real mouse click therefore ended on the stage and never reached the node’s `data-ingredient` or `data-open-recipe`. Earlier checks clicked nodes with programmatic `node.click()`, which skips pointer capture, so they did not catch this.
+- **Fix:** `src/app.js` no longer captures the pointer on node press. Capture starts in `pointermove` only after a drag passes the 5 px threshold. A plain click is not captured, so it stays on the node. Empty-space pan captures on press, where the target is the stage itself.
+- **Acceptance criteria:**
+  - AC118. A real mouse click on an ingredient node selects it; a second click removes it.
+  - AC119. A real mouse click on a dish node opens its recipe; Escape closes it.
+  - AC120. Dragging a node still moves it and does not select a chip or open a recipe; dragging empty space still pans; tabs and search still respond to real mouse clicks; zero console errors.
+- **Result:** Done. Headless Chrome with real CDP mouse events (`mousePressed`/`mouseReleased` at node coordinates): clicking `cubed feta cheese` gave 1 selected chip and `aria-pressed="true"`, and a second click gave 0; clicking the `dish:shakshuka` node opened the recipe dialog titled `Shakshuka`, and Escape closed it; dragging the feta node moved it 64 × 42 with no chip change and no dialog; dragging empty space changed the viewport from `translate(0.0 0.0)` to `translate(38.0 20.0)`; a real click on the Community tab set `#community`; clicking the search box, typing `shakshuka`, and clicking the first result opened `Shakshuka`; zero console errors. The drag check still passed (desktop 72 × 48, zoomed 50 × 25 at scale 1.22, mobile 28 × 20, arrow key 12). See T-022, A-055, D-038, and `doc/verification.md` section 12.
 
 ## Coverage and gaps
 

@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-034)
+- **Date:** 2026-12-25 (updated after P-035)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -220,7 +220,7 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-034 in order with prompt quotes and R1–R50 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search).
+- `doc/requirements.md` has P-001 to P-035 in order with prompt quotes and R1–R51 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search; R51 done for mouse clicks on graph nodes).
 - `doc/thinking-log.md` has T-001 to T-020 in order.
 - `doc/assumptions.md` has A-001 to A-051.
 - `doc/decisions.md` has D-001 to D-035.
@@ -465,3 +465,37 @@ The first script run printed all checks as passed with `failures: []`, but the s
 
 - Community feed, chef highlights, local offers, feed votes, and recipe submissions still read/write seed data or `localStorage`; they are not in the database yet.
 - The read API is still loopback-only, unauthenticated, and has no TLS or write route. Online hosting remains Backlog OPS-05. No running task board was found; CSV rows are ready for import.
+
+## 12. Mouse click fix verification (P-035)
+
+Environment: same date and tools as the top of this file; web server on `127.0.0.1:4173`, database cluster running (all nodes `seq 91`). The prompt was “why user can't click around like before?”.
+
+### 12.1 Cause and fix
+
+- A diagnostic run with real CDP mouse events logged `pointerdown:dish:themealdb-52769`, then `pointerup:graph-stage`, `mouseup:graph-stage`, and `click:graph-stage`; the recipe dialog did not open.
+- Cause: `pointerdown` on a node called `el.graphStage.setPointerCapture(...)`. Pointer capture sent `pointerup` and the following `click` to the graph stage, so the node’s `data-ingredient` / `data-open-recipe` click never fired. Earlier browser checks used programmatic `node.click()`, which bypasses pointer events and capture, so they passed.
+- Fix: `src/app.js` captures the pointer for node drags in `pointermove` after the 5 px drag threshold is crossed, not on `pointerdown`. Empty-space pan captures on press, where the target is already the stage. `sw.js` is unchanged (cache v9; the service worker is network-first, so the updated `src/app.js` is served).
+
+### 12.2 Browser check
+
+Script: `/tmp/foodienod-node-click-check.mjs` in headless Chrome 159 via CDP with real `mousePressed`/`mouseReleased` input, cache disabled, `localStorage` cleared, 1440 × 1000. Result: **all check groups passed, exit 0, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Ingredient node click | Clicked `cubed feta cheese` node → 1 selected chip, `aria-pressed="true"`, recipe dialog closed |
+| Ingredient node click again | Second click → 0 selected chips |
+| Dish node click | Clicked `dish:shakshuka` node → recipe dialog open, title `Shakshuka` |
+| Escape | Pressed Escape → recipe dialog closed |
+| Node drag | Dragged the feta node → moved 64 × 42, recipe dialog closed, chips 0 before and 0 after |
+| Empty-space pan | Dragged on empty graph space → viewport `translate(0.0 0.0) scale(1.000)` → `translate(38.0 20.0) scale(1.000)` |
+| Tab click | Clicked Community tab → hash `#community`, `#community` panel shown |
+| Search click | Clicked the search box, typed `shakshuka` → 6 results; clicked the first result → recipe dialog open, title `Shakshuka` |
+| Console | Zero console errors and exceptions |
+
+Also reran `/tmp/foodienod-node-drag-check.mjs`: desktop drag 72 × 48 with label and edge updates, zoomed drag 50 × 25 at scale 1.22, mobile 390 drag 28 × 20 with no overflow, arrow key move 12, cache `foodienod-shell-v9`, zero console errors. The generated drag screenshot was restored from Git because this fix did not change the drag behaviour.
+
+**Not checked:** physical touch input on a phone; harness scripts that call programmatic `node.click()` still bypass pointer capture, so the real-mouse script above is now the check for node clicks.
+
+### 12.3 Still open
+
+- No data or API change; the open database items from section 11.3 remain.

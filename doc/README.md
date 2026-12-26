@@ -2,15 +2,15 @@
 
 This folder is the home for the project records. Read in this order:
 
-1. **`requirements.md`** — every prompt in order (P-001 to P-034), the requirements taken from each, status, and coverage gaps (R1–R50).
-2. **`thinking-log.md`** — sequential design notes (T-001 to T-021): options, choices, reasons, and what changed when new prompts arrived. T-017 records the switch from a managed-SQL idea to the custom Rust engine; T-018 covers node dragging; T-019 covers the database-backed graph; T-020 covers boards and hosting; T-021 covers database-backed recipe search.
-3. **`assumptions.md`** — explicit assumptions A-001 to A-054, including the O(log n + k) scan bound, cluster limits, graph slice, HTTP read API, picture URL policy, node-position scope, search scope, and proof scope.
-4. **`decisions.md`** — durable decisions D-001 to D-037, architecture, storage keys, graph rule, HTTP search, and responsive breakpoints.
-5. **`database-guide.md`** — the Rust B-tree graph database: keyspace, complexity, WAL/snapshots, three-node quorum cluster, HTTP read API (graph + search), operation commands, backup/restore, promotion, security, scale plan, and the step breakdown (P-025 to P-034).
+1. **`requirements.md`** — every prompt in order (P-001 to P-035), the requirements taken from each, status, and coverage gaps (R1–R51).
+2. **`thinking-log.md`** — sequential design notes (T-001 to T-022): options, choices, reasons, and what changed when new prompts arrived. T-017 records the switch from a managed-SQL idea to the custom Rust engine; T-018 covers node dragging; T-019 covers the database-backed graph; T-020 covers boards and hosting; T-021 covers database-backed recipe search; T-022 covers the mouse-click fix for graph nodes.
+3. **`assumptions.md`** — explicit assumptions A-001 to A-055, including the O(log n + k) scan bound, cluster limits, graph slice, HTTP read API, picture URL policy, node-position scope, search scope, pointer capture, and proof scope.
+4. **`decisions.md`** — durable decisions D-001 to D-038, architecture, storage keys, graph rule, HTTP search, graph pointer handling, and responsive breakpoints.
+5. **`database-guide.md`** — the Rust B-tree graph database: keyspace, complexity, WAL/snapshots, three-node quorum cluster, HTTP read API (graph + search), operation commands, backup/restore, promotion, security, scale plan, and the step breakdown (P-025 to P-035).
 6. **`recipe-submission-spec.md`** — future specs for how users provide pictures, recipes, and procedures to the database (P-024; spec only, not built).
-7. **`task-plan.md`** — step-by-step execution plan, Phase 6 database work, Phase 7 database graph and search wiring, board lanes, task ownership, dependencies, and board-distribution status.
-8. **`board-tasks.csv`** — import-ready task rows for a task board (51 data rows, including DB-01 to DB-09, UX-06, API-01 to API-05, OPS-04, and OPS-05).
-9. **`verification.md`** — commands run, results seen, screenshots reviewed, cluster failure runs, database graph and search browser checks, and what remains unverified.
+7. **`task-plan.md`** — step-by-step execution plan, Phase 6 database work, Phase 7 database graph and search wiring plus the mouse-click fix, board lanes, task ownership, dependencies, and board-distribution status.
+8. **`board-tasks.csv`** — import-ready task rows for a task board (52 data rows, including DB-01 to DB-09, UX-06, UX-07, API-01 to API-05, OPS-04, and OPS-05).
+9. **`verification.md`** — commands run, results seen, screenshots reviewed, cluster failure runs, database graph and search browser checks, real-mouse graph click check, and what remains unverified.
 10. **`screenshots/`** — desktop and mobile full pages, the graph-first front view, the floating graph with its map pad, a selected-ingredient state, the “Show on the graph” result, the recipe dialog, and tab panels.
 
 ## Current snapshot
@@ -20,7 +20,7 @@ This folder is the home for the project records. Read in this order:
 - **Rust database:** custom B-tree (`database/src/btree.rs`), graph keyspace, WAL + snapshots, and a TCP leader/follower cluster with quorum 2 of 3. Snapshot holds **8,771 dishes** (790 TheMealDB, 7,970 Wikidata, 11 seed), **1,003 ingredients**, **7,932 links**, **5,447 steps**, and **221,227 search terms**. **4,873 dishes** and **986 ingredients** have real picture URLs.
 - **Run web + database:** `npm run db:up` (keep running; read APIs 7104–7106), load catalog once with `npm run db:import -- --endpoint 127.0.0.1:7101`, then `npm start` and open `http://127.0.0.1:4173/`. Full commands in `database-guide.md`.
 - **Checks:** `npm run check` (14 JS unit tests), `npm run proof` (Lean exit 0), `npm run db:test` (15 Rust tests), or `npm run check:all`.
-- **Status of P-011 / P-026 / P-032 (boards):** plan and CSV done (51 rows); no board service is running or connected, and `gh` lacks `project` scope, so posting is blocked (OPS-01, OPS-04). A task board cannot host or run the database (P-033); remote hosting is OPS-05 Backlog. See `task-plan.md` and sections 8, 10, and 11 of `verification.md`.
+- **Status of P-011 / P-026 / P-032 (boards):** plan and CSV done (52 rows); no board service is running or connected, and `gh` lacks `project` scope, so posting is blocked (OPS-01, OPS-04). A task board cannot host or run the database (P-033); remote hosting is OPS-05 Backlog. See `task-plan.md` and sections 8, 10, 11, and 12 of `verification.md`.
 - **Status of P-012 (GitHub push):** done and kept current; public repo https://github.com/wpoosanguansit/foodienod; `main` pushed and tracks `origin/main`.
 - **Status of P-024 (pictures and database submission):** spec written in `recipe-submission-spec.md`; upload pipeline and moderation API are not built. The Rust database stores catalog metadata and picture URLs and now feeds the graph view and recipe finder, but the browser submission form is still local.
 - **Known limits:** “every dish on the web” is not exhaustive or claimed; Wikidata rows lack recipe text; image URLs are hotlinked and not all verified; only the graph view and recipe finder read the database; the three-node cluster runs on one host, fixed leader, loopback only, no TLS/auth or auto-failover; Rust engine is tested, not Lean-proved.

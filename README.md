@@ -87,7 +87,7 @@ npm run db:test     # 15 Rust unit tests for the custom B-tree, store, and HTTP 
 npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 14/14 JS tests, Lean exit 0, 15/15 Rust tests, the database cluster run with failure and recovery checks, and the database-backed graph and recipe search browser checks.
+Latest results are recorded in `doc/verification.md`: 14/14 JS tests, Lean exit 0, 15/15 Rust tests, the database cluster run with failure and recovery checks, and the database-backed graph, recipe search, and real-mouse graph click browser checks.
 
 ## Project structure
 
@@ -142,14 +142,14 @@ doc/                       requirements, thinking log, assumptions, decisions,
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-034, requirements R1–R50, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-021, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, and recipe search.
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-054.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-037 and architecture.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-035, requirements R1–R51, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-022, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, and the mouse-click fix for graph nodes.
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-055.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-038 and architecture.
 - [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), operation commands, backup/restore, scale plan.
 - [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (51 data rows, including DB-01 to DB-09, UX-06, API-01 to API-05, OPS-04, and OPS-05).
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (52 data rows, including DB-01 to DB-09, UX-06, UX-07, API-01 to API-05, OPS-04, and OPS-05).
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
 
 The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

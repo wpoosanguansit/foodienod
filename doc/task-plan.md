@@ -16,7 +16,7 @@ What was checked on 2026-12-25 (rechecked after P-032 and P-033):
 
 What is ready instead:
 
-- **`doc/board-tasks.csv`** has 51 data rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV. Rows REC-01 to REC-04 come from the P-024 submission spec; rows DB-01 to DB-09 come from the P-025 to P-029 database work; rows API-01 to API-04 come from the P-031 database graph integration; API-05 comes from the P-034 recipe search continuation; OPS-04 tracks board distribution and OPS-05 tracks remote database hosting (P-032, P-033).
+- **`doc/board-tasks.csv`** has 52 data rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV. Rows REC-01 to REC-04 come from the P-024 submission spec; rows DB-01 to DB-09 come from the P-025 to P-029 database work; rows API-01 to API-04 come from the P-031 database graph integration; API-05 comes from the P-034 recipe search continuation; UX-07 comes from the P-035 mouse-click fix; OPS-04 tracks board distribution and OPS-05 tracks remote database hosting (P-032, P-033).
 - Lanes used: **Done**, **Blocked**, **Backlog**, **Ready**, **In Progress**, **Review**. Current rows use Done, Blocked, and Backlog.
 - To finish R20, R42, and R48, connect or authenticate a board and either import the CSV or paste the rows from this plan. The missing information is which board(s), the team/project ID, and a token with `project` scope for GitHub Projects.
 
@@ -107,7 +107,7 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 46 | Production hardening: TLS/auth, 3+ failure domains, automatic failover, backups, load test, image CDN (DB-08) | SRE / security | Step 41, Step 43 | Multi-zone cluster survives one zone loss; restore drill and load test recorded | Backlog |
 | 47 | Audit every picture URL and image license; build an image rights manifest (DB-09) | Trust & safety / data | Step 42 | Every image URL has verified status, source, license, and fallback | Backlog |
 
-### Phase 7 — Use the Rust database for the browser (P-031 to P-034)
+### Phase 7 — Use the Rust database for the browser (P-031 to P-035)
 
 | Step | Task | Owner role | Depends on | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -120,16 +120,17 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 54 | Add read-only `GET /api/search` using the `T` prefix index and return scored full dish rows (API-05) | Database engineer | Step 40, Step 48 | Empty query gives no results; `limit` clamps to 1–20 (default 8); 15 Rust tests pass; follower search APIs answer | Done |
 | 55 | Wire the recipe finder to `/api/search`, merge local recipes, add no-recipe notes for Wikidata rows, and add a searched recipe to the graph on “Show on the graph” (API-05) | Frontend | Step 54 | Finder returns up to 6 database/local results; Paella opens with 14 ingredients and 10 steps and joins the graph as best match; Wikidata opens with notes; Enter, mobile, cache v9 pass | Done |
 | 56 | Document and verify the database search continuation (API-05) | Technical writer / QA | Step 55 | P-034, R50, T-021, A-052 to A-054, D-036 to D-037, verification section 11, search screenshot; CSV 51 rows; commit and push | Done |
+| 57 | Fix mouse clicks on graph nodes: capture the pointer only after the drag threshold, not on node press (UX-07) | Frontend | Step 16, Step 48 | Real mouse clicks select/deselect an ingredient and open a dish recipe; drag, pan, tabs, and search clicks pass; zero console errors; verification section 12 | Done |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (29) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04, API-05 |
+| Done (30) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
 | Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
 
-Total: 51 data rows in `doc/board-tasks.csv`.
+Total: 52 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 

@@ -1593,14 +1593,14 @@ function bindEvents() {
     } else {
       graphView.originX = graphView.tx;
       graphView.originY = graphView.ty;
-    }
-    if (node) {
       try {
         el.graphStage.setPointerCapture(event.pointerId);
       } catch {
         // Pointer capture can fail if the pointer already ended.
       }
     }
+    // Capture starts in pointermove after a drag passes the threshold,
+    // so a plain click still lands on the node.
   });
   el.graphStage.addEventListener('pointermove', (event) => {
     if (!graphView.dragging || event.pointerId !== graphView.pointerId) return;
