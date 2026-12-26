@@ -556,7 +556,31 @@ img, svg { display: block; }
   white-space: nowrap;
 }
 
-.picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.picker-filter-label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.72rem; font-weight: 700; }
+.picker-filter {
+  width: 100%;
+  max-width: 430px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #fffdf8;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+}
+.picker-filter:focus { outline: 2px solid var(--terracotta); outline-offset: 1px; border-color: var(--terracotta); }
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  max-height: 216px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.picker-empty { margin: 4px 0; color: var(--muted); font-size: 0.82rem; }
 .chip {
   display: inline-flex;
   align-items: center;
@@ -759,6 +783,8 @@ img, svg { display: block; }
 .graph-stage.is-compact .glabel.is-popular .gnode-label { display: block; }
 .graph-stage.is-compact .glabel--ingredient.is-popular .gnode-label { display: none; }
 .graph-stage.is-compact .gnode-label--dish { font-size: 9.5px; }
+.graph-stage.is-dense .gnode-label { font-size: 16px; }
+.graph-stage.is-dense .gnode-label--dish { font-size: 18px; }
 
 .graph-help { margin: 0; padding-inline: max(var(--gutter), calc((100% - clamp(1160px, 80vw, 1400px)) / 2)); color: var(--muted); font-size: 0.76rem; line-height: 1.45; }
 

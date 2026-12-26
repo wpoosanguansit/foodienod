@@ -10,10 +10,10 @@
 
 ### Browser app (PWA)
 
-- **Graph-first front page:** the Graph tab is the default view on a white full-page background. It loads a 16-dish slice (11 seed dishes + 5 TheMealDB recipes), 78 ingredients, and 119 links from the running Rust database and notes the full catalog totals (8,771 dishes, 1,003 ingredients). If the database is offline it falls back to the built-in sample and says so. Tabs: **Graph**, **Community**, and **Local offers** (`#studio`, `#community`, `#local`).
+- **Graph-first front page:** the Graph tab is the default view on a white full-page background. It loads the full link graph from the running Rust database: all 1,003 ingredients, all 801 dishes that have recipes, and 7,932 links (dense layout, zoom up to 6×). The source note also gives the catalog total of 8,771 dishes. If the database is offline it falls back to the built-in sample and says so. Tabs: **Graph**, **Community**, and **Local offers** (`#studio`, `#community`, `#local`).
 - **Popular now at display time:** when the graph opens with no picks, the top 3 dishes by current feed likes and chef backs are highlighted in gold and listed under “Popular right now”.
 - **Ingredient studio:** click ingredient nodes, pick chips, or add your own. Pick 2 or more ingredients; the graph highlights the dish that uses every pick. Drag any node to move it (its label and edges follow), or drag empty space to pan; arrow keys move a focused node. A floating **+ / − / Fit** pad zooms and resets.
-- **Recipe finder on the database:** type a dish name or ingredient; the finder asks the running Rust database (`/api/search`), merges local recipes, and shows up to 6 matches across all 8,771 dishes. Seed and TheMealDB results open real recipes; Wikidata rows open with a clear “no ingredient list / no cooking steps” note. A found recipe can join the 16-dish graph through “Show on the graph”.
+- **Recipe finder on the database:** type a dish name or ingredient; the finder asks the running Rust database (`/api/search`), merges local recipes, and shows up to 6 matches across all 8,771 dishes. Seed and TheMealDB results open real recipes; Wikidata rows open with a clear “no ingredient list / no cooking steps” note. A found recipe can join the graph through “Show on the graph”.
 - **Recipe dialog, finder, feed, offers, recipe sharing, chef highlights, installable PWA:** described in `doc/requirements.md` P-003 to P-024. Graph dishes and their recipes, and recipe finder results, come from the database; the Community feed, highlights, local offers, voting, and local recipe submissions still use built-in data and `localStorage`.
 
 ### Rust graph database (P-025 to P-034)
@@ -23,7 +23,7 @@
 - **Persistence:** every write batch is appended to `wal.log` and fsynced, then applied. Snapshots are written to a temp file, fsynced, renamed, and the WAL is truncated. Reload replays snapshot plus complete WAL batches.
 - **Three-node replicated cluster:** one leader and two followers, each with its own data directory and full copy. A write commits only after a 2-of-3 quorum. Followers serve reads, forward writes, sync from the leader on start, and get snapshot repair if they fall behind.
 - **World catalog snapshot:** **8,771 dishes** and **1,003 ingredients** — 790 TheMealDB meals with full recipes, 7,970 Wikidata dishes with country/description, and 11 seed dishes. **4,873 dishes** and **986 ingredients** carry real picture URLs (TheMealDB and Wikimedia Commons). **7,932** graph links, **5,447** steps, **221,227** search terms.
-- **Read-only HTTP API:** each node serves JSON over HTTP on loopback (`7104` leader, `7105` and `7106` followers). `GET /api/graph?limit=16` returns graph nodes, edges, full dish rows, ingredients, and catalog totals. `GET /api/search?q=paella&limit=8` searches all 8,771 dishes through the prefix index and returns scored full dish rows (`limit` 1–20). `/api/health`, `/api/dish`, and `/api/ingredient` are also available. CORS allows loopback web origins only. Writes stay on the TCP CLI/cluster protocol.
+- **Read-only HTTP API:** each node serves JSON over HTTP on loopback (`7104` leader, `7105` and `7106` followers). `GET /api/graph?limit=all` returns the full link graph (1,003 ingredients, 801 linked dishes, 7,932 links, full dish rows, catalog totals); `?limit=16` (default, max 24) returns the capped slice. `GET /api/search?q=paella&limit=8` searches all 8,771 dishes through the prefix index and returns scored full dish rows (`limit` 1–20). `/api/health`, `/api/dish`, and `/api/ingredient` are also available. CORS allows loopback web origins only. Writes stay on the TCP CLI/cluster protocol.
 - **Honest limits:** “every dish on the web” is not a finite list; this is a real snapshot plus a connector and sharding plan. Wikidata rows have no recipe text, so only 801 dishes have graph edges. Pictures are hotlinked source URLs, not copied files. The local cluster runs on one host and has no automatic leader election or TLS/auth yet.
 
 The full database guide, keyspace, complexity table, operational commands, backup and recovery steps, and scale plan are in [`doc/database-guide.md`](doc/database-guide.md).
@@ -45,22 +45,22 @@ npm start
 # open http://127.0.0.1:4173/
 ```
 
-The graph should say “Rust database · 8,771 dishes · 1,003 ingredients · showing 16”. In this workspace the cluster is left running in the background; `npm run db:down` stops it and keeps the data. If the cluster is stopped, reload and the page shows “Database offline · showing built-in sample”.
+The graph should say “Rust database · all 1,003 ingredients · 801 dishes with recipes · 8,771 dishes in total”. In this workspace the cluster is left running in the background; `npm run db:down` stops it and keeps the data. If the cluster is stopped, reload and the page shows “Database offline · showing built-in sample”.
 
-There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v9`.
+There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v10`.
 
 ## Run the database
 
 Requirements: Rust and Cargo (tested with 1.100.1), Node 20+ for the catalog script, a POSIX shell. No external database server is used.
 
 ```bash
-npm run db:test     # 14 Rust unit tests: B-tree, WAL, snapshots, graph queries, HTTP API
+npm run db:test     # 16 Rust unit tests: B-tree, WAL, snapshots, graph queries, HTTP API
 npm run db:build    # release binary database/target/release/foodienod-db
 npm run db:up       # start leader 127.0.0.1:7101, followers 7102/7103, HTTP APIs 7104-7106
 npm run db:import -- --endpoint 127.0.0.1:7101   # load 8,771 dishes through the leader
 npm run db:status   # health, counts, seq, and lastBatchId from all nodes
 npm run db:down     # stop the cluster; data stays in .data/cluster/
-curl 'http://127.0.0.1:7104/api/graph?limit=16'   # read-side graph payload
+curl 'http://127.0.0.1:7104/api/graph?limit=all'  # full graph payload (add ?limit=16 for the capped slice)
 curl 'http://127.0.0.1:7104/api/search?q=paella&limit=6'   # database recipe search
 ```
 
@@ -81,13 +81,13 @@ Refresh the open catalog with `npm run catalog:fetch`. It calls TheMealDB and Wi
 ## Checks
 
 ```bash
-npm run check       # node --check on src/*.js + 14 node:test unit tests
+npm run check       # node --check on src/*.js + 15 node:test unit tests
 npm run proof       # Lean 4 model proofs (proofs/Foodienod.lean)
-npm run db:test     # 15 Rust unit tests for the custom B-tree, store, and HTTP API
+npm run db:test     # 16 Rust unit tests for the custom B-tree, store, and HTTP API
 npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 14/14 JS tests, Lean exit 0, 15/15 Rust tests, the database cluster run with failure and recovery checks, and the database-backed graph, recipe search, and real-mouse graph click browser checks.
+Latest results are recorded in `doc/verification.md`: 15/15 JS tests, Lean exit 0, 16/16 Rust tests, the database cluster run with failure and recovery checks, and the database-backed full graph, recipe search, and real-mouse graph click browser checks.
 
 ## Project structure
 
@@ -114,7 +114,7 @@ scripts/
 data/catalog/catalog.json  committed open catalog snapshot
 examples/dish-example.json safe sample record for put-dish/delete-dish
 manifest.webmanifest       PWA metadata
-sw.js                      app-shell cache (v9)
+sw.js                      app-shell cache (v10)
 tests/logic.test.js        JS unit tests
 proofs/                    Lean 4 proofs and proof-to-code map
 doc/                       requirements, thinking log, assumptions, decisions,
@@ -132,24 +132,24 @@ doc/                       requirements, thinking log, assumptions, decisions,
 - **Not every dish on the web.** The snapshot has 8,771 dishes and 1,003 ingredients. Wikidata has no recipe text for its 7,970 dishes, so they are searchable dish rows but do not join the ingredient graph until a recipe is added. More connectors, dedupe, and sharding are planned (DB-07).
 - **Pictures are URLs.** 4,873 dishes and 986 ingredients have real source URLs; not all URLs were checked one by one, images are not copied, and licenses differ per picture. A full audit is DB-09.
 - **Local cluster, not production.** Three processes on one machine with three copies and quorum writes; no automatic leader election, TLS, auth, multi-zone deployment, or load test yet (DB-08). Keep the ports on loopback.
-- **Only the graph view and recipe finder are wired to the database.** The Graph tab and graph recipe dialog read 16 recipes from the database API, and the recipe finder searches all 8,771 database dishes through `/api/search`. The Community feed, highlights, local offers, voting, and recipe submissions still use the built-in data and `localStorage`; they do not read or write the database yet.
+- **Only the graph view and recipe finder are wired to the database.** The Graph tab, its picker, and graph recipe dialogs read all 1,003 ingredients and the 801 dishes that have recipe links from the database API, and the recipe finder searches all 8,771 database dishes through `/api/search`. Dishes without ingredient links (7,970 Wikidata rows) are searchable but not graph nodes. The Community feed, highlights, local offers, voting, and recipe submissions still use the built-in data and `localStorage`; they do not read or write the database yet.
 - **Remote hosting is not built.** Task boards track work but cannot host or run the database (P-033). The database runs locally with `npm run db:up`; online hosting is Backlog task OPS-05 and needs a chosen compute host with persistent storage, TLS, and auth.
 - **No accounts, photo uploads, payments, moderation, or real offer redemption yet.** User pictures and server-backed submissions remain a spec in `doc/recipe-submission-spec.md`.
-- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 14 JS tests cover browser helpers; 15 Rust tests and cluster runs cover the database; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
-- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 51-row CSV are ready; posting is blocked (OPS-01, OPS-04).
+- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 15 JS tests cover browser helpers; 16 Rust tests and cluster runs cover the database; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
+- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 53-row CSV are ready; posting is blocked (OPS-01, OPS-04).
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-035, requirements R1–R51, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-022, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, and the mouse-click fix for graph nodes.
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-055.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-038 and architecture.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-036, requirements R1–R52, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-023, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, and the full ingredient graph.
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-057.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-039 and architecture.
 - [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), operation commands, backup/restore, scale plan.
 - [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (52 data rows, including DB-01 to DB-09, UX-06, UX-07, API-01 to API-05, OPS-04, and OPS-05).
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (53 data rows, including DB-01 to DB-09, UX-06, UX-07, UX-08, API-01 to API-05, OPS-04, and OPS-05).
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
 
 The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

@@ -110,11 +110,19 @@ fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value
             )
         }
         "/api/graph" => {
-            let limit = params
-                .get("limit")
-                .and_then(|value| value.parse::<usize>().ok())
-                .unwrap_or(DEFAULT_GRAPH_DISHES)
-                .clamp(1, MAX_GRAPH_DISHES);
+            // `limit=all` or `limit=0` returns the full graph: every ingredient
+            // and every dish that has ingredient links. A number keeps the
+            // small graph view with a capped dish count.
+            let raw_limit = params.get("limit").map(String::as_str).unwrap_or("");
+            let limit = if raw_limit.eq_ignore_ascii_case("all") || raw_limit == "0" {
+                0
+            } else {
+                raw_limit
+                    .parse::<usize>()
+                    .ok()
+                    .unwrap_or(DEFAULT_GRAPH_DISHES)
+                    .clamp(1, MAX_GRAPH_DISHES)
+            };
             let store = match store.lock() {
                 Ok(store) => store,
                 Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
@@ -305,7 +313,9 @@ pub fn build_search_payload(store: &Storage, query: &str, limit: usize) -> Resul
 pub fn build_graph_payload(store: &Storage, limit: usize) -> Result<Value, String> {
     let stats = store.stats();
     let mut dishes: Vec<Dish> = Vec::new();
-    if limit > 0 {
+    if limit == 0 {
+        dishes = store.dishes_with_ingredients()?;
+    } else {
         for source in ["seed", "themealdb", "user"] {
             if dishes.len() >= limit {
                 break;
@@ -392,6 +402,35 @@ pub fn build_graph_payload(store: &Storage, limit: usize) -> Result<Value, Strin
         }
     }
 
+    // The full graph also lists every ingredient, including ones no dish
+    // links to yet, so the browser can offer all of them as picks.
+    if limit == 0 {
+        for item in store.all_ingredients()? {
+            let key = item.key.clone();
+            if key.is_empty() || !seen_ingredients.insert(key.clone()) {
+                continue;
+            }
+            let label = if item.name.trim().is_empty() {
+                key.clone()
+            } else {
+                item.name.clone()
+            };
+            nodes.push(json!({
+                "id": format!("ingredient:{key}"),
+                "type": "ingredient",
+                "key": key,
+                "label": label,
+                "imageUrl": item.image_url,
+            }));
+            ingredients.push(json!({
+                "key": key,
+                "name": label,
+                "description": item.description,
+                "imageUrl": item.image_url,
+            }));
+        }
+    }
+
     let shown_dishes = seen_dishes.len();
     let shown_ingredients = seen_ingredients.len();
     let shown_links = edges.len();
@@ -417,7 +456,7 @@ pub fn build_graph_payload(store: &Storage, limit: usize) -> Result<Value, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::IngredientLine;
+    use crate::store::{Ingredient, IngredientLine};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -550,6 +589,42 @@ mod tests {
         assert_eq!(all["dishes"][1]["id"], "meal-one");
         assert_eq!(all["meta"]["shownIngredients"], 2);
         assert_eq!(all["meta"]["shownLinks"], 4);
+        drop(store);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn graph_payload_all_includes_every_ingredient_and_linked_dishes() {
+        let dir = temp_dir();
+        let mut store = Storage::open(&dir, 0).unwrap();
+        store
+            .put_dish(&dish("seed-one", "Seed One", "seed"))
+            .unwrap();
+        store
+            .put_dish(&dish("meal-one", "Meal One", "themealdb"))
+            .unwrap();
+        store
+            .put_ingredients(&[Ingredient {
+                key: "saffron".to_string(),
+                name: "Saffron".to_string(),
+                ..Ingredient::default()
+            }])
+            .unwrap();
+
+        let all = build_graph_payload(&store, 0).unwrap();
+        assert_eq!(all["meta"]["shownDishes"], 2);
+        // Two linked ingredients (tomato, basil) plus the unlinked saffron.
+        assert_eq!(all["meta"]["shownIngredients"], 3);
+        assert_eq!(all["graph"]["nodes"].as_array().unwrap().len(), 5);
+        assert_eq!(all["graph"]["edges"].as_array().unwrap().len(), 4);
+        let names: Vec<&str> = all["ingredients"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["key"].as_str())
+            .collect();
+        assert!(names.contains(&"saffron"));
+        assert!(names.contains(&"tomato"));
         drop(store);
         fs::remove_dir_all(&dir).ok();
     }

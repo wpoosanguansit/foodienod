@@ -604,6 +604,44 @@ impl Storage {
         Ok(rows)
     }
 
+    /// Dishes that have at least one ingredient edge, sorted by dish id.
+    /// Used by the full graph view so dish records without ingredients stay
+    /// out of the graph.
+    pub fn dishes_with_ingredients(&self) -> Result<Vec<Dish>, String> {
+        let prefix = sep(&["E", "i", ""]);
+        let Some(end) = prefix_upper_bound(&prefix) else {
+            return Ok(Vec::new());
+        };
+        let mut ids = BTreeSet::new();
+        for (edge_key, _) in self.tree.range(&prefix, Some(&end)) {
+            if let Some(id) = edge_key.rsplit(SEP).next() {
+                ids.insert(id.to_string());
+            }
+        }
+        let mut rows = Vec::new();
+        for id in ids {
+            if let Some(dish) = self.parse_dish(&id) {
+                rows.push(dish);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// Every ingredient record, in key order.
+    pub fn all_ingredients(&self) -> Result<Vec<Ingredient>, String> {
+        let prefix = sep(&["I", ""]);
+        let Some(end) = prefix_upper_bound(&prefix) else {
+            return Ok(Vec::new());
+        };
+        let mut rows = Vec::new();
+        for (_, value) in self.tree.range(&prefix, Some(&end)) {
+            let item: Ingredient =
+                serde_json::from_str(&value).map_err(|error| error.to_string())?;
+            rows.push(item);
+        }
+        Ok(rows)
+    }
+
     /// Dishes that use an ingredient, from the ordered `E i` edge index.
     pub fn ingredient_neighbors(
         &self,

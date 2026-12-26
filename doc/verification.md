@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-035)
+- **Date:** 2026-12-25 (updated after P-036)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -8,7 +8,7 @@
 
 ### Syntax and unit tests — `npm run check`
 
-Result: **exit 0; 14 tests, 14 pass, 0 fail.**
+Result: **exit 0; 15 tests, 15 pass, 0 fail.**
 
 ```text
 ✔ toggleId adds and removes an id without changing the input
@@ -24,6 +24,7 @@ Result: **exit 0; 14 tests, 14 pass, 0 fail.**
 ✔ resolveSection maps hashes to a known section and falls back to the graph
 ✔ rankPopularDishes ranks by current feed activity and local support
 ✔ layoutFlavourGraph is deterministic and keeps nodes inside the stage
+✔ layoutFlavourGraph uses the dense layout for the full database graph
 ✔ dishIngredientKeys returns normalized unique keys for a dish
 ```
 
@@ -220,10 +221,10 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-035 in order with prompt quotes and R1–R51 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search; R51 done for mouse clicks on graph nodes).
-- `doc/thinking-log.md` has T-001 to T-020 in order.
-- `doc/assumptions.md` has A-001 to A-051.
-- `doc/decisions.md` has D-001 to D-035.
+- `doc/requirements.md` has P-001 to P-036 in order with prompt quotes and R1–R52 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search; R51 done for mouse clicks on graph nodes; R52 done for the full graph and ingredient list).
+- `doc/thinking-log.md` has T-001 to T-023 in order.
+- `doc/assumptions.md` has A-001 to A-057.
+- `doc/decisions.md` has D-001 to D-039.
 - `doc/database-guide.md` exists for P-025 to P-029: keyspace, complexity, WAL/snapshots, cluster, operation commands, backup/restore, promotion, security, scale plan, breakdown.
 - `doc/recipe-submission-spec.md` exists for P-024 (12 sections: goal, stack, data model, image rules, form/procedure, API, moderation, publishing side effects, security/privacy, acceptance criteria, migration, open questions).
 - `doc/task-plan.md` and `doc/board-tasks.csv` contain the plan and 50 task rows (34 earlier + DB-01 to DB-06 done, DB-07 to DB-09 backlog, UX-06 done, API-01 to API-04 done, OPS-04 blocked, OPS-05 backlog).
@@ -499,3 +500,46 @@ Also reran `/tmp/foodienod-node-drag-check.mjs`: desktop drag 72 × 48 with labe
 ### 12.3 Still open
 
 - No data or API change; the open database items from section 11.3 remain.
+
+## 13. Full ingredient graph verification (P-036)
+
+Environment: same date and tools as the top of this file; release binary rebuilt, cluster restarted on the same data (all nodes `seq 91`), web server on `127.0.0.1:4173`. Prompts: “why show only 16 ingredients. show all” and “use case 1 - user select the ingredients he/she has and we show the dishes he/she can cook. or they want the dishes to cook and we show the ingredients needed.”
+
+### 13.1 Database and API
+
+- `cargo test --manifest-path database/Cargo.toml`: **16 passed, 0 failed.** New test: `graph_payload_all_includes_every_ingredient_and_linked_dishes` (two linked dishes, one unlinked ingredient; `limit=0` returns 2 dishes, 3 ingredients, 5 nodes, 4 edges).
+- `curl 'http://127.0.0.1:7104/api/graph?limit=all'` → HTTP 200, 4,438,225 bytes in 0.08 s; `meta`: `shownDishes 801`, `shownIngredients 1003`, `shownLinks 7932`, `totalDishes 8771`, `totalIngredients 1003`, `limit 0`. Payload: 801 dishes, 1,003 ingredients, 1,804 graph nodes, 7,932 edges.
+- Followers `7105` and `7106` returned the same 4,438,225-byte payload in 0.07 s. One first read on `7106` took 25.5 s while the follower finished its start-up sync; later reads were 0.07 s.
+- `GET /api/graph` with a number still returns the capped slice (default 16, max 24), so the P-031/P-034 checks stay valid.
+- `/api/search?q=shakshuka` still returned 200 in 0.001 s.
+
+### 13.2 Browser check
+
+Scripts: `/tmp/foodienod-all-check.mjs`, `/tmp/foodienod-all-interact.mjs`, `/tmp/foodienod-all-verify.mjs`, and `/tmp/cdp-filter-debug.mjs` in headless Chrome via CDP at 1440 × 1000 and 390 × 844. Result: **all checks passed, zero console errors and exceptions.**
+
+| Check | Observed |
+| --- | --- |
+| Initial load | `Page.reload` with cache disabled: 0.39 s until the source note appeared; `Rust database · all 1,003 ingredients · 801 dishes with recipes · 8,771 dishes in total`; stats Dishes 801, Ingredients 1003, Links 7932; dense stage (`is-dense`); view box `0 0 3298 1970`; 1,003 ingredient nodes, 801 dish nodes, 7,932 edges; 23 popular labels at rest |
+| Picker | 1,003 chips (catalogue first, then database rows by name) |
+| Filter | Typed `feta` in `#ingredient-filter` → 2 chips: `cubed feta cheese` and `feta`; `tomato` → 17 chips; clearing the filter returned 1,003 chips |
+| Pick from filter | Real mouse click on the first `feta` result selected `cubed feta cheese` (`1 of 2 min`); second pick `tomato`; match panel showed `No dish yet` for that pair; an earlier run with `Black beans` + `Tomato` showed `Best match Arepa Pabellón` with your picks and also-needed items |
+| Recipe from match | Real click on “View recipe & steps” for the earlier run opened `Arepa Pabellón` with 8 ingredients and 4 steps |
+| Dish node in dense graph | Real mouse click on the `Empanadas` dish node opened its recipe with 11 ingredients |
+| Graph node toggle | Real mouse click on the selected `ingredient:black bean` node removed the pick (selected chips `tomato` only) |
+| Zoom | Zoom in showed readable ingredient and dish labels at scale 1.49; zoom limit is 6× on the dense graph |
+| Phone 390 × 844 | Dense compact graph, 1,804 nodes, view box `0 0 2166 2166`, 1,003 chips; `scrollWidth` 390 = `innerWidth` 390 |
+| Console | Zero console errors and exceptions in all runs |
+| Cache | `sw.js` moved to `foodienod-shell-v10` |
+| Screenshots | `doc/screenshots/graph-all.jpg` (overview: all 1,804 nodes, no clipping, popular labels) and `doc/screenshots/graph-all-zoom.jpg` (zoomed: readable dish/ingredient labels) — inspected |
+
+First draft of the dense layout put every dish at the average position of all its ingredients, which packed 801 dishes into the centre and overlapped discs on a 3,963 × 2,367 canvas. The shipped layout places each dish beside its first ingredient with a deterministic offset, uses smaller dense radii (30 dish / 16 ingredient), a 3,298 × 1,970 canvas, and 64 separation passes; the inspected overview has no heavy stacking.
+
+Script notes: the first interaction script used `scrollIntoView` with smooth page scrolling, so some click coordinates were stale and one run typed into the page instead of the filter; the verify script focused the filter directly and scrolled with `behavior: 'instant'`. Those were harness issues, not page bugs; the retest is recorded above.
+
+**Not checked:** physical phone touch on the dense graph, screen reader, offline fallback with the cluster stopped, partial-match rules (unchanged by design).
+
+### 13.3 Still open
+
+- Community feed, highlights, offers, votes, and submissions still use seed data or `localStorage`; there is no write API.
+- No running task board; UX-08 is recorded in the CSV only (53 data rows). Remote hosting stays Backlog OPS-05.
+- “Show all ingredients” shows all 1,003 ingredients and the 801 dishes that have recipe links. The 7,970 Wikidata dishes without ingredient links remain searchable but are not graph nodes (A-056).

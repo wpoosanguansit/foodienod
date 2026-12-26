@@ -184,3 +184,43 @@ test('layoutFlavourGraph is deterministic and keeps nodes inside the stage', () 
   assert.equal(compact.height, 560);
   assert.ok(compact.nodes.every((node) => node.x >= 0 && node.x <= 390 && node.y >= 0 && node.y <= 560));
 });
+
+test('layoutFlavourGraph uses the dense layout for the full database graph', () => {
+  const nodes = [];
+  const edges = [];
+  for (let index = 0; index < 600; index += 1) {
+    nodes.push({ id: `ingredient:i${index}`, type: 'ingredient', key: `i${index}`, label: `Ingredient ${index}`, emoji: '✦' });
+  }
+  for (let index = 0; index < 500; index += 1) {
+    nodes.push({ id: `dish:d${index}`, type: 'dish', dishId: `d${index}`, label: `Dish ${index}`, emoji: '🍲' });
+  }
+  for (let index = 0; index < 500; index += 1) {
+    for (let step = 0; step < 4; step += 1) {
+      const ingredient = (index * 3 + step) % 600;
+      edges.push({
+        id: `edge-${index}-${step}`,
+        source: `ingredient:i${ingredient}`,
+        target: `dish:d${index}`,
+        ingredientKey: `i${ingredient}`,
+        dishId: `d${index}`,
+      });
+    }
+  }
+  const graph = { nodes, edges };
+  const started = Date.now();
+  const layout = layoutFlavourGraph(graph, 1200, 720);
+  assert.equal(layout.dense, true);
+  assert.equal(layout.nodes.length, nodes.length);
+  assert.equal(layout.edges.length, edges.length);
+  assert.ok(Date.now() - started < 4000, 'dense layout must stay fast');
+  for (const node of layout.nodes) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y));
+    assert.ok(node.x >= 0 && node.x <= layout.width, `${node.label} must stay inside the width`);
+    assert.ok(node.y >= 0 && node.y <= layout.height, `${node.label} must stay inside the height`);
+  }
+  const again = layoutFlavourGraph(graph, 1200, 720);
+  assert.deepEqual(
+    again.nodes.map((node) => [node.x, node.y]),
+    layout.nodes.map((node) => [node.x, node.y]),
+  );
+});

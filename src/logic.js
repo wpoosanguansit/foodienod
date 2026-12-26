@@ -188,6 +188,8 @@ export function rankPopularDishes(dishes, feedItems = [], supportIds = [], limit
 
 // Deterministic force-directed layout for the ingredient/dish graph.
 // It returns new positioned nodes and leaves the input graph unchanged.
+// Graphs above LARGE_GRAPH_NODES use a fast ellipse layout so the full
+// database graph can render without a long force simulation.
 export function layoutFlavourGraph(graph, width, height) {
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph?.edges) ? graph.edges : [];
@@ -195,7 +197,8 @@ export function layoutFlavourGraph(graph, width, height) {
   const h = Math.max(320, Math.round(Number(height) || 720));
   const compact = w < 600;
   const count = nodes.length;
-  if (count === 0) return { width: w, height: h, compact, nodes: [], edges: [] };
+  if (count === 0) return { width: w, height: h, compact, dense: false, nodes: [], edges: [] };
+  if (count > LARGE_GRAPH_NODES) return layoutLargeGraph(graph, w, h, compact);
 
   const padding = compact ? 22 : 52;
   const dishRadius = compact ? 23 : 38;
@@ -315,7 +318,153 @@ export function layoutFlavourGraph(graph, width, height) {
     width: w,
     height: h,
     compact,
+    dense: false,
     nodes: fitted.map(({ vx, vy, ...node }) => ({
+      ...node,
+      x: Math.round(node.x * 10) / 10,
+      y: Math.round(node.y * 10) / 10,
+    })),
+    edges,
+  };
+}
+
+const LARGE_GRAPH_NODES = 320;
+
+// Fast layout for a large graph. Ingredients spread over an ellipse with even
+// area (golden-angle sunflower). Each dish sits at the average position of its
+// ingredients. A few grid-based passes push nodes apart so discs do not stack.
+// The canvas grows with the node count; the browser scales the SVG view box to
+// the stage, so the full graph stays visible and zoom lets you read details.
+function layoutLargeGraph(graph, w, h, compact) {
+  const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+  const edges = Array.isArray(graph?.edges) ? graph.edges : [];
+  const count = nodes.length;
+  const dishRadius = compact ? 20 : 30;
+  const ingredientRadius = compact ? 11 : 16;
+  const radiusOf = (node) => (node.type === 'dish' ? dishRadius : ingredientRadius);
+  const areaPerNode = compact ? 2600 : 3600;
+  const aspect = Math.max(1, w / h);
+  const canvasArea = count * areaPerNode;
+  const width = Math.max(w, Math.round(Math.sqrt(canvasArea * aspect)));
+  const height = Math.max(h, Math.round(width / aspect));
+  const insetX = compact ? 30 : 54;
+  const insetY = compact ? 30 : 54;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const halfW = Math.max(1, width / 2 - insetX);
+  const halfH = Math.max(1, height / 2 - insetY);
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const ordered = nodes
+    .map((node) => ({
+      ...node,
+      x: centerX,
+      y: centerY,
+      radius: radiusOf(node),
+    }))
+    .sort((a, b) => {
+      const rankA = a.type === 'dish' ? 1 : 0;
+      const rankB = b.type === 'dish' ? 1 : 0;
+      if (rankA !== rankB) return rankA - rankB;
+      const labelA = String(a.label ?? a.key ?? '');
+      const labelB = String(b.label ?? b.key ?? '');
+      return labelA.localeCompare(labelB) || String(a.id).localeCompare(String(b.id));
+    });
+  const byId = new Map(ordered.map((node) => [node.id, node]));
+  const ingredients = ordered.filter((node) => node.type !== 'dish');
+  const dishes = ordered.filter((node) => node.type === 'dish');
+
+  for (let index = 0; index < ingredients.length; index += 1) {
+    const node = ingredients[index];
+    const spread = Math.sqrt((index + 0.5) / Math.max(1, ingredients.length));
+    const angle = index * goldenAngle;
+    node.x = centerX + Math.cos(angle) * spread * halfW;
+    node.y = centerY + Math.sin(angle) * spread * halfH;
+  }
+
+  // Each dish sits next to its first ingredient, with a small deterministic
+  // offset so dishes for the same ingredient fan out instead of stacking.
+  const firstIngredient = new Map();
+  for (const edge of edges) {
+    const source = byId.get(edge.source);
+    const target = byId.get(edge.target);
+    if (!source || !target) continue;
+    const dish = source.type === 'dish' ? source : target;
+    const ingredient = source.type === 'dish' ? target : source;
+    if (dish.type !== 'dish' || ingredient.type === 'dish') continue;
+    if (!firstIngredient.has(dish.id)) firstIngredient.set(dish.id, ingredient);
+  }
+  const gap = compact ? 5 : 8;
+  const dishOffset = dishRadius + ingredientRadius + gap;
+  for (let index = 0; index < dishes.length; index += 1) {
+    const node = dishes[index];
+    const anchor = firstIngredient.get(node.id);
+    if (anchor) {
+      const angle = index * goldenAngle;
+      node.x = anchor.x + Math.cos(angle) * dishOffset;
+      node.y = anchor.y + Math.sin(angle) * dishOffset;
+    } else {
+      const angle = index * goldenAngle;
+      node.x = centerX + Math.cos(angle) * halfW;
+      node.y = centerY + Math.sin(angle) * halfH;
+    }
+  }
+
+  const cellSize = Math.max(32, dishRadius + ingredientRadius + gap);
+  const passes = 64;
+  for (let pass = 0; pass < passes; pass += 1) {
+    const grid = new Map();
+    for (const node of ordered) {
+      const key = `${Math.floor(node.x / cellSize)}:${Math.floor(node.y / cellSize)}`;
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(node);
+      else grid.set(key, [node]);
+    }
+    for (const node of ordered) {
+      const gx = Math.floor(node.x / cellSize);
+      const gy = Math.floor(node.y / cellSize);
+      for (let ox = -1; ox <= 1; ox += 1) {
+        for (let oy = -1; oy <= 1; oy += 1) {
+          const bucket = grid.get(`${gx + ox}:${gy + oy}`);
+          if (!bucket) continue;
+          for (const other of bucket) {
+            if (other === node || other.id < node.id) continue;
+            let dx = node.x - other.x;
+            let dy = node.y - other.y;
+            const min = node.radius + other.radius + gap;
+            let dist = Math.hypot(dx, dy);
+            if (dist >= min) continue;
+            if (dist < 0.01) {
+              dx = 0.5;
+              dy = 0.25;
+              dist = Math.hypot(dx, dy);
+            }
+            const shift = (min - dist) / 2;
+            const ux = dx / dist;
+            const uy = dy / dist;
+            node.x += ux * shift;
+            node.y += uy * shift;
+            other.x -= ux * shift;
+            other.y -= uy * shift;
+          }
+        }
+      }
+    }
+    for (const node of ordered) {
+      const minX = insetX + node.radius;
+      const maxX = Math.max(minX, width - insetX - node.radius);
+      const minY = insetY + node.radius;
+      const maxY = Math.max(minY, height - insetY - node.radius);
+      node.x = Math.min(maxX, Math.max(minX, node.x));
+      node.y = Math.min(maxY, Math.max(minY, node.y));
+    }
+  }
+
+  return {
+    width,
+    height,
+    compact,
+    dense: true,
+    nodes: ordered.map(({ vx, vy, ...node }) => ({
       ...node,
       x: Math.round(node.x * 10) / 10,
       y: Math.round(node.y * 10) / 10,

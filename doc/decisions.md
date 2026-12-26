@@ -115,3 +115,9 @@ examples/dish-example.json safe sample record for put-dish/delete-dish
 ## Graph pointer handling (D-038)
 
 - Graph node drags must not capture the pointer on `pointerdown`. A real mouse click ends its `pointerup` and `click` on the capture element; capturing the graph stage at node press sent the click to the stage and broke node selection and dish opening (P-035). Capture the stage only in `pointermove` after the 5 px drag threshold. Empty-space pan may capture on press because the press target is already the stage. Browser checks for clickable graph controls must use real pointer events, not programmatic `element.click()`.
+
+## Full graph data and layout (D-039)
+
+- `GET /api/graph` accepts `limit=all` or `limit=0` to return the full link graph: every ingredient record (1,003) and every dish that has ingredient links (801), with all 7,932 links. A numeric `limit` keeps the capped slice (1–24, default 16). Dishes without ingredient links stay out of the graph because they have no edges (A-056).
+- `layoutFlavourGraph` keeps the force layout up to 320 nodes and switches to a deterministic ellipse layout above that: ingredients spread by golden angle, each dish starts beside its first ingredient, then 64 grid-based separation passes. The layout canvas grows with the node count and becomes the SVG view box; the dense graph allows zoom up to 6× and shows labels only for active, selected, best, and popular nodes (A-057).
+- The picker lists all ingredients from the catalogue and the database (selected picks first) in a scroll box with its own filter input; filtering re-renders only the picker, not the graph. The 2+ “every pick must be used” matching rule stays unchanged.

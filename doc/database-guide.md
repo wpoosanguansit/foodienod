@@ -3,7 +3,7 @@
 - **Status:** Built and verified on 2026-12-25 (P-025 to P-029); browser graph read API added in P-031; recipe search API added in P-034.
 - **Code:** `database/` (Rust crate `foodienod-db`), `scripts/fetch-catalog.mjs`, `scripts/db-cluster.sh`.
 - **Catalog:** `data/catalog/catalog.json`.
-- **Related records:** requirements R37–R45, R47 and R50, assumptions A-037–A-045 and A-048–A-054, decisions D-025–D-030 and D-032–D-037, thinking log T-017, T-019 and T-021, tasks DB-01 to DB-09 and API-01 to API-05 in `doc/board-tasks.csv`.
+- **Related records:** requirements R37–R45, R47, R50 and R52, assumptions A-037–A-045 and A-048–A-057, decisions D-025–D-030 and D-032–D-039, thinking log T-017, T-019, T-021 and T-023, tasks DB-01 to DB-09, API-01 to API-05 and UX-08 in `doc/board-tasks.csv`.
 
 This guide explains the data structure, the on-disk format, the cluster model, the real data snapshot, and every command needed to run the database.
 
@@ -457,7 +457,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | --- | --- | --- | --- | --- |
 | 1 | Choose custom on-disk index and persistence model | Database engineer / formal methods | B-tree keyspace plan, WAL + snapshot design | Done (DB-01) |
 | 2 | Implement and test the B-tree | Database engineer | `database/src/btree.rs`, height/comparison tests | Done (DB-01) |
-| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs` (15 Rust tests across all modules after P-034) | Done (DB-02) |
+| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs` (16 Rust tests across all modules after P-036) | Done (DB-02) |
 | 4 | Implement leader/follower server and quorum replication | Distributed systems engineer | `database/src/server.rs`, CLI | Done (DB-03) |
 | 5 | Fetch open catalog from TheMealDB and Wikidata with pictures and metadata | Data / recipe lead | `scripts/fetch-catalog.mjs`, `data/catalog/catalog.json` | Done (DB-04) |
 | 6 | Build cluster script, import full catalog, test node loss and recovery | DevOps / QA | `scripts/db-cluster.sh`, verification record | Done (DB-05) |

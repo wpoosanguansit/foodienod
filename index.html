@@ -98,7 +98,7 @@
                 </div>
               </div>
             </div>
-            <p class="graph-help">The graph opens with recipe dishes from the Rust database (11 seed dishes plus TheMealDB recipes) and highlights what is popular right now. Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag a node to move it, or drag empty space to pan. With a node focused, arrow keys move it and Shift+arrow moves it further. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
+            <p class="graph-help">The graph shows all ingredients from the Rust database and every dish that has a recipe. Pick the ingredients you have to find dishes you can cook. Click a dish node to see the ingredients it needs. Drag a node to move it, or drag empty space to pan. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
           </div>
 
         <div class="container">
@@ -108,6 +108,8 @@
                 <span class="studio-label" id="picker-label">Choose 2 or more ingredients</span>
                 <span class="count-pill" id="ingredient-count" aria-live="polite">0 of 2 min</span>
               </div>
+              <label class="picker-filter-label" for="ingredient-filter">Find an ingredient</label>
+              <input class="picker-filter" id="ingredient-filter" type="search" placeholder="e.g. tomato, feta, lime" autocomplete="off">
               <div class="picker" id="ingredient-picker" role="group" aria-labelledby="picker-label"></div>
               <p class="custom-hint" id="ingredient-limit-note">Pick two or more ingredients. A dish must use every pick.</p>
             </div>

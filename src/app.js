@@ -46,7 +46,7 @@ const LIMITS = {
 
 const THEMES = ['saffron', 'tomato', 'olive', 'plum', 'ocean', 'cocoa', 'berry'];
 
-const GRAPH_DISH_LIMIT = 16;
+const GRAPH_LIMIT = 'all';
 const DB_API_URLS = (
   document.querySelector('meta[name="foodienod-db-api"]')?.content ??
   'http://127.0.0.1:7104,http://127.0.0.1:7105,http://127.0.0.1:7106'
@@ -67,6 +67,7 @@ const el = {
   sectionTabs: document.getElementById('section-tabs'),
   studioShell: document.getElementById('studio-shell'),
   picker: document.getElementById('ingredient-picker'),
+  ingredientFilter: document.getElementById('ingredient-filter'),
   ingredientCount: document.getElementById('ingredient-count'),
   customForm: document.getElementById('custom-ingredient-form'),
   customInput: document.getElementById('custom-ingredient'),
@@ -260,6 +261,7 @@ function loadState() {
     feedSupport,
     savedOffers: sanitizeIds(readStorage(KEYS.savedOffers, []), localOffers.map((offer) => offer.id)),
     selectedIngredients: [],
+    ingredientFilter: '',
     preferredDishId: null,
     feedTab: 'popular',
     activeArea: 'all',
@@ -375,8 +377,17 @@ function updateGraphSourceNote() {
     const meta = graphSource.meta;
     const totalDishes = Number(meta.totalDishes) || 0;
     const totalIngredients = Number(meta.totalIngredients) || 0;
-    const shown = Number(meta.shownDishes) || 0;
-    el.graphSource.textContent = `Rust database · ${totalDishes.toLocaleString('en-US')} dishes · ${totalIngredients.toLocaleString('en-US')} ingredients · showing ${shown}`;
+    const shownDishes = Number(meta.shownDishes) || 0;
+    const shownIngredients = Number(meta.shownIngredients) || 0;
+    const ingredientText =
+      shownIngredients >= totalIngredients
+        ? `all ${totalIngredients.toLocaleString('en-US')} ingredients`
+        : `${shownIngredients.toLocaleString('en-US')} of ${totalIngredients.toLocaleString('en-US')} ingredients`;
+    const dishText =
+      shownDishes >= totalDishes
+        ? `${totalDishes.toLocaleString('en-US')} dishes`
+        : `${shownDishes.toLocaleString('en-US')} dishes with recipes · ${totalDishes.toLocaleString('en-US')} dishes in total`;
+    el.graphSource.textContent = `Rust database · ${ingredientText} · ${dishText}`;
   } else if (graphSource.status === 'offline') {
     el.graphSource.textContent = 'Database offline · showing built-in sample';
   } else {
@@ -415,25 +426,57 @@ function getMatchState() {
   return { matches, top, alternatives: matches.filter((match) => match.dish.id !== top?.dish.id) };
 }
 
+// Every ingredient the browser knows: the built-in catalogue first, then all
+// ingredients from the Rust database, sorted by name.
+function pickerItemList() {
+  const items = [];
+  const seen = new Set();
+  const add = (key, name, emoji) => {
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    items.push({ key, name: name || titleCase(key), emoji: emoji || '✦' });
+  };
+  for (const item of ingredientCatalog) add(item.key, item.name, item.emoji);
+  const databaseItems = Array.from(databaseIngredients.values())
+    .map((item) => ({
+      key: normalizeIngredient(item.key),
+      name: cleanText(item.name, 60) || titleCase(item.key),
+      emoji: '✦',
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+  for (const item of databaseItems) add(item.key, item.name, item.emoji);
+  return items;
+}
+
 function renderPicker() {
-  const featured = ingredientCatalog.filter((item) => item.featured);
   const selectedKeys = new Set(state.selectedIngredients.map((item) => item.key));
-  const items = featured.map((item) => ({
-    key: item.key,
-    name: item.name,
-    emoji: item.emoji,
-    selected: selectedKeys.has(item.key),
-  }));
+  const all = pickerItemList();
   for (const pick of state.selectedIngredients) {
-    if (!items.some((item) => item.key === pick.key)) {
-      items.push({ key: pick.key, name: pick.name, emoji: pick.emoji, selected: true });
+    if (!all.some((item) => item.key === pick.key)) {
+      all.push({ key: pick.key, name: pick.name, emoji: pick.emoji });
     }
   }
-  el.picker.innerHTML = items
-    .map((item) => `<button class="chip ${item.selected ? 'is-selected' : ''}" type="button" data-ingredient="${escapeHtml(item.key)}" aria-pressed="${item.selected}">
-        <span class="chip-emoji" aria-hidden="true">${escapeHtml(item.emoji)}</span><span>${escapeHtml(item.name)}</span>${item.selected ? '<span class="chip-x" aria-hidden="true">×</span>' : ''}
-      </button>`)
-    .join('');
+  const filterText = cleanText(state.ingredientFilter, 40);
+  const query = normalizeIngredient(filterText);
+  const matches = (item) =>
+    !query || item.key.includes(query) || normalizeIngredient(item.name).includes(query);
+  const selectedItems = all.filter((item) => selectedKeys.has(item.key));
+  const rest = all.filter((item) => !selectedKeys.has(item.key) && matches(item));
+  const items = [...selectedItems, ...rest];
+  const empty = filterText && rest.length === 0;
+  el.picker.innerHTML = items.length
+    ? items
+        .map((item) => {
+          const selected = selectedKeys.has(item.key);
+          return `<button class="chip ${selected ? 'is-selected' : ''}" type="button" data-ingredient="${escapeHtml(item.key)}" aria-pressed="${selected}">
+        <span class="chip-emoji" aria-hidden="true">${escapeHtml(item.emoji)}</span><span>${escapeHtml(item.name)}</span>${selected ? '<span class="chip-x" aria-hidden="true">×</span>' : ''}
+      </button>`;
+        })
+        .join('')
+    : '';
+  if (empty) {
+    el.picker.innerHTML += `<p class="picker-empty">No ingredient matches “${escapeHtml(filterText)}”. Use “Or add your own” to add it.</p>`;
+  }
   const count = state.selectedIngredients.length;
   el.ingredientCount.textContent = count < LIMITS.minIngredients ? `${count} of ${LIMITS.minIngredients} min` : `${count} selected`;
   el.customInput.disabled = false;
@@ -567,7 +610,8 @@ function applyGraphTransform() {
 }
 
 function zoomGraph(factor) {
-  const next = Math.min(2.8, Math.max(0.8, graphView.scale * factor));
+  const maxScale = graphCache.layout?.dense ? 6 : 2.8;
+  const next = Math.min(maxScale, Math.max(0.8, graphView.scale * factor));
   if (next === graphView.scale) return;
   const cx = graphView.width / 2;
   const cy = graphView.height / 2;
@@ -636,19 +680,21 @@ function renderGraph() {
   const pickSet = new Set(picks);
   const { top } = getMatchState();
   const graph = currentGraph();
-  const width = Math.round(el.graphStage.clientWidth) || 1200;
-  const height = Math.round(el.graphStage.clientHeight) || 720;
-  const cacheKey = `${width}x${height}|${graph.nodes.map((node) => node.id).join(',')}|${graph.edges.length}`;
+  const stageWidth = Math.round(el.graphStage.clientWidth) || 1200;
+  const stageHeight = Math.round(el.graphStage.clientHeight) || 720;
+  const cacheKey = `${stageWidth}x${stageHeight}|${graph.nodes.map((node) => node.id).join(',')}|${graph.edges.length}`;
   if (!graphCache.layout || graphCache.key !== cacheKey) {
     graphCache.key = cacheKey;
-    graphCache.layout = layoutFlavourGraph(graph, width, height);
+    graphCache.layout = layoutFlavourGraph(graph, stageWidth, stageHeight);
     graphView.scale = 1;
     graphView.tx = 0;
     graphView.ty = 0;
   }
+  const layout = graphCache.layout;
+  const width = layout.width || stageWidth;
+  const height = layout.height || stageHeight;
   graphView.width = width;
   graphView.height = height;
-  const layout = graphCache.layout;
   const dishCount = layout.nodes.filter((node) => node.type === 'dish').length;
   const ingredientCount = layout.nodes.length - dishCount;
   if (el.graphDishCount) el.graphDishCount.textContent = String(dishCount);
@@ -724,7 +770,7 @@ function renderGraph() {
     const actionAttrs = isDish
       ? `data-open-recipe="${escapeHtml(node.dishId)}"`
       : `data-ingredient="${escapeHtml(node.key)}"`;
-    const emojiSize = layout.compact ? (isDish ? 19 : 13) : (isDish ? 28 : 17);
+    const emojiSize = layout.dense ? (isDish ? 30 : 17) : layout.compact ? (isDish ? 19 : 13) : (isDish ? 28 : 17);
     nodeParts.push(`<g class="${classes.join(' ')}" transform="translate(${node.x} ${node.y})" data-graph-node="${isDish ? 'dish' : 'ingredient'}" data-node-id="${escapeHtml(node.id)}" ${actionAttrs} role="button" tabindex="0" aria-label="${escapeHtml(aria)}"${isDish ? '' : ` aria-pressed="${isSelected}"`}>
         <title>${escapeHtml(node.label)}${isDish ? ' — dish' : ' — ingredient'}</title>
         <circle class="gnode-halo" r="${node.radius + (layout.compact ? 5 : 7)}"/>
@@ -732,22 +778,26 @@ function renderGraph() {
         <text class="gnode-emoji" x="0" y="0" text-anchor="middle" dominant-baseline="central" style="font-size:${emojiSize}px">${escapeHtml(node.emoji)}</text>
       </g>`);
 
-    const labelY = node.radius + (layout.compact ? 14 : 17) + (isDish ? 2 : 0);
-    const labelSvg = isDish
-      ? `<text class="gnode-label gnode-label--dish" x="0" y="${labelY}" text-anchor="middle">${dishLabelLines(node.label)
-          .map((line, index) => `<tspan x="0" dy="${index === 0 ? '0' : '1.05em'}">${escapeHtml(line)}</tspan>`)
-          .join('')}</text>`
-      : `<text class="gnode-label" x="0" y="${labelY}" text-anchor="middle">${escapeHtml(truncateLabel(node.label, layout.compact ? 12 : 16))}</text>`;
-    const labelClasses = ['glabel', isDish ? 'glabel--dish' : 'glabel--ingredient'];
-    if (isActive) labelClasses.push('is-active');
-    else if (hasFocus) labelClasses.push('is-dim');
-    if (isSelected) labelClasses.push('is-selected');
-    if (isBest) labelClasses.push('is-best');
-    if (isPopular) labelClasses.push('is-popular');
-    labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})" data-label-node-id="${escapeHtml(node.id)}">${labelSvg}</g>`);
+    // A dense graph keeps labels only for the nodes that matter right now.
+    if (!layout.dense || isActive || isSelected || isBest || isPopular) {
+      const labelY = node.radius + (layout.compact ? 14 : 17) + (isDish ? 2 : 0);
+      const labelSvg = isDish
+        ? `<text class="gnode-label gnode-label--dish" x="0" y="${labelY}" text-anchor="middle">${dishLabelLines(node.label)
+            .map((line, index) => `<tspan x="0" dy="${index === 0 ? '0' : '1.05em'}">${escapeHtml(line)}</tspan>`)
+            .join('')}</text>`
+        : `<text class="gnode-label" x="0" y="${labelY}" text-anchor="middle">${escapeHtml(truncateLabel(node.label, layout.compact ? 12 : 16))}</text>`;
+      const labelClasses = ['glabel', isDish ? 'glabel--dish' : 'glabel--ingredient'];
+      if (isActive) labelClasses.push('is-active');
+      else if (hasFocus) labelClasses.push('is-dim');
+      if (isSelected) labelClasses.push('is-selected');
+      if (isBest) labelClasses.push('is-best');
+      if (isPopular) labelClasses.push('is-popular');
+      labelParts.push(`<g class="${labelClasses.join(' ')}" transform="translate(${node.x} ${node.y})" data-label-node-id="${escapeHtml(node.id)}">${labelSvg}</g>`);
+    }
   }
 
   el.graphStage.classList.toggle('is-compact', layout.compact);
+  el.graphStage.classList.toggle('is-dense', Boolean(layout.dense));
   const sourceLabel = graphFromDatabase ? 'the Foodienod database' : 'the built-in sample';
   el.graphStage.innerHTML = `<svg class="graph-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Graph of ${dishCount} dishes linked to ${ingredientCount} ingredients from ${sourceLabel}">
     <g class="graph-viewport" transform="translate(${graphView.tx.toFixed(1)} ${graphView.ty.toFixed(1)}) scale(${graphView.scale.toFixed(3)})">
@@ -1616,13 +1666,19 @@ function bindEvents() {
       }
     }
     if (!graphView.moved) return;
+    // View box coordinates can differ from screen pixels on the dense graph.
+    const perPixel = graphView.width / (el.graphStage.clientWidth || 1);
     if (graphView.mode === 'node' && graphView.nodeId) {
       const scale = graphView.scale || 1;
-      moveGraphNode(graphView.nodeId, graphView.originX + dx / scale, graphView.originY + dy / scale);
+      moveGraphNode(
+        graphView.nodeId,
+        graphView.originX + (dx * perPixel) / scale,
+        graphView.originY + (dy * perPixel) / scale,
+      );
       return;
     }
-    graphView.tx = graphView.originX + dx;
-    graphView.ty = graphView.originY + dy;
+    graphView.tx = graphView.originX + dx * perPixel;
+    graphView.ty = graphView.originY + dy * perPixel;
     applyGraphTransform();
   });
   const endGraphDrag = (event) => {
@@ -1662,6 +1718,10 @@ function bindEvents() {
   el.customForm.addEventListener('submit', handleCustomIngredientSubmit);
   el.customInput.addEventListener('input', () => {
     if (!el.ingredientError.hidden) clearIngredientError();
+  });
+  el.ingredientFilter?.addEventListener('input', () => {
+    state.ingredientFilter = el.ingredientFilter.value;
+    renderPicker();
   });
 
   el.searchInput.addEventListener('input', renderSearchResults);
@@ -1793,7 +1853,7 @@ async function fetchGraphPayload() {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(`${baseUrl}/api/graph?limit=${GRAPH_DISH_LIMIT}`, {
+      const response = await fetch(`${baseUrl}/api/graph?limit=${GRAPH_LIMIT}`, {
         signal: controller.signal,
         cache: 'no-store',
       });
