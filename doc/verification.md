@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-036)
+- **Date:** 2026-12-26 (updated after P-042)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -677,3 +677,36 @@ Prompt: “test that.” (the not-checked items from section 18). Cluster now at
 - **Reboot auto-start:** `sudo systemctl reboot` on all three boards; about 55 s later all three APIs were back. Uptime 1 minute, `foodienod-db-node` active and enabled on each, `ok=true, seq 91, 8,771 dishes, 1,003 ingredients, 7,932 links` on each. The browser check ran again after the reboot with the same result as the first run.
 - **LAN without Tailscale:** from this Mac, `/api/health` at `http://192.168.1.153:7104`, `.155`, and `.160` each timed out after 4 s (the `infra_filter` firewall drops LAN 7104, as in section 18). A device that is not on the tailnet cannot reach the API; use Tailscale or change the firewall rules.
 - **Not checked:** power-loss reboot, browser on a phone or another tailnet device (headless Chrome on this Mac only), automatic leader election (not built; single leader with manual promotion).
+
+## 20. Database security verification (P-042)
+
+Prompts: “there is no security around the database at all.” and “distribute the work and document the changes”. Environment: 2026-12-26, same Mac and three Pi boards; new Rust modules `tls.rs`, `audit.rs`, `rate.rs`; the ARM64 build now uses `cargo zigbuild`.
+
+### 20.1 Rust tests and local cluster
+
+- `bash -n scripts/pi-deploy.sh` exit 0. `npm run check` 15/15.
+- `cargo test --manifest-path database/Cargo.toml`: **20 passed, 0 failed.** New tests: `server::tests::tls_token_auth_audit_and_rate_limits_work` (TLS client with the test CA; no token → `unauthorized`; right token → health `tls/auth/audit` true, `put_dish` seq 1, `get_dish`; wrong token → `unauthorized`; plain client cannot talk to the TLS port; audit file has `auth_failed` and `write` lines; rate limiter returns `Limited`), `audit::tests::audit_log_appends_json_lines`, `rate::tests::rate_limiter_windows_and_loopback`.
+- Local 3-node Mac cluster on 127.0.0.1:17101–17103 / HTTP 17104–17106 with a test CA, node cert (SAN 127.0.0.1), token, and audit logs:
+  - CLI with token: health `tls: true, auth: true, audit: true`; no token → `error: unauthorized`; wrong token → `error: unauthorized`; plain client → no valid reply. `curl` without `--cacert` → curl (60) unable to get local issuer certificate; plain `http://` → failed.
+  - `import` through the leader with TLS + token: 8,771 dishes / 1,003 ingredients / 7,932 links, `seq 89`; `https://127.0.0.1:17104/api/graph?limit=30` → 30 / 170 / 276; follower stats matched; `put-dish` through follower 17103 → forwarded to the leader, `seq 90`, `replicas 3`; `delete-dish` → `seq 91`; all three `dishes=8771 seq=91`; leader audit log had `put_dishes` writes, `put_dish`, and `delete_dish` lines.
+
+### 20.2 Pi cluster
+
+- Redeploy: the first run picked up the old ARM binary (the script rebuilds only when the binary is missing) and HTTPS health failed; `npm run db:build:pi` built a 3,654,472-byte static aarch64 binary with rustls (`cargo zigbuild`), then the redeploy succeeded: CA and node certs under `~/.foodienod/tls`, token at `~/.foodienod/token` (mode 600), `/home/infra/foodienod/tls/node{1,2,3}.crt|key`, `/home/infra/foodienod/token` (mode 600), `/home/infra/foodienod/audit.log`; all three units active; followers at `seq 91`; `index.html` meta = `https://100.65.202.98:7104,https://100.119.254.28:7104,https://100.68.167.38:7104`; `sw.js` v13.
+- HTTPS with `--cacert ~/.foodienod/tls/ca.crt`: `/api/health` → `ok:true, security {tls:true, auth:true, audit:true}`; `/api/graph?limit=30` → 30 dishes / 170 ingredients / 276 links, `seq 91` on pi03, pi05, pi10; `/api/search?q=paella&limit=3` → 3 results. Without `--cacert`: curl (60). Plain `http://…:7104` → no HTTP response. LAN `https://192.168.1.153:7104` → no connection (firewall).
+- TCP 7101 from Python `ssl` with the CA: no token → `{"error":"unauthorized","ok":false}`; wrong token → same; right token → health `ok:true, tls:true, auth:true, seq 91`; plain TCP gets a TLS alert (`0x15 0x03 0x03 …`).
+- Writes with the CLI (`--tls-ca`, `--token-file`): `put-dish examples/dish-example.json --endpoint 100.65.202.98:7101` → `seq 92`, `replicas 3`; `stats` on pi05 → 8,772 dishes, `seq 92`; `delete-dish db-example-tomato-basil-pasta` → `seq 93`, `replicas 3`; delete without a token → `error: unauthorized`; all three nodes then `dishes=8771 seq=93`.
+- Audit log on pi03 (`~/foodienod/audit.log`): `snapshot_served` (pi05 seq 91, pi10 seq 91), `auth_failed` (health, delete_dish), `write` put_dish seq 92, `write` delete_dish seq 93, `rate_limited` for `/api/health` and `/api/search?q=paella&limit=1`.
+- Rate limit: 180 parallel `curl` calls to `https://100.65.202.98:7104/api/search?q=paella&limit=1` from this Mac → 120 × 200 and 60 × 429, one `rate_limited` audit line; after 10 s the next request returned 200. A first 135-request test used `/api/health`, which takes about 0.72 s per request on the Pi (`stats()` scans all rows), so it never crossed 120 in 10 s; the search route was used instead.
+
+### 20.3 Browser
+
+- Script `/tmp/sec-browser-check.mjs` (headless Chrome on port 9333, fresh profile, `--ignore-certificate-errors-spki-list` with the CA and pi03 leaf SPKIs because the Mac has no passwordless sudo to install the CA in the keychain), 1440 × 1000, cache ignored: meta = the three `https://…:7104` URLs; source note `Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients`; 30 dish nodes, 170 ingredient nodes, 276 links; API requests `https://100.65.202.98:7104/api/graph?limit=30` and `/api/ingredients`; typed `paella` → `https://100.65.202.98:7104/api/search?q=paella&limit=8`, 6 results (first three: Paella, paella, Roast fennel and aubergine paella); console errors `[]`; service worker `sw.js`.
+- Screenshot `/tmp/pi-browser.jpg` regenerated (not inspected).
+
+### 20.4 Not checked
+
+- Installing the cluster CA in this Mac's normal browser/keychain (needs the admin password; run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.foodienod/tls/ca.crt` once, then reload the page).
+- The page from a phone or another tailnet device, where the CA is not trusted (the page falls back to the built-in sample until the CA is trusted or the warning is accepted per board).
+- Tailscale `serve`/`cert` HTTPS (not enabled on this tailnet).
+- Token or certificate rotation, CA key protection beyond file mode 600, audit-log rotation/tamper protection, per-user roles, and the remaining DB-08 items (automatic failover, 3+ failure domains, backup automation, load test, image CDN).

@@ -127,28 +127,29 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 61 | Answer the Raspberry Pi boards question, allow private LAN HTTP origins in the read API CORS, write Pi deployment steps, and record the ARM64 build and board-access gaps (OPS-06) | Database engineer / SRE | Step 46, Step 52 | Answer recorded; CORS echoes LAN and `.local` origins and rejects public origins; Rust 17/17; guide section 6.11; OPS-06 Backlog; ARM64 cross-build and Pi deployment not done (no linker / no board access); verification section 16 | In progress |
 | 62 | Make the Selected dishes window movable by its header (pointer drag, clamps, arrow keys) and verify at desktop and phone widths (UX-11) | Frontend | Step 60 | Drag 320 × 140 moves window 140 / 12 → 460 / 152; over-drag clamps at 1052 / 639; keyboard moves 16 px; details expansion re-clamps inside canvas; Clear all and reopen keep position; phone static/no overflow; zero console errors; verification section 17 | Done |
 | 63 | Build the ARM64 static binary (`db:build:pi`), write `scripts/pi-deploy.sh` for one or three Pi boards, test the Pi start/import/read flags on one Mac, and deploy the 3-node cluster to the online Pi boards over Tailscale (OPS-06, P-041) | Database engineer / SRE | Step 61 | Binary `ELF 64-bit ARM aarch64, statically linked`, 1.7 MB; 3-node bind-any run: 8,771 / 1,003 / 7,932, seq 89 on all nodes, graph 30 / 170 / 276 and search 3 results on each API; deployed on `pi03` (leader), `pi05`, `pi10` as user `infra` with `--tailnet`: active and enabled `foodienod-db-node` units, 8,771 / 1,003 / 7,932 and seq 89 on all three nodes, each API graph 30 / 170 / 276 and search 3, CORS echoes LAN origin; `index.html` points at the three Pi API URLs, `sw.js` v12; live checks: browser page from the Pi APIs (30 / 170 / 276, search 6 results), leader stop with follower reads and browser fallback to pi05, 2-of-3 writes with pi10 down (seq 89 to 91), pi10 re-sync, reboot auto-start on all three; verification sections 18 and 19 | Done |
+| 64 | Secure the database cluster: TLS on the TCP and HTTP ports, per-node certificates from a cluster CA, TCP token auth, audit log, per-IP rate limits, HTTPS page meta, and CA trust steps; distribute DB-10, DB-11, OPS-07 and document (P-042) | Database engineer / SRE / security | Step 63 | Rust 20/20; TLS + token round trip tested; local 3-node cluster over HTTPS with write/delete and audit lines; Pi cluster redeployed: HTTPS health `security {tls, auth, audit}` true on all three, no-token and wrong-token TCP → `unauthorized`, plain HTTP/TCP refused, writes `seq 92 → 93` with `replicas 3`, audit log `snapshot_served` / `auth_failed` / `write` / `rate_limited`, 180 rapid search requests = 120 × 200 + 60 × 429; browser page over HTTPS 30 / 170 / 276 and `paella` 6 results, zero console errors; `index.html` HTTPS URLs, `sw.js` v13; verification section 20; DB-10, DB-11, OPS-07 Done; DB-08 Backlog for remaining hardening | Done |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (35) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04, API-05 |
+| Done (38) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
-| Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
+| Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 57 data rows in `doc/board-tasks.csv`.
+Total: 60 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
 - **Tech lead / backend:** PLT-01, PLT-02, OPS-03, OPS-05; API wiring of the rest of the browser prototype (feed, submissions) to the Rust database (search done in API-05).
-- **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, API-01, API-03.
+- **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, DB-10, DB-11, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
 - **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
 - **Frontend / design:** UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.
 - **Trust, safety, and legal:** MOD-01, SEC-01, DB-09, image license review.
-- **QA / DevOps:** QA-01, DB-05, accessibility and device testing.
+- **QA / DevOps:** QA-01, DB-05, OPS-07, accessibility and device testing.
 - **Formal methods:** PRF-01 follow-up for B-tree invariants and backend rules.
 
 ## How to import the CSV

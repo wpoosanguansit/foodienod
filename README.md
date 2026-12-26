@@ -27,7 +27,8 @@
 - **Three-node replicated cluster:** one leader and two followers, each with its own data directory and full copy. A write commits only after a 2-of-3 quorum. Followers serve reads, forward writes, sync from the leader on start, and get snapshot repair if they fall behind.
 - **World catalog snapshot:** **8,771 dishes** and **1,003 ingredients** — 790 TheMealDB meals with full recipes, 7,970 Wikidata dishes with country/description, and 11 seed dishes. **4,873 dishes** and **986 ingredients** carry real picture URLs (TheMealDB and Wikimedia Commons). **7,932** graph links, **5,447** steps, **221,227** search terms.
 - **Read-only HTTP API:** each node serves JSON over HTTP (`7104` leader, `7105` and `7106` followers; loopback by default, or bind `0.0.0.0` on a LAN or Raspberry Pi board). `GET /api/graph?limit=30` returns the 30-dish start view (170 ingredients, 276 links; numeric `limit` 1–30, default 16); `?limit=all` returns the full link graph (1,003 ingredients, 801 linked dishes, 7,932 links). `GET /api/ingredients` lists all 1,003 ingredients; `GET /api/match?keys=garlic|onion&limit=8` runs the 2+ match over the full database and returns full dish rows with missing ingredients (`limit` 1–20). `GET /api/search?q=paella&limit=8` searches all 8,771 dishes through the prefix index (`limit` 1–20). `/api/health`, `/api/dish`, and `/api/ingredient` are also available. CORS allows loopback and private LAN HTTP origins (10/8, 172.16/12, 192.168/16, `.local`) only. Writes stay on the TCP CLI/cluster protocol.
-- **Honest limits:** “every dish on the web” is not a finite list; this is a real snapshot plus a connector and sharding plan. Wikidata rows have no recipe text, so only 801 dishes have graph edges. Pictures are hotlinked source URLs, not copied files. The local cluster runs on one host and has no automatic leader election or TLS/auth yet.
+- **Security (P-042, DB-10/DB-11):** a node started with `--tls-cert --tls-key --tls-ca --token-file --audit-log` serves TLS on both the TCP port and the HTTP read API, requires the cluster token on every TCP command (reads, writes, forward, replication, snapshot sync), writes an append-only JSON-lines audit log (writes, `auth_failed`, snapshots, rate limits), and limits non-loopback peers to 120 HTTP requests per 10 s (429) and 300 TCP requests per 10 s. The HTTP read API stays read-only public catalog data, so it has TLS + CORS + rate limit but no token. `scripts/pi-deploy.sh` makes the cluster CA (`~/.foodienod/tls`), one node certificate per board, and the token (`~/.foodienod/token`, mode 600); none of these are in the repository.
+- **Honest limits:** “every dish on the web” is not a finite list; this is a real snapshot plus a connector and sharding plan. Wikidata rows have no recipe text, so only 801 dishes have graph edges. Pictures are hotlinked source URLs, not copied files. The local cluster runs on one host and has no automatic leader election; the Pi cluster has TLS, token auth, an audit log, and rate limits, but no per-user roles or automatic failover yet.
 
 The full database guide, keyspace, complexity table, operational commands, backup and recovery steps, and scale plan are in [`doc/database-guide.md`](doc/database-guide.md).
 
@@ -50,7 +51,7 @@ npm start
 
 The graph should say “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. In this workspace the cluster is left running in the background; `npm run db:down` stops it and keeps the data. If the cluster is stopped, reload and the page shows “Database offline · showing built-in sample”.
 
-**Deployed on Raspberry Pi boards:** the database cluster runs on three Raspberry Pi boards over Tailscale: leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`). Each board runs the `foodienod-db-node` systemd service (user `infra`, key `~/.ssh/id_ecdsa`). All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 89`; each read API returns the 30-dish start graph and search. `index.html` lists the three Pi APIs in `foodienod-db-api` and `sw.js` is `foodienod-shell-v12`. Reload the page once. The board firewall allows only SSH and Tailscale, so the API URLs are Tailscale IPs; open the page at `http://192.168.1.20:4173`.
+**Deployed on Raspberry Pi boards:** the database cluster runs on three Raspberry Pi boards over Tailscale: leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`). Each board runs the `foodienod-db-node` systemd service (user `infra`, key `~/.ssh/id_ecdsa`). All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 93` (after the P-042 test write and delete); each HTTPS read API returns the 30-dish start graph and search. The nodes run with TLS (cluster CA + per-node certificates), a token on every TCP command, and an audit log (`~/foodienod/audit.log`). `index.html` lists the three HTTPS Pi APIs in `foodienod-db-api` and `sw.js` is `foodienod-shell-v13`. Reload the page once, and trust the cluster CA once on this Mac: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.foodienod/tls/ca.crt` (or open `https://<board-ip>:7104/api/health` and accept the warning for that board). The board firewall allows only SSH and Tailscale, so the API URLs are Tailscale IPs; open the page at `http://192.168.1.20:4173`.
 
 To rebuild and redeploy:
 
@@ -62,16 +63,18 @@ scripts/pi-deploy.sh --identity ~/.ssh/id_ecdsa --tailnet --meta \
 
 The boards run Arch Linux ARM (aarch64) with key-only SSH, passwordless sudo, and an `infra_filter` firewall that drops LAN input except SSH. `--tailnet` uses each target host as the cluster and API address. Other boards: `scripts/pi-deploy.sh --meta pi@192.168.1.11 pi@192.168.1.12 pi@192.168.1.13` (leader + 2 followers) or one board `scripts/pi-deploy.sh pi@raspberrypi.local`. Step list and flags: [`doc/database-guide.md`](doc/database-guide.md) section 6.11.
 
-There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v12`.
+`npm run db:build:pi` uses `cargo zigbuild` (rustls/ring), so `cargo-zigbuild` and `zig` must be on the PATH. The deploy makes `~/.foodienod/tls` (cluster CA and node certificates) and `~/.foodienod/token` (mode 600, outside the repo) on the first run, reuses them later, and prints the CA trust command. Commands on a secured node need the token and CA, for example `database/target/release/foodienod-db stats --endpoint 100.65.202.98:7101 --token-file ~/.foodienod/token --tls-ca ~/.foodienod/tls/ca.crt` or `curl --cacert ~/.foodienod/tls/ca.crt https://100.65.202.98:7104/api/health`.
+
+There is no install step for the page. Any static file server works. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v13`.
 
 ## Run the database
 
 Requirements: Rust and Cargo (tested with 1.100.1), Node 20+ for the catalog script, a POSIX shell. No external database server is used.
 
 ```bash
-npm run db:test     # 17 Rust unit tests: B-tree, WAL, snapshots, graph queries, HTTP API
+npm run db:test     # 20 Rust unit tests: B-tree, WAL, snapshots, graph queries, HTTP API, TLS/token/audit/rate limit
 npm run db:build    # release binary database/target/release/foodienod-db
-npm run db:build:pi # static ARM64 binary for Raspberry Pi boards
+npm run db:build:pi # static ARM64 binary for Raspberry Pi boards (needs cargo-zigbuild + zig)
 npm run db:up       # start leader 127.0.0.1:7101, followers 7102/7103, HTTP APIs 7104-7106
 npm run db:import -- --endpoint 127.0.0.1:7101   # load 8,771 dishes through the leader
 npm run db:status   # health, counts, seq, and lastBatchId from all nodes
@@ -80,6 +83,10 @@ curl 'http://127.0.0.1:7104/api/graph?limit=30'   # 30-dish start view (use ?lim
 curl 'http://127.0.0.1:7104/api/ingredients'      # all 1,003 ingredients for the picker
 curl 'http://127.0.0.1:7104/api/match?keys=garlic%7Conion&limit=8'   # full-database dish match
 curl 'http://127.0.0.1:7104/api/search?q=paella&limit=6'   # database recipe search
+# Secured Pi cluster (TLS + token): CA in ~/.foodienod/tls/ca.crt, token in ~/.foodienod/token
+curl --cacert ~/.foodienod/tls/ca.crt https://100.65.202.98:7104/api/health                    # security {tls, auth, audit}
+database/target/release/foodienod-db stats --endpoint 100.65.202.98:7101 --tls-ca ~/.foodienod/tls/ca.crt --token-file ~/.foodienod/token
+ssh infra@100.65.202.98 'tail -20 ~/foodienod/audit.log'                                       # audit log on a board
 # Raspberry Pi: npm run db:build:pi builds the ARM64 binary; scripts/pi-deploy.sh deploys to the boards; see database-guide section 6.11
 ```
 
@@ -102,11 +109,11 @@ Refresh the open catalog with `npm run catalog:fetch`. It calls TheMealDB and Wi
 ```bash
 npm run check       # node --check on src/*.js + 15 node:test unit tests
 npm run proof       # Lean 4 model proofs (proofs/Foodienod.lean)
-npm run db:test     # 17 Rust unit tests for the custom B-tree, store, and HTTP API
+npm run db:test     # 20 Rust unit tests for the custom B-tree, store, HTTP API, and security modules
 npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 15/15 JS tests, Lean exit 0, 17/17 Rust tests, the database cluster run with failure and recovery checks, and the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks.
+Latest results are recorded in `doc/verification.md`: 15/15 JS tests, Lean exit 0, 20/20 Rust tests, the database cluster run with failure and recovery checks, the database security checks (TLS, token, audit log, rate limits; section 20), and the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks.
 
 ## Project structure
 
@@ -124,9 +131,13 @@ database/                  Rust crate `foodienod-db`
   Cargo.toml, Cargo.lock
   src/btree.rs             custom B-tree, ordered scans, comparison counter, tests
   src/store.rs             graph keyspace, matching, search, metadata, WAL, snapshots, tests
-  src/server.rs            TCP leader/follower server, quorum writes, sync/repair
-  src/http.rs              read-only HTTP JSON API and loopback CORS for graph, ingredients, match, search
-  src/main.rs              CLI: serve, --http-listen, import, snapshot, put/delete, queries
+  src/server.rs            TCP leader/follower server, quorum writes, sync/repair, token auth, audit hooks
+  src/tls.rs               TLS server/client helpers (rustls + ring) for the cluster CA and node certs
+  src/audit.rs             append-only JSON-lines audit log
+  src/rate.rs              per-IP fixed-window rate limiter (HTTP 120 / 10 s, TCP 300 / 10 s)
+  src/http.rs              read-only HTTPS/HTTP JSON API, CORS, rate limit for graph, ingredients, match, search
+  src/main.rs              CLI: serve, --http-listen, TLS/token/audit flags, import, snapshot, put/delete, queries
+  tests/fixtures/          test-only CA and 127.0.0.1 node cert/key for the Rust TLS tests (never deployed)
 scripts/
   fetch-catalog.mjs        TheMealDB + Wikidata + seed snapshot builder
   db-cluster.sh            local 3-node cluster manager
@@ -134,7 +145,7 @@ scripts/
 data/catalog/catalog.json  committed open catalog snapshot
 examples/dish-example.json safe sample record for put-dish/delete-dish
 manifest.webmanifest       PWA metadata
-sw.js                      app-shell cache (v11)
+sw.js                      app-shell cache (v13)
 tests/logic.test.js        JS unit tests
 proofs/                    Lean 4 proofs and proof-to-code map
 doc/                       requirements, thinking log, assumptions, decisions,
@@ -151,25 +162,25 @@ doc/                       requirements, thinking log, assumptions, decisions,
 
 - **Not every dish on the web.** The snapshot has 8,771 dishes and 1,003 ingredients. Wikidata has no recipe text for its 7,970 dishes, so they are searchable dish rows but do not join the ingredient graph until a recipe is added. More connectors, dedupe, and sharding are planned (DB-07).
 - **Pictures are URLs.** 4,873 dishes and 986 ingredients have real source URLs; not all URLs were checked one by one, images are not copied, and licenses differ per picture. A full audit is DB-09.
-- **Local cluster, not production.** Three processes on one machine with three copies and quorum writes; no automatic leader election, TLS, auth, multi-zone deployment, or load test yet (DB-08). Keep the ports on loopback.
+- **Local cluster, not production.** Three processes on one machine with three copies and quorum writes; no automatic leader election, multi-zone deployment, or load test yet (DB-08). Keep the ports on loopback. The Pi cluster adds TLS, token auth, an audit log, and rate limits (P-042); the local loopback cluster stays plain for development.
 - **Only the graph view and recipe finder are wired to the database.** The Graph tab starts from 30 dishes and 170 ingredients (`/api/graph?limit=30`), the picker lists all 1,003 ingredients (`/api/ingredients`), the selected dishes window and match panel use database dish rows (full-database matching through `/api/match`), and the recipe finder searches all 8,771 dishes (`/api/search`). Dishes without ingredient links (7,970 Wikidata rows) are searchable but not graph nodes; selected searched or matched dishes join the graph on demand. The Community feed, highlights, local offers, voting, and recipe submissions still use the built-in data and `localStorage`; they do not read or write the database yet.
-- **Raspberry Pi cluster, not internet hosting.** Task boards track work but cannot host or run the database (P-033). The database now runs on three Raspberry Pi boards (`pi03` leader, `pi05` and `pi10` followers) over Tailscale: the enabled `foodienod-db-node` service on each, 8,771 dishes / 1,003 ingredients / 7,932 links and `seq 89` on every node (OPS-06 Done, P-041). The page's API list uses the Tailscale IPs because the board firewall allows only SSH and Tailscale. Not checked: reboot auto-start, failover on the Pi cluster, and a page opened from a device outside the tailnet. Internet hosting is Backlog task OPS-05 and needs a chosen compute host with persistent storage, TLS, and auth.
+- **Raspberry Pi cluster, not internet hosting.** Task boards track work but cannot host or run the database (P-033). The database now runs on three Raspberry Pi boards (`pi03` leader, `pi05` and `pi10` followers) over Tailscale: the enabled `foodienod-db-node` service on each, 8,771 dishes / 1,003 ingredients / 7,932 links and `seq 93` on every node (OPS-06 and OPS-07 Done, P-041 and P-042). The nodes use TLS with a self-made cluster CA, a token on TCP, an audit log, and rate limits. The page's API list uses the HTTPS Tailscale URLs because the board firewall allows only SSH and Tailscale. Each device that opens the page must trust the cluster CA once (or accept the warning per board). Not checked: page on a phone or another tailnet device; the CA trust command was not run on this Mac (the test browser used Chrome's SPKI allowlist). Internet hosting is Backlog task OPS-05 and the rest of DB-08.
 - **No accounts, photo uploads, payments, moderation, or real offer redemption yet.** User pictures and server-backed submissions remain a spec in `doc/recipe-submission-spec.md`.
-- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 15 JS tests cover browser helpers; 17 Rust tests and cluster runs cover the database; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
-- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 57-row CSV are ready; posting is blocked (OPS-01, OPS-04).
+- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 15 JS tests cover browser helpers; 20 Rust tests and cluster runs cover the database and its security layer; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
+- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 60-row CSV are ready (DB-10, DB-11, and OPS-07 added for P-042); posting is blocked (OPS-01, OPS-04).
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-040, requirements R1–R56, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-027, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, and the Raspberry Pi boards answer.
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-064.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-044 and architecture.
-- [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), operation commands, backup/restore, scale plan.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-042, requirements R1–R58, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-029, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, the Raspberry Pi boards answer, and the database security work (T-029).
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-070.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-048 and architecture.
+- [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), TLS/token/audit/rate-limit security, operation commands, backup/restore, scale plan.
 - [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (57 data rows, including DB-01 to DB-09, UX-06 to UX-11, API-01 to API-05, OPS-04 to OPS-06).
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (60 data rows, including DB-01 to DB-11, UX-06 to UX-11, API-01 to API-05, OPS-04 to OPS-07, SEC-01).
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
 
 The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

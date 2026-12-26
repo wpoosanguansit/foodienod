@@ -3,13 +3,22 @@
 //! The TCP JSON-lines port (7101-7103) is for the CLI and cluster peers.
 //! Browsers cannot speak raw TCP, so this module adds a small HTTP listener
 //! on 7104-7106 that reads the same local Storage and returns JSON with CORS
-//! headers for loopback web origins.
+//! headers for loopback and private LAN web origins.
+//!
+//! Security (DB-08): optional TLS with the node certificate, a per-IP rate
+//! limit (429), and an audit line when a peer is rate limited. The API is
+//! read-only public catalog data, so it does not ask for the TCP token.
 
+use crate::audit::AuditLog;
+use crate::rate::{Decision, RateLimiter};
+use crate::server::ReadWrite;
 use crate::store::{normalize_key, Dish, Storage};
+use crate::tls;
+use rustls::ServerConfig;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -17,13 +26,49 @@ use std::time::Duration;
 pub const DEFAULT_GRAPH_DISHES: usize = 16;
 pub const MAX_GRAPH_DISHES: usize = 30;
 
-pub fn serve(listener: TcpListener, store: Arc<Mutex<Storage>>) {
+pub fn serve(
+    listener: TcpListener,
+    store: Arc<Mutex<Storage>>,
+    tls_config: Option<Arc<ServerConfig>>,
+    rate: Arc<RateLimiter>,
+    audit: Arc<AuditLog>,
+    auth_enabled: bool,
+) {
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
                 let store = Arc::clone(&store);
+                let tls_config = tls_config.clone();
+                let tls_enabled = tls_config.is_some();
+                let rate = Arc::clone(&rate);
+                let audit = Arc::clone(&audit);
                 thread::spawn(move || {
-                    if let Err(error) = handle_connection(stream, &store) {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+                    let peer = match stream.peer_addr() {
+                        Ok(peer) => peer,
+                        Err(error) => {
+                            eprintln!("http peer address error: {error}");
+                            return;
+                        }
+                    };
+                    let io: Box<dyn ReadWrite> = match &tls_config {
+                        Some(config) => match tls::wrap_server(stream, config) {
+                            Ok(tls_stream) => {
+                                let _ = tls_stream.sock.set_read_timeout(Some(Duration::from_secs(30)));
+                                let _ = tls_stream.sock.set_write_timeout(Some(Duration::from_secs(30)));
+                                Box::new(tls_stream)
+                            }
+                            Err(error) => {
+                                eprintln!("http tls handshake error: {error}");
+                                return;
+                            }
+                        },
+                        None => Box::new(stream),
+                    };
+                    if let Err(error) =
+                        handle_connection(io, peer, &store, &rate, &audit, auth_enabled, tls_enabled)
+                    {
                         eprintln!("http connection error: {error}");
                     }
                 });
@@ -33,10 +78,16 @@ pub fn serve(listener: TcpListener, store: Arc<Mutex<Storage>>) {
     }
 }
 
-fn handle_connection(mut stream: TcpStream, store: &Arc<Mutex<Storage>>) -> Result<(), String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
+fn handle_connection(
+    stream: Box<dyn ReadWrite>,
+    peer: SocketAddr,
+    store: &Arc<Mutex<Storage>>,
+    rate: &RateLimiter,
+    audit: &AuditLog,
+    auth_enabled: bool,
+    tls_enabled: bool,
+) -> Result<(), String> {
+    let mut reader = BufReader::new(stream);
     let mut request_line = String::new();
     reader
         .read_line(&mut request_line)
@@ -46,6 +97,7 @@ fn handle_connection(mut stream: TcpStream, store: &Arc<Mutex<Storage>>) -> Resu
     }
     let parts: Vec<&str> = request_line.split_whitespace().collect();
     if parts.len() < 2 {
+        let mut stream = reader.into_inner();
         return write_response(
             &mut stream,
             400,
@@ -70,6 +122,7 @@ fn handle_connection(mut stream: TcpStream, store: &Arc<Mutex<Storage>>) -> Resu
             }
         }
         if header.len() > 8192 {
+            let mut stream = reader.into_inner();
             return write_response(
                 &mut stream,
                 400,
@@ -78,11 +131,40 @@ fn handle_connection(mut stream: TcpStream, store: &Arc<Mutex<Storage>>) -> Resu
             );
         }
     }
-    let (status, body) = route(store, method, target);
+    let mut stream = reader.into_inner();
+    if let Decision::Limited { first } = rate.allow(peer.ip()) {
+        if first {
+            audit.log(
+                "rate_limited",
+                json!({"proto": "http", "target": target, "peer": peer.ip().to_string()}),
+            );
+        }
+        return write_response(
+            &mut stream,
+            429,
+            &json!({"ok": false, "error": "rate limit exceeded; try again later"}),
+            origin.as_deref(),
+        );
+    }
+    let (status, body) = route(
+        store,
+        method,
+        target,
+        auth_enabled,
+        audit.is_enabled(),
+        tls_enabled,
+    );
     write_response(&mut stream, status, &body, origin.as_deref())
 }
 
-fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value) {
+fn route(
+    store: &Arc<Mutex<Storage>>,
+    method: &str,
+    target: &str,
+    auth_enabled: bool,
+    audit_enabled: bool,
+    tls_enabled: bool,
+) -> (u16, Value) {
     if method == "OPTIONS" {
         return (204, Value::Null);
     }
@@ -106,6 +188,11 @@ fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value
                     "ok": true,
                     "service": "foodienod-db-http",
                     "stats": store.stats(),
+                    "security": {
+                        "tls": tls_enabled,
+                        "auth": auth_enabled,
+                        "audit": audit_enabled,
+                    },
                 }),
             )
         }
@@ -238,14 +325,14 @@ fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value
             404,
             json!({
                 "ok": false,
-                "error": "unknown route; use /api/health, /api/graph, /api/dish, /api/ingredient, or /api/search"
+                "error": "unknown route; use /api/health, /api/graph, /api/ingredients, /api/dish, /api/ingredient, /api/match, or /api/search"
             }),
         ),
     }
 }
 
 fn write_response(
-    stream: &mut TcpStream,
+    stream: &mut dyn Write,
     status: u16,
     body: &Value,
     origin: Option<&str>,
@@ -256,6 +343,7 @@ fn write_response(
         400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
         _ => "Unknown",
     };

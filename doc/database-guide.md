@@ -218,7 +218,7 @@ After the P-031 index work, the test cluster was rebuilt cleanly and the catalog
 
 - **No automatic leader election.** The leader is fixed by configuration. Promote manually as in section 7.8.
 - **All three nodes are on one machine.** This protects against one process or data-directory failure, not a host, disk, or site failure. Production needs three or more failure domains (zones or hosts).
-- **No TLS or authentication.** The TCP protocol is plain JSON and trusts its peers. Bind to loopback only. Do not expose ports 7101–7103 to the internet.
+- **TLS and token auth are optional build-in flags.** A node started with `--tls-cert --tls-key --tls-ca --token-file --audit-log` (as `scripts/pi-deploy.sh` does) serves TLS on both ports, requires the token on every TCP command, writes an audit log, and rate-limits peers (section 7). The local loopback cluster script starts without them for development; do not expose plain ports 7101–7103 to the internet.
 - **Follower reads are local reads.** A restarted follower may be briefly behind until its startup sync finishes.
 - **Memory-resident tree.** The B-tree lives in process memory and is 29 MB of snapshot for 8,771 dishes. Very large shards need more RAM or a disk-backed B-tree (section 8).
 - **No automated backups.** Use the manual backup steps in section 7.7.
@@ -248,6 +248,8 @@ curl 'http://127.0.0.1:7104/api/graph?limit=16'   # read-side graph payload
 ```
 
 In a non-interactive environment, run `npm run db:up` as a long-lived background job. Startup waits up to 60 seconds per follower because a follower may replay its WAL and pull a 29 MB snapshot before it listens.
+
+The local cluster script starts nodes with plain TCP/HTTP on loopback and no token (development default). A secured node started with `--tls-cert --tls-key --tls-ca --token-file --audit-log` serves TLS on both ports and requires the token on TCP; see section 7.
 
 ### 6.3 Load or refresh data
 
@@ -285,6 +287,8 @@ $DB search "pizza" --limit 5 --endpoint 127.0.0.1:7102
 
 Responses are JSON. `match` returns `dish` summary, `selectedCount`, `missingCount`, and `totalIngredients`. Mismatched aliases and plurals work: `Tomatoes` resolves to `tomato`.
 
+On a secured node (the Pi deploy), add `--tls-ca ~/foodienod/tls/ca.crt --token-file ~/foodienod/token` (or env `FOODIENOD_TLS_CA` / `FOODIENOD_TOKEN`) to every command, for example from this Mac: `$DB stats --endpoint 100.65.202.98:7101 --tls-ca ~/.foodienod/tls/ca.crt --token-file ~/.foodienod/token`.
+
 ### 6.5 Add or update a dish
 
 Put a dish JSON file in the same shape as `data/catalog/catalog.json` or `examples/dish-example.json`, then:
@@ -304,7 +308,7 @@ Rules enforced by `validate_dish`:
 - External catalog rows (`source: "wikidata"` or `"external"`) may have no ingredients and no steps. They are searchable and keep metadata and pictures, but they have no graph links.
 - A new ingredient key creates a minimal `I` record (`source` copied from the dish). Use `put_ingredients` through the catalog import if you have descriptions and pictures for new ingredients.
 
-An update replaces the whole dish. The command returns `seq`, `ops`, `replicas`, and any follower errors.
+An update replaces the whole dish. The command returns `seq`, `ops`, `replicas`, and any follower errors. On a secured node add `--tls-ca` and `--token-file` as in 6.4; without the token the node returns `error: unauthorized`.
 
 ### 6.6 Snapshot, backup, and restore
 
@@ -329,6 +333,8 @@ Do **not** run `snapshot` on a live node's data directory. The running process h
 ### 6.7 Logs
 
 `npm run db:logs` shows the last lines of `.data/cluster/logs/node1.log`, `node2.log`, and `node3.log`. Startup lines include the data directory, quorum, sync sequence, and listen address. Connection or replication errors are printed to the same logs.
+
+**Audit log:** a node started with `--audit-log FILE` appends one JSON line per event: `write` (`ok`, `op`, `seq`, `ops`, `replicas`, `peer`, or `error`), `auth_failed`, `snapshot_served`, `snapshot_installed`, and `rate_limited` (one line per IP per 10 s window). On the Pi deploy the file is `~/foodienod/audit.log`; read it with `ssh infra@… 'tail -20 ~/foodienod/audit.log'`. It has no automatic rotation; rotate or truncate it by hand and keep a copy if needed.
 
 ### 6.8 Manual leader promotion
 
@@ -377,14 +383,14 @@ CORS allows loopback web origins (`http://127.0.0.1:*`, `http://localhost:*`, `h
 
 `/api/search` uses the existing `T term dish` prefix index (section 3.5) and then point-reads each result dish, so the browser receives scored full dish rows in one request. A query like `paella` returns TheMealDB recipes with ingredients/steps and Wikidata rows with metadata only; the browser shows up to 6 results and adds a searched recipe to the graph when the user chooses “Show on the graph”. The response stays O(log n + k) for k returned rows and never scans all dishes.
 
-The API is read-only, unauthenticated, and has no TLS. Keep it on loopback; do not expose it to the internet without the DB-08 security layer.
+The API is read-only. On a node started with `--tls-cert`/`--tls-key` it is served over HTTPS with the node certificate; a node without the flags serves plain HTTP on loopback for development. It is read-only public catalog data, so it does not ask for the TCP token. Each non-loopback IP is limited to 120 requests per 10 s (429 Too Many Requests; the first hit per window is audited), and CORS still allows only loopback and private LAN HTTP origins. `/api/health` includes `security: { tls, auth, audit }`. Do not expose it to the internet without the rest of DB-08.
 
 ### 6.11 Running on Raspberry Pi boards
 
 A Raspberry Pi board is a Linux computer, so it can run the database. A task board cannot. The Rust binary is self-contained (serde only) and stores everything in `wal.log` and `snapshot.json`; storage is about 30 MB per node for the current catalog.
 
 1. **Boards and OS:** one to three Raspberry Pi boards on the same LAN with 64-bit Raspberry Pi OS (aarch64) and enough disk for the data plus WAL (1 GB free is ample). A 3-board cluster (one leader, two followers) keeps the 2-of-3 write quorum; a single board runs as a one-node cluster.
-2. **Build an ARM64 binary:** `npm run db:build:pi` builds `database/target/aarch64-unknown-linux-musl/release/foodienod-db` (about 1.7 MB, statically linked) with the Rust linker `rust-lld`; no external linker is needed. On a Pi with Rust 1.100.1, `cargo build --release --manifest-path database/Cargo.toml` also works.
+2. **Build an ARM64 binary:** `npm run db:build:pi` builds `database/target/aarch64-unknown-linux-musl/release/foodienod-db` (about 3.7 MB, statically linked) with `cargo zigbuild` (rustls/ring needs the C/asm build through zig; install `cargo-zigbuild` and `zig`). The link still uses the Rust `rust-lld`. On a Pi with Rust, `cargo build --release --manifest-path database/Cargo.toml` also works.
 3. **Start each node** (example IPs: leader `192.168.1.11`, followers `192.168.1.12` and `192.168.1.13`):
    ```bash
    # leader
@@ -395,13 +401,13 @@ A Raspberry Pi board is a Linux computer, so it can run the database. A task boa
    ./foodienod-db serve --role follower --listen 0.0.0.0:7101 --data-dir ~/foodienod-data/node2 \
      --leader 192.168.1.11:7101 --snapshot-every 1000 --http-listen 0.0.0.0:7104
    ```
-   The script `scripts/db-cluster.sh` is for one machine (loopback, three data directories, ports 7101–7106); on Pi boards start one node per board with the commands above, or run the script unchanged on a single Pi. For a single board, start the leader with `--cluster-size 1` and no `--followers`.
+   The script `scripts/db-cluster.sh` is for one machine (loopback, three data directories, ports 7101–7106); on Pi boards start one node per board with the commands above, or run the script unchanged on a single Pi. For a single board, start the leader with `--cluster-size 1` and no `--followers`. These commands are the plain development form. The one-command deploy on Raspberry Pi boards adds TLS, token auth, an audit log, and rate limits.
 4. **Import once through the leader:** `./foodienod-db import --catalog catalog.json --endpoint 192.168.1.11:7101`. Followers sync from the leader on start.
 5. **Point the page at the Pi boards:** edit `<meta name="foodienod-db-api" content="http://192.168.1.11:7104,http://192.168.1.12:7104,http://192.168.1.13:7104">` in `index.html` and serve the static page from any machine on the LAN (`python3 -m http.server 4173 --bind 0.0.0.0`). The page tries the URLs in order. A page served from `127.0.0.1` or a private LAN HTTP origin is allowed by CORS; public origins are not.
-6. **Firewall:** open TCP 7104 (read API) and 7101 (cluster) only on the LAN. Do not forward these ports from the internet. TLS, auth, and rate limits are DB-08; internet hosting is OPS-05. If the board firewall drops LAN input (for example it allows only `tailscale0`), use `--tailnet` and Tailscale IPs for the cluster and API URLs.
+6. **Firewall:** open TCP 7104 (read API) and 7101 (cluster) only on the private network. Do not forward these ports from the internet. The node has TLS, token auth, an audit log, and rate limits built in (section 7); internet hosting with TLS and accounts is OPS-05. If the board firewall drops LAN input (for example it allows only `tailscale0`), use `--tailnet` and Tailscale IPs for the cluster and API URLs.
 7. **Backups:** stop a node or copy `snapshot.json` after `./foodienod-db snapshot --data-dir ~/foodienod-data/node1`.
 
-**One-command deploy (SSH):** `scripts/pi-deploy.sh` does steps 2–5 for you. It builds the ARM64 binary if missing, copies it to each board, copies the catalog to the leader, starts the leader and then the followers, imports the catalog once through the leader, waits for each follower to reach the leader's sequence, and checks `/api/graph?limit=30` and `/api/search` on every board API.
+**One-command deploy (SSH):** `scripts/pi-deploy.sh` does steps 2–6 for you and adds security. It builds the ARM64 binary if missing, makes one cluster CA (`~/.foodienod/tls/ca.crt`; `--state-dir` changes the folder) and one node certificate per board (signed by the CA; SAN = board IP, 127.0.0.1, localhost, Tailscale DNS name), makes a random auth token (`~/.foodienod/token`, mode 600), copies the CA cert, node cert/key, and token to each board (`~/foodienod/tls/`, `~/foodienod/token`, mode 600), copies the binary and catalog, starts the leader and then the followers with `--tls-cert --tls-key --tls-ca --token-file --audit-log`, imports the catalog once through the leader with the token, waits for each follower to reach the leader's sequence, and checks `/api/graph?limit=30` and `/api/search` over HTTPS with the CA on every board API. The CA key and the token never go into the repository. Re-running the script renews the 365-day node certificates and reuses the CA and token; to rotate the token, delete `~/.foodienod/token` and re-run.
 
 ```bash
 # three boards: first is the leader, next two are followers
@@ -419,14 +425,33 @@ The script needs a non-interactive SSH key login (add your public key to `~/.ssh
 scripts/pi-deploy.sh --identity ~/.ssh/id_ed25519 --tailnet --meta infra@100.65.202.98 infra@100.119.254.28 infra@100.68.167.38
 ```
 
-**Deployed on this LAN (2026-12-25):** three online Pi boards over Tailscale — leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`), user `infra`, key `~/.ssh/id_ecdsa`. The boards run Arch Linux ARM (aarch64) and their `infra_filter` nftables firewall drops LAN input except SSH, so the deploy used `--tailnet` and the Tailscale IPs. `index.html` lists `http://100.65.202.98:7104,http://100.119.254.28:7104,http://100.68.167.38:7104` and `sw.js` is v12. All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and seq 89. Reboot auto-start, page load in a browser, and failover were not tested (P-041 Done, verification section 18).
+**Deployed on this LAN (2026-12-26, P-041 + P-042):** three online Pi boards over Tailscale — leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`), user `infra`, key `~/.ssh/id_ecdsa`. The boards run Arch Linux ARM (aarch64) and their `infra_filter` nftables firewall drops LAN input except SSH, so the deploy used `--tailnet` and the Tailscale IPs. `index.html` lists `https://100.65.202.98:7104,https://100.119.254.28:7104,https://100.68.167.38:7104` and `sw.js` is v13. All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 93` (after the P-042 test write and delete). The `foodienod-db-node` services run with TLS (`~/foodienod/tls/node{1,2,3}.crt|key`, cluster CA `ca.crt`), token file `~/foodienod/token`, and audit log `~/foodienod/audit.log`. Trust the cluster CA once on the device that opens the page:
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.foodienod/tls/ca.crt
+```
+
+or open `https://<board-ip>:7104/api/health` in the browser and accept the warning for that board. Commands on a secured node need the token and CA, for example `ssh infra@100.65.202.98 '~/foodienod/foodienod-db stats --endpoint 127.0.0.1:7101 --token-file ~/foodienod/token --tls-ca ~/foodienod/tls/ca.crt'`; from this Mac: `database/target/release/foodienod-db stats --endpoint 100.65.202.98:7101 --token-file ~/.foodienod/token --tls-ca ~/.foodienod/tls/ca.crt` or `curl --cacert ~/.foodienod/tls/ca.crt https://100.65.202.98:7104/api/health`. Tailscale `serve`/`cert` HTTPS is not enabled on this tailnet, so the cluster uses its own CA. Verification sections 18–20.
 
 ---
 
 ## 7. Security notes
 
-- The server protocol and the HTTP read API have no authentication, encryption, or rate limits. They must stay on loopback or a private network. The HTTP API is read-only and allows CORS only for loopback and private LAN HTTP origins (P-039).
-- `put_dish` accepts a caller-supplied `source`, including the external bypass for empty ingredient lists. Do not expose writes to untrusted users without an API layer that enforces roles and the P-024 submission rules.
+**What the node enforces now (DB-08, P-042):**
+
+- **TLS:** with `--tls-cert`, `--tls-key`, and `--tls-ca`, the TCP port and the HTTP read API accept TLS only. The cluster CA and node certificates come from the deploy script; clients verify the node with the CA (`--tls-ca` or `curl --cacert`). Without the flags (local development on loopback) the node serves plain TCP/HTTP.
+- **Token auth:** with `--token-file FILE` (or `FOODIENOD_TOKEN` on the CLI), every TCP command must carry the matching `token` field: reads, writes, follower forward, `_append`, `_sync`, and `_install_snapshot`. A missing or wrong token returns `unauthorized` and writes an `auth_failed` audit line; the compare is constant-time. The CLI sends the token from `--token-file` or `FOODIENOD_TOKEN`; a follower forwards the caller's request with the node's token.
+- **Read API:** read-only public catalog data. It uses TLS (when configured), CORS for loopback and private LAN HTTP origins only, and a per-IP rate limit of 120 requests per 10 s (429 Too Many Requests). It does not ask for the token: a token in the static page is not a secret.
+- **TCP rate limit:** 300 requests per 10 s per non-loopback IP; loopback peers (CLI, import, local scripts) are exempt.
+- **Audit log:** `--audit-log FILE` appends JSON lines for `write` (`ok`, `op`, `seq`, `ops`, `replicas`, `peer`, `error`), `auth_failed`, `snapshot_served`, `snapshot_installed`, and one `rate_limited` per IP per 10 s window. The file is a plain file owned by the install user, not tamper-proof.
+- **Where secrets live:** on the deploy machine `~/.foodienod/tls/ca.key` (mode 600, never committed), `~/.foodienod/tls/ca.crt`, `~/.foodienod/tls/node{1,2,3}.key|crt`, and `~/.foodienod/token` (mode 600). On each board `~/foodienod/tls/ca.crt`, `~/foodienod/tls/nodeN.{crt,key}`, and `~/foodienod/token` (mode 600). The test keys under `database/tests/fixtures/` are for 127.0.0.1 unit tests only and are never deployed.
+- **Rotation:** node certificates last 365 days and are renewed by re-running `scripts/pi-deploy.sh`; the CA lasts 10 years. Delete `~/.foodienod/token` and redeploy to rotate the token. Replace `~/.foodienod/tls` and redeploy (and re-trust the CA on devices) to rotate the CA.
+
+**Still open (rest of DB-08):**
+
+- The app has no user accounts or roles: one shared token can do every TCP command. `put_dish` accepts a caller-supplied `source`, including the external bypass for empty ingredient lists. Do not expose writes to untrusted users without an API layer that enforces roles and the P-024 submission rules.
+- No automatic leader election, 3+ failure domains, backup automation, load test, image CDN, audit-log rotation/tamper protection, or token/certificate automation beyond the deploy script. Keep the ports on the private network and do not forward them from the internet.
+- Tailscale `serve`/`cert` HTTPS is not enabled on this tailnet; the cluster uses its own CA, so each device that opens the page must trust it once (A-068).
 - Image URLs are data, not verified files. The server never downloads them. A browser fetching them contacts TheMealDB or Wikimedia Commons directly and may send a referrer and IP address. A production service should mirror approved images to its own storage/CDN.
 - Catalog text is untrusted third-party text. Escape it before rendering in HTML. This database stores and returns JSON only.
 - Backups contain the full catalog and are not encrypted. Protect the `.data/` directory.
@@ -509,7 +534,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | 6 | Build cluster script, import full catalog, test node loss and recovery | DevOps / QA | `scripts/db-cluster.sh`, verification record | Done (DB-05) |
 | 7 | Write operations guide and sequential records | Technical writer / engineering | This guide, requirements, assumptions, decisions, plan | Done (DB-06) |
 | 8 | Add more large-source connectors and deduplication | Data engineering | Connectors for Recipe1M+, RecipeNLG, Food.com, sitemaps; dedupe report | Backlog (DB-07) |
-| 9 | Production hardening: TLS/auth, 3+ failure domains, auto-failover, backups, image CDN | SRE / security | Hardened deployment, restore drill, load test | Backlog (DB-08) |
+| 9 | Production hardening (remaining): 3+ failure domains, auto-failover, backups, load test, image CDN (TLS, token auth, audit log, and rate limits done in step 22) | SRE / security | Hardened deployment, restore drill, load test | Backlog (DB-08; DB-10, DB-11 Done) |
 | 10 | Audit all picture URLs and image licenses | Trust & safety / data | Image manifest with verified URL/license status | Backlog (DB-09) |
 | 11 | Add read-only HTTP API and `R` source index, fix missing-key delete | Database engineer | `database/src/http.rs`, `store.rs`, `btree.rs`; 14 Rust tests at P-031 | Done (API-01, API-03) |
 | 12 | Wire Graph tab and graph recipe dialog to the database with fallback | Frontend | `src/app.js`, `index.html`, `sw.js` v8 at P-031 | Done (API-02) |
@@ -522,6 +547,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | 19 | Replace zoom-on-select with highlight-in-place and verify selected dish drag (P-038) | Frontend | `src/app.js`, `index.html`; verification section 15 | Done (UX-10) |
 | 20 | Answer the Raspberry Pi boards question, allow private LAN origins in CORS, write the Pi steps (P-039) | Database engineer / SRE | `database/src/http.rs`; guide section 6.11; verification section 16; OPS-06 Backlog | Partial (CORS + guide done; ARM64 build and Pi deployment open) |
 | 21 | Build the ARM64 static binary, write `scripts/pi-deploy.sh`, and deploy the cluster to the three online Pi boards over Tailscale (P-041) | Database engineer / SRE | `package.json` (`db:build:pi`); `scripts/pi-deploy.sh`; `index.html` meta; `sw.js` v12; guide section 6.11; verification section 18; OPS-06 | Done (3 Pi boards: leader pi03, followers pi05/pi10; 8,771 / 1,003 / 7,932, seq 89 on all nodes; each API 30 / 170 / 276; meta + cache bump) |
+| 22 | Secure the cluster: TLS on TCP and HTTP with a cluster CA, TCP token auth, audit log, per-IP rate limits, HTTPS page meta, and CA trust steps (P-042) | Database engineer / SRE / security | `database/src/tls.rs`, `audit.rs`, `rate.rs`, `server.rs`, `http.rs`, `main.rs`; `scripts/pi-deploy.sh`; `index.html` meta; `sw.js` v13; guide sections 6.7, 6.10, 6.11, 7; verification section 20; DB-10, DB-11, OPS-07 | Done (20 Rust tests; 3 Pi boards at seq 93 over HTTPS + token; audit log; 120 × 200 + 60 × 429; browser over HTTPS) |
 
 ---
 
@@ -529,7 +555,7 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 
 Full commands and outputs are in `doc/verification.md` (sections 8 and 10). Short version:
 
-- `cargo test --manifest-path database/Cargo.toml`: **15 passed, 0 failed**, including B-tree height/comparison bounds, missing-key removal, WAL replay, snapshots, updates, deletes, matching, search, metadata, `R` index, and HTTP graph/search payload tests.
+- `cargo test --manifest-path database/Cargo.toml`: **20 passed, 0 failed** at P-042, including B-tree height/comparison bounds, missing-key removal, WAL replay, snapshots, updates, deletes, matching, search, metadata, `R` index, HTTP graph/search payload tests, TLS + token + audit round trip, audit file, and rate limiter.
 - `npm run db:build`: release binary built.
 - Fresh cluster import after the `R` index change: 8,771 dishes and 1,003 ingredients imported through the leader in 89 batches (`seq 89`); all three nodes reported identical counts and batch ids. A put/delete test through leader/follower then returned `replicas: 3` and left all nodes at `seq 91`.
 - Read API: `/api/graph?limit=16` on ports 7104–7106 returned 16 dishes, 78 ingredients, 119 links, 94 nodes, and totals 8,771 / 1,003; follower APIs served the same slice.
@@ -537,4 +563,6 @@ Full commands and outputs are in `doc/verification.md` (sections 8 and 10). Shor
 - Earlier failure tests (follower down, two followers down, follower recovery, leader down reads/writes, leader restart) are in section 5.2; they were run before the `R` index change and not all repeated in P-031.
 - Picture URL spot checks: TheMealDB ingredient picture URLs returned HTTP 200 and a Commons `Special:FilePath?width=800` picture returned HTTP 200. Not every one of the 5,859 image URLs was individually checked.
 
-**Not checked:** multi-host/zone deployment, automatic failover, TLS/auth, load at millions of rows, every source image URL, legal review of image licenses, and remote hosting of the database (OPS-05).
+- P-042 security: Pi cluster over TLS + token (all three APIs HTTPS, token required on TCP, audit log written, rate limit 120 × 200 + 60 × 429), page loaded over HTTPS with 30 / 170 / 276 and 6 search results; details in `doc/verification.md` section 20.
+
+**Not checked:** multi-zone deployment, automatic failover, backup automation, load at millions of rows, every source image URL, legal review of image licenses, CA trust in the system keychain, token/CA rotation, and remote hosting of the database (OPS-05).

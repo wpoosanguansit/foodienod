@@ -11,14 +11,33 @@
 //! follower misses a batch, the leader installs a fresh snapshot and retries.
 //! This is a single-leader design, not an automatic leader election protocol.
 //! See doc/database-guide.md for the failure model and production notes.
+//!
+//! Security (DB-08):
+//! - TLS: when `--tls-cert`/`--tls-key` are set, every accepted connection and
+//!   every outgoing peer call uses TLS. Peers verify the node certificate
+//!   against the cluster CA (`--tls-ca`).
+//! - Token: when a token is configured (`--token-file`), every request must
+//!   carry the matching `"token"` field or it is rejected with `unauthorized`.
+//! - Audit: writes, failed auth, snapshot transfers, and rate-limit hits are
+//!   appended to the audit log as JSON lines.
+//! - Rate limit: non-loopback peers get a fixed request budget per window.
 
+use crate::audit::AuditLog;
+use crate::rate::RateLimiter;
 use crate::store::{new_batch_id, Batch, Dish, Ingredient, Snapshot, Storage};
+use crate::tls;
+use rustls::{ClientConfig, ServerConfig};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+
+/// A stream that can be read and written: plain TCP or a TLS session.
+pub trait ReadWrite: Read + Write {}
+impl<T: Read + Write> ReadWrite for T {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -35,6 +54,28 @@ impl Role {
     }
 }
 
+/// Outgoing peer/CLI client settings: optional TLS verification with the
+/// cluster CA and optional auth token attached to every request.
+#[derive(Clone)]
+pub struct Client {
+    pub tls: Option<Arc<ClientConfig>>,
+    pub token: Option<String>,
+}
+
+impl Client {
+    pub fn plain(token: Option<String>) -> Self {
+        Self { tls: None, token }
+    }
+
+    pub fn new(ca: Option<&Path>, token: Option<String>) -> Result<Self, String> {
+        let tls = match ca {
+            Some(path) => Some(tls::load_client_config(path)?),
+            None => None,
+        };
+        Ok(Self { tls, token })
+    }
+}
+
 pub struct Runtime {
     pub store: Arc<Mutex<Storage>>,
     pub role: Role,
@@ -42,6 +83,24 @@ pub struct Runtime {
     pub followers: Vec<String>,
     pub quorum: usize,
     pub write_lock: Arc<Mutex<()>>,
+    pub token: Option<String>,
+    pub audit: Arc<AuditLog>,
+    pub rate: Arc<RateLimiter>,
+    pub client: Arc<Client>,
+    pub tls: Option<Arc<ServerConfig>>,
+}
+
+pub struct ServerOptions {
+    pub role: Role,
+    pub listen: String,
+    pub leader: Option<String>,
+    pub followers: Vec<String>,
+    pub quorum: usize,
+    pub token: Option<String>,
+    pub audit: Arc<AuditLog>,
+    pub rate: Arc<RateLimiter>,
+    pub client: Arc<Client>,
+    pub tls: Option<Arc<ServerConfig>>,
 }
 
 fn is_write_op(op: &str) -> bool {
@@ -76,23 +135,49 @@ fn wrap_raw(mut response: Value) -> Value {
     response
 }
 
+/// Compare two byte strings without leaking where they differ.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (left, right) in a.iter().zip(b.iter()) {
+        diff |= left ^ right;
+    }
+    diff == 0
+}
+
 /// Send one JSON request line to a node and read one JSON response line.
-pub fn rpc(addr: &str, request: &Value, read_timeout_secs: u64) -> Result<Value, String> {
-    let mut stream =
-        TcpStream::connect(addr).map_err(|error| format!("connect {addr}: {error}"))?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(30)))
-        .map_err(|error| error.to_string())?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(read_timeout_secs)))
-        .map_err(|error| error.to_string())?;
-    let line = serde_json::to_string(request).map_err(|error| error.to_string())?;
+/// The client's token is attached to the request and TLS is used when the
+/// client has a CA config.
+pub fn rpc(client: &Client, addr: &str, request: &Value, read_timeout_secs: u64) -> Result<Value, String> {
+    let mut request = request.clone();
+    if let Some(token) = &client.token {
+        if let Some(object) = request.as_object_mut() {
+            object.insert("token".to_string(), Value::String(token.clone()));
+        }
+    }
+    let mut stream: Box<dyn ReadWrite> = match &client.tls {
+        Some(config) => Box::new(tls::connect(addr, Arc::clone(config), read_timeout_secs)?),
+        None => {
+            let stream =
+                TcpStream::connect(addr).map_err(|error| format!("connect {addr}: {error}"))?;
+            stream
+                .set_write_timeout(Some(Duration::from_secs(30)))
+                .map_err(|error| error.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(read_timeout_secs)))
+                .map_err(|error| error.to_string())?;
+            Box::new(stream)
+        }
+    };
+    let line = serde_json::to_string(&request).map_err(|error| error.to_string())?;
     stream
         .write_all(line.as_bytes())
         .and_then(|_| stream.write_all(b"\n"))
         .and_then(|_| stream.flush())
         .map_err(|error| format!("send to {addr}: {error}"))?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
+    let mut reader = BufReader::new(stream);
     let mut reply = String::new();
     reader
         .read_line(&mut reply)
@@ -103,8 +188,8 @@ pub fn rpc(addr: &str, request: &Value, read_timeout_secs: u64) -> Result<Value,
     serde_json::from_str(reply.trim()).map_err(|error| format!("bad JSON from {addr}: {error}"))
 }
 
-fn rpc_result(addr: &str, request: &Value, timeout_secs: u64) -> Result<Value, String> {
-    let response = rpc(addr, request, timeout_secs)?;
+fn rpc_result(client: &Client, addr: &str, request: &Value, timeout_secs: u64) -> Result<Value, String> {
+    let response = rpc(client, addr, request, timeout_secs)?;
     if response.get("ok").and_then(Value::as_bool) == Some(true) {
         Ok(response.get("result").cloned().unwrap_or(Value::Null))
     } else {
@@ -117,7 +202,7 @@ fn rpc_result(addr: &str, request: &Value, timeout_secs: u64) -> Result<Value, S
 }
 
 fn install_snapshot_from_leader(runtime: &Runtime, leader: &str) -> Result<(), String> {
-    let reply = rpc_result(leader, &json!({"op": "_sync"}), 180)?;
+    let reply = rpc_result(&runtime.client, leader, &json!({"op": "_sync"}), 180)?;
     let snapshot_value = reply
         .get("snapshot")
         .cloned()
@@ -164,31 +249,35 @@ fn startup_sync(runtime: &Runtime) -> Result<(), String> {
     ))
 }
 
-pub fn run_server(
-    store: Arc<Mutex<Storage>>,
-    role: Role,
-    listen: &str,
-    leader: Option<String>,
-    followers: Vec<String>,
-    quorum: usize,
-) -> Result<(), String> {
+pub fn run_server(store: Arc<Mutex<Storage>>, options: ServerOptions) -> Result<(), String> {
     let runtime = Arc::new(Runtime {
         store,
-        role,
-        leader,
-        followers,
-        quorum: quorum.max(1),
+        role: options.role,
+        leader: options.leader,
+        followers: options.followers,
+        quorum: options.quorum.max(1),
         write_lock: Arc::new(Mutex::new(())),
+        token: options.token,
+        audit: options.audit,
+        rate: options.rate,
+        client: options.client,
+        tls: options.tls,
     });
     startup_sync(&runtime)?;
-    let listener = TcpListener::bind(listen).map_err(|error| format!("bind {listen}: {error}"))?;
-    eprintln!("foodienod-db {} listening on {listen}", role.as_str());
+    let listener =
+        TcpListener::bind(&options.listen).map_err(|error| format!("bind {}: {error}", options.listen))?;
+    eprintln!("foodienod-db {} listening on {}{}", runtime.role.as_str(), options.listen, if runtime.tls.is_some() { " (TLS)" } else { "" });
+    serve_listener(listener, runtime)
+}
+
+/// Accept connections on an already bound listener until it fails.
+pub fn serve_listener(listener: TcpListener, runtime: Arc<Runtime>) -> Result<(), String> {
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
                 let runtime = Arc::clone(&runtime);
                 thread::spawn(move || {
-                    if let Err(error) = handle_connection(stream, &runtime) {
+                    if let Err(error) = serve_connection(stream, &runtime) {
                         eprintln!("connection error: {error}");
                     }
                 });
@@ -199,10 +288,30 @@ pub fn run_server(
     Ok(())
 }
 
-fn handle_connection(mut stream: TcpStream, runtime: &Runtime) -> Result<(), String> {
+fn serve_connection(stream: TcpStream, runtime: &Arc<Runtime>) -> Result<(), String> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(180)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(180)));
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
+    let peer = stream
+        .peer_addr()
+        .map_err(|error| format!("peer address: {error}"))?;
+    let io: Box<dyn ReadWrite> = match &runtime.tls {
+        Some(config) => {
+            let tls = tls::wrap_server(stream, config)?;
+            let _ = tls.sock.set_read_timeout(Some(Duration::from_secs(180)));
+            let _ = tls.sock.set_write_timeout(Some(Duration::from_secs(180)));
+            Box::new(tls)
+        }
+        None => Box::new(stream),
+    };
+    handle_connection(io, peer, runtime)
+}
+
+fn handle_connection(
+    stream: Box<dyn ReadWrite>,
+    peer: SocketAddr,
+    runtime: &Runtime,
+) -> Result<(), String> {
+    let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader
         .read_line(&mut line)
@@ -211,10 +320,11 @@ fn handle_connection(mut stream: TcpStream, runtime: &Runtime) -> Result<(), Str
         return Ok(());
     }
     let response = match serde_json::from_str::<Value>(line.trim()) {
-        Ok(request) => wrap_raw(dispatch(runtime, &request)),
+        Ok(request) => wrap_raw(dispatch(runtime, &request, peer)),
         Err(error) => json!({"ok": false, "error": format!("bad request JSON: {error}")}),
     };
     let reply = serde_json::to_string(&response).map_err(|error| error.to_string())?;
+    let mut stream = reader.into_inner();
     stream
         .write_all(reply.as_bytes())
         .and_then(|_| stream.write_all(b"\n"))
@@ -222,8 +332,29 @@ fn handle_connection(mut stream: TcpStream, runtime: &Runtime) -> Result<(), Str
         .map_err(|error| error.to_string())
 }
 
-fn dispatch(runtime: &Runtime, request: &Value) -> Value {
+fn dispatch(runtime: &Runtime, request: &Value, peer: SocketAddr) -> Value {
     let op = request.get("op").and_then(Value::as_str).unwrap_or("");
+    let peer_ip = peer.ip().to_string();
+    match runtime.rate.allow(peer.ip()) {
+        crate::rate::Decision::Allowed => {}
+        crate::rate::Decision::Limited { first } => {
+            if first {
+                runtime
+                    .audit
+                    .log("rate_limited", json!({"proto": "tcp", "op": op, "peer": peer_ip}));
+            }
+            return json!({"ok": false, "error": "rate limit exceeded; try again later"});
+        }
+    }
+    if let Some(expected) = &runtime.token {
+        let given = request.get("token").and_then(Value::as_str).unwrap_or("");
+        if !constant_time_eq(given.as_bytes(), expected.as_bytes()) {
+            runtime
+                .audit
+                .log("auth_failed", json!({"op": op, "peer": peer_ip}));
+            return json!({"ok": false, "error": "unauthorized"});
+        }
+    }
     match op {
         "_sync" => {
             let store = match runtime.store.lock() {
@@ -231,6 +362,9 @@ fn dispatch(runtime: &Runtime, request: &Value) -> Value {
                 Err(_) => return wrap(Err("store lock poisoned".into())),
             };
             let snapshot = store.snapshot();
+            runtime
+                .audit
+                .log("snapshot_served", json!({"seq": snapshot.seq, "peer": peer_ip}));
             response_ok(json!({"result": {"snapshot": snapshot}}))
         }
         "_install_snapshot" => {
@@ -242,7 +376,12 @@ fn dispatch(runtime: &Runtime, request: &Value) -> Value {
                         Err(_) => return wrap(Err("store lock poisoned".into())),
                     };
                     match store.install_snapshot(snapshot) {
-                        Ok(()) => response_ok(json!({"result": {"installed": true, "seq": seq}})),
+                        Ok(()) => {
+                            runtime
+                                .audit
+                                .log("snapshot_installed", json!({"seq": seq, "peer": peer_ip}));
+                            response_ok(json!({"result": {"installed": true, "seq": seq}}))
+                        }
                         Err(error) => wrap(Err(error.to_string())),
                     }
                 }
@@ -254,7 +393,7 @@ fn dispatch(runtime: &Runtime, request: &Value) -> Value {
             let Some(leader) = runtime.leader.as_deref() else {
                 return json!({"ok": false, "error": "follower has no leader address configured"});
             };
-            match rpc(leader, request, 180) {
+            match rpc(&runtime.client, leader, request, 180) {
                 Ok(response) => response,
                 Err(error) => {
                     json!({"ok": false, "error": format!("forward to leader failed: {error}")})
@@ -269,6 +408,9 @@ fn dispatch(runtime: &Runtime, request: &Value) -> Value {
                 "leader": runtime.leader,
                 "followers": runtime.followers,
                 "quorum": runtime.quorum,
+                "tls": runtime.tls.is_some(),
+                "auth": runtime.token.is_some(),
+                "audit": runtime.audit.is_enabled(),
             }}))
         }
         "stats" => with_store(runtime, |store| Ok(json!(store.stats()))),
@@ -323,8 +465,27 @@ fn dispatch(runtime: &Runtime, request: &Value) -> Value {
                 json!({"ok": false, "error": "writes must go to the leader"})
             } else {
                 match handle_write(runtime, op, request) {
-                    Ok(result) => response_ok(json!({"result": result})),
-                    Err(error) => json!({"ok": false, "error": error}),
+                    Ok(result) => {
+                        runtime.audit.log(
+                            "write",
+                            json!({
+                                "op": op,
+                                "ok": true,
+                                "seq": result.get("seq"),
+                                "ops": result.get("ops"),
+                                "replicas": result.get("replicas"),
+                                "peer": peer_ip,
+                            }),
+                        );
+                        response_ok(json!({"result": result}))
+                    }
+                    Err(error) => {
+                        runtime.audit.log(
+                            "write",
+                            json!({"op": op, "ok": false, "error": error, "peer": peer_ip}),
+                        );
+                        json!({"ok": false, "error": error})
+                    }
                 }
             }
         }
@@ -406,7 +567,7 @@ fn plan_write(
 
 fn replicate_to_follower(runtime: &Runtime, follower: &str, batch: &Batch) -> Result<(), String> {
     let append = json!({"op": "_append", "batch": batch});
-    let first = rpc(follower, &append, 60)?;
+    let first = rpc(&runtime.client, follower, &append, 60)?;
     if first.get("ok").and_then(Value::as_bool) == Some(true) {
         return Ok(());
     }
@@ -426,6 +587,7 @@ fn replicate_to_follower(runtime: &Runtime, follower: &str, batch: &Batch) -> Re
         store.snapshot()
     };
     let installed = rpc(
+        &runtime.client,
         follower,
         &json!({"op": "_install_snapshot", "snapshot": snapshot}),
         180,
@@ -439,7 +601,7 @@ fn replicate_to_follower(runtime: &Runtime, follower: &str, batch: &Batch) -> Re
                 .unwrap_or("unknown")
         ));
     }
-    let retry = rpc(follower, &append, 60)?;
+    let retry = rpc(&runtime.client, follower, &append, 60)?;
     if retry.get("ok").and_then(Value::as_bool) == Some(true) {
         Ok(())
     } else {
@@ -472,7 +634,7 @@ fn handle_write(runtime: &Runtime, op: &str, request: &Value) -> Result<Value, S
     let mut acks = 0usize;
     let mut errors = Vec::new();
     if required_followers > 0 {
-        // A write that only touches one node? No, replicate to every follower.
+        // Replicate to every follower; commit needs a majority (quorum).
         for follower in &runtime.followers {
             match replicate_to_follower(runtime, follower, &batch) {
                 Ok(()) => acks += 1,
@@ -498,4 +660,156 @@ fn handle_write(runtime: &Runtime, op: &str, request: &Value) -> Result<Value, S
         "followers": runtime.followers.len(),
         "errors": errors,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::AuditLog;
+    use crate::rate::{Decision, RateLimiter};
+    use crate::store::{Dish, IngredientLine};
+    use crate::tls;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_dir() -> std::path::PathBuf {
+        let id = NEXT_DIR.fetch_add(1, Ordering::SeqCst);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "foodienod-server-unit-{}-{nanos}-{id}",
+            std::process::id()
+        ))
+    }
+
+    fn dish(id: &str, name: &str) -> Dish {
+        Dish {
+            id: id.to_string(),
+            slug: id.to_string(),
+            name: name.to_string(),
+            cuisine: "Test".to_string(),
+            meal: "Dinner".to_string(),
+            category: "Dinner".to_string(),
+            emoji: "🍲".to_string(),
+            country: "Testland".to_string(),
+            origin: "Test kitchen".to_string(),
+            description: "A test dish.".to_string(),
+            story: "A test story.".to_string(),
+            ingredients: vec![
+                IngredientLine {
+                    name: "tomato".to_string(),
+                    label: "Tomato".to_string(),
+                    amount: "1".to_string(),
+                },
+                IngredientLine {
+                    name: "basil".to_string(),
+                    label: "Basil".to_string(),
+                    amount: "1".to_string(),
+                },
+            ],
+            steps: vec!["Cook it.".to_string()],
+            tags: vec!["Test".to_string()],
+            time: "10 min".to_string(),
+            difficulty: "Easy".to_string(),
+            servings: 2,
+            image_url: String::new(),
+            source: "user".to_string(),
+            source_id: id.to_string(),
+            source_url: String::new(),
+            license: "test".to_string(),
+            metadata: serde_json::json!({}),
+        }
+    }
+
+    #[test]
+    fn tls_token_auth_audit_and_rate_limits_work() {
+        // Test PKI: a cluster CA and one node certificate for 127.0.0.1.
+        let ca_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ca.pem");
+        let cert_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/node.pem");
+        let key_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/node.key");
+        let dir = temp_dir();
+        fs::create_dir_all(&dir).unwrap();
+        let audit_path = dir.join("audit.log");
+        let store = Arc::new(Mutex::new(Storage::open(dir.join("data"), 0).unwrap()));
+        let audit = Arc::new(AuditLog::open(&audit_path).unwrap());
+        let token = "test-token-0123456789";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let runtime = Arc::new(Runtime {
+            store,
+            role: Role::Leader,
+            leader: None,
+            followers: Vec::new(),
+            quorum: 1,
+            write_lock: Arc::new(Mutex::new(())),
+            token: Some(token.to_string()),
+            audit: Arc::clone(&audit),
+            rate: Arc::new(RateLimiter::new(50, Duration::from_secs(10))),
+            client: Arc::new(Client::plain(Some(token.to_string()))),
+            tls: Some(tls::load_server_config(&cert_path, &key_path).unwrap()),
+        });
+        let server_runtime = Arc::clone(&runtime);
+        thread::spawn(move || serve_listener(listener, server_runtime));
+
+        // 1. TLS with the right CA and no token: rejected and audited.
+        let client = Client::new(Some(&ca_path), None).unwrap();
+        let reply = rpc(&client, &addr, &json!({"op": "health"}), 5).unwrap();
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "unauthorized");
+
+        // 2. TLS with the right CA and the token: health and write work.
+        let client = Client::new(Some(&ca_path), Some(token.to_string())).unwrap();
+        let reply = rpc(&client, &addr, &json!({"op": "health"}), 5).unwrap();
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["result"]["tls"], true);
+        assert_eq!(reply["result"]["auth"], true);
+        assert_eq!(reply["result"]["audit"], true);
+        let reply = rpc(
+            &client,
+            &addr,
+            &json!({"op": "put_dish", "dish": dish("test-one", "Test One")}),
+            5,
+        )
+        .unwrap();
+        assert_eq!(reply["ok"], true, "write reply: {reply}");
+        assert_eq!(reply["result"]["seq"], 1);
+        let reply = rpc(
+            &client,
+            &addr,
+            &json!({"op": "get_dish", "id": "test-one"}),
+            5,
+        )
+        .unwrap();
+        assert_eq!(reply["result"]["name"], "Test One");
+
+        // 3. A wrong token is rejected.
+        let bad = Client::new(Some(&ca_path), Some("wrong".to_string())).unwrap();
+        let reply = rpc(&bad, &addr, &json!({"op": "delete_dish", "id": "test-one"}), 5).unwrap();
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "unauthorized");
+
+        // 4. A client that does not trust the CA cannot connect over TLS.
+        let other_ca = Client::plain(Some(token.to_string()));
+        let reply = rpc(&other_ca, &addr, &json!({"op": "health"}), 5);
+        assert!(reply.is_err(), "plain client must not talk to a TLS node");
+
+        let text = fs::read_to_string(&audit_path).unwrap();
+        assert!(text.contains("\"event\":\"auth_failed\""), "audit: {text}");
+        assert!(text.contains("\"event\":\"write\""), "audit: {text}");
+        assert!(text.contains("\"op\":\"put_dish\""), "audit: {text}");
+
+        // 5. Rate limiter rejects a remote address after its budget.
+        let limiter = RateLimiter::new(2, Duration::from_secs(10));
+        let remote = "100.64.0.9".parse().unwrap();
+        assert_eq!(limiter.allow(remote), Decision::Allowed);
+        assert_eq!(limiter.allow(remote), Decision::Allowed);
+        assert_eq!(limiter.allow(remote), Decision::Limited { first: true });
+        drop(audit);
+        fs::remove_dir_all(&dir).ok();
+    }
 }

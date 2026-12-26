@@ -3,14 +3,25 @@
 //! Run `foodienod-db --help` for the command list. Operations that need a
 //! running cluster use `--endpoint host:port` (default 127.0.0.1:7101);
 //! `import --data-dir` and `snapshot` work directly on one data directory.
+//!
+//! Security flags (DB-08):
+//! - `--tls-ca FILE` (or env `FOODIENOD_TLS_CA`): verify the node certificate
+//!   with the cluster CA and connect over TLS. Use the same flag on `serve` so
+//!   peer nodes are verified.
+//! - `--token-file FILE` (or env `FOODIENOD_TOKEN`): token attached to every
+//!   request. `serve` also uses it to require a token from every caller.
 
+use foodienod_db::audit::AuditLog;
 use foodienod_db::http;
-use foodienod_db::server::{rpc, run_server, Role};
+use foodienod_db::rate::{RateLimiter, HTTP_RATE_LIMIT, RATE_WINDOW, TCP_RATE_LIMIT};
+use foodienod_db::server::{rpc, run_server, Client, Role, ServerOptions};
 use foodienod_db::store::{Catalog, Dish, Storage};
+use foodienod_db::tls;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::net::TcpListener;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -22,6 +33,7 @@ fn usage() -> &'static str {
 \n\
 Start nodes:\n\
   foodienod-db serve --role leader|follower --listen ADDR --data-dir DIR [--leader ADDR] [--followers A,B] [--cluster-size N] [--snapshot-every N] [--http-listen ADDR]\n\
+                     [--tls-cert FILE --tls-key FILE --tls-ca FILE] [--token-file FILE] [--audit-log FILE]\n\
 \n\
 Data:\n\
   foodienod-db import --catalog FILE (--endpoint ADDR | --data-dir DIR) [--max-dishes N]\n\
@@ -39,12 +51,15 @@ Read:\n\
   foodienod-db match KEY [KEY ...] [--limit N] [--endpoint ADDR]\n\
   foodienod-db search QUERY [--limit N] [--endpoint ADDR]\n\
 \n\
+Security flags for node commands: --tls-ca FILE (or FOODIENOD_TLS_CA), --token-file FILE (or FOODIENOD_TOKEN).\n\
+\n\
 Examples:\n\
   foodienod-db serve --role leader --listen 127.0.0.1:7101 --data-dir .data/cluster/node1 --followers 127.0.0.1:7102,127.0.0.1:7103 --http-listen 127.0.0.1:7104\n\
   foodienod-db import --catalog data/catalog/catalog.json --endpoint 127.0.0.1:7101\n\
   curl 'http://127.0.0.1:7104/api/graph?limit=16'\n\
-  foodienod-db match tomato basil --endpoint 127.0.0.1:7102\n\
-  foodienod-db search \"miso soup\" --endpoint 127.0.0.1:7103\n"
+  foodienod-db match tomato basil --endpoint 127.0.0.1:7102 --tls-ca ca.crt --token-file token\n\
+  foodienod-db search \"miso soup\" --endpoint 127.0.0.1:7103 --tls-ca ca.crt --token-file token\n\
+"
 }
 
 fn parse_args(args: &[String]) -> (HashMap<String, String>, Vec<String>) {
@@ -73,8 +88,37 @@ fn endpoint(flags: &HashMap<String, String>) -> String {
     flag(flags, "endpoint").unwrap_or_else(|| DEFAULT_ENDPOINT.to_string())
 }
 
-fn rpc_result(endpoint: &str, request: &Value) -> Result<Value, String> {
-    let response = rpc(endpoint, request, 240)?;
+fn token_from(flags: &HashMap<String, String>) -> Result<Option<String>, String> {
+    if let Some(path) = flag(flags, "token-file") {
+        let raw = fs::read_to_string(&path).map_err(|error| format!("read token file {path}: {error}"))?;
+        let token = raw.trim().to_string();
+        if token.is_empty() {
+            return Err(format!("token file {path} is empty"));
+        }
+        return Ok(Some(token));
+    }
+    match std::env::var("FOODIENOD_TOKEN") {
+        Ok(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_string())),
+        _ => Ok(None),
+    }
+}
+
+fn ca_from(flags: &HashMap<String, String>) -> Option<String> {
+    flag(flags, "tls-ca").or_else(|| {
+        std::env::var("FOODIENOD_TLS_CA")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    })
+}
+
+fn client_from(flags: &HashMap<String, String>) -> Result<Client, String> {
+    let token = token_from(flags)?;
+    let ca = ca_from(flags);
+    Client::new(ca.as_deref().map(Path::new), token)
+}
+
+fn rpc_result(client: &Client, endpoint: &str, request: &Value) -> Result<Value, String> {
+    let response = rpc(client, endpoint, request, 240)?;
     if response.get("ok").and_then(Value::as_bool) == Some(true) {
         Ok(response.get("result").cloned().unwrap_or(Value::Null))
     } else {
@@ -115,7 +159,9 @@ fn run_import(flags: &HashMap<String, String>) -> Result<(), String> {
     );
 
     if let Some(endpoint) = flag(flags, "endpoint") {
+        let client = client_from(flags)?;
         let reply = rpc_result(
+            &client,
             &endpoint,
             &json!({"op": "put_ingredients", "ingredients": catalog.ingredients}),
         )?;
@@ -125,14 +171,14 @@ fn run_import(flags: &HashMap<String, String>) -> Result<(), String> {
         );
         let mut done = 0usize;
         for chunk in dishes.chunks(IMPORT_CHUNK) {
-            rpc_result(&endpoint, &json!({"op": "put_dishes", "dishes": chunk}))
+            rpc_result(&client, &endpoint, &json!({"op": "put_dishes", "dishes": chunk}))
                 .map_err(|error| format!("import failed after {done} dishes: {error}"))?;
             done += chunk.len();
             if done % 500 < IMPORT_CHUNK || done == total_dishes {
                 eprintln!("imported {done}/{total_dishes} dishes");
             }
         }
-        let stats = rpc_result(&endpoint, &json!({"op": "stats"}))?;
+        let stats = rpc_result(&client, &endpoint, &json!({"op": "stats"}))?;
         print_json(&stats)?;
     } else {
         let data_dir = flag(flags, "data-dir").ok_or("import needs --endpoint or --data-dir")?;
@@ -194,6 +240,35 @@ fn run_serve(flags: &HashMap<String, String>) -> Result<(), String> {
     if role == Role::Follower && leader.is_none() {
         return Err("follower needs --leader ADDR".into());
     }
+
+    // TLS: cert + key enable it on both listeners; the CA verifies peer nodes.
+    let tls_cert = flag(flags, "tls-cert");
+    let tls_key = flag(flags, "tls-key");
+    let tls_ca = flag(flags, "tls-ca");
+    let tls_config = match (tls_cert.as_deref(), tls_key.as_deref()) {
+        (Some(cert), Some(key)) => Some(tls::load_server_config(Path::new(cert), Path::new(key))?),
+        (None, None) => None,
+        _ => return Err("serve needs both --tls-cert and --tls-key, or neither".into()),
+    };
+    if tls_config.is_some() && tls_ca.is_none() {
+        return Err("serve with TLS needs --tls-ca FILE to verify peer nodes".into());
+    }
+
+    // Token auth for the TCP protocol.
+    let token = token_from(flags)?;
+    if token.is_none() {
+        eprintln!("warning: no --token-file; every TCP command is accepted without a token");
+    }
+
+    // Audit log.
+    let audit = match flag(flags, "audit-log") {
+        Some(path) => Arc::new(AuditLog::open(Path::new(&path))?),
+        None => {
+            eprintln!("warning: no --audit-log; writes and auth failures are not recorded to a file");
+            Arc::new(AuditLog::disabled())
+        }
+    };
+
     let store = Storage::open(&data_dir, snapshot_every).map_err(|error| error.to_string())?;
     eprintln!(
         "opening {} ({} nodes total, write quorum {})",
@@ -202,17 +277,50 @@ fn run_serve(flags: &HashMap<String, String>) -> Result<(), String> {
         quorum
     );
     let store = Arc::new(Mutex::new(store));
-    if let Some(http_listen) = flag(&flags, "http-listen") {
+
+    let client = Arc::new(Client::new(tls_ca.as_deref().map(Path::new), token.clone())?);
+    let http_rate = Arc::new(RateLimiter::new(HTTP_RATE_LIMIT, RATE_WINDOW));
+    let http_auth_enabled = token.is_some();
+
+    if let Some(http_listen) = flag(flags, "http-listen") {
         let listener = TcpListener::bind(&http_listen)
             .map_err(|error| format!("bind http {http_listen}: {error}"))?;
-        eprintln!("foodienod-db read API listening on http://{http_listen}");
+        let scheme = if tls_config.is_some() { "https" } else { "http" };
+        eprintln!("foodienod-db read API listening on {scheme}://{http_listen}");
         let http_store = Arc::clone(&store);
-        thread::spawn(move || http::serve(listener, http_store));
+        let http_tls = tls_config.clone();
+        let http_audit = Arc::clone(&audit);
+        thread::spawn(move || {
+            http::serve(
+                listener,
+                http_store,
+                http_tls,
+                http_rate,
+                http_audit,
+                http_auth_enabled,
+            )
+        });
     }
-    run_server(store, role, &listen, leader, followers, quorum)
+
+    run_server(
+        store,
+        ServerOptions {
+            role,
+            listen,
+            leader,
+            followers,
+            quorum,
+            token,
+            audit,
+            rate: Arc::new(RateLimiter::new(TCP_RATE_LIMIT, RATE_WINDOW)),
+            client,
+            tls: tls_config,
+        },
+    )
 }
 
 fn run() -> Result<(), String> {
+    tls::install_provider();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(command) = args.first() else {
         print!("{}", usage());
@@ -240,37 +348,53 @@ fn run() -> Result<(), String> {
             let bytes = fs::read(path).map_err(|error| format!("read {path}: {error}"))?;
             let dish: Dish =
                 serde_json::from_slice(&bytes).map_err(|error| format!("parse dish: {error}"))?;
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "put_dish", "dish": dish}),
             )?)
         }
         "delete-dish" => {
             let id = positional.first().ok_or("delete-dish needs ID")?;
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "delete_dish", "id": id}),
             )?)
         }
-        "health" => print_json(&rpc_result(&endpoint(&flags), &json!({"op": "health"}))?),
-        "stats" => print_json(&rpc_result(&endpoint(&flags), &json!({"op": "stats"}))?),
+        "health" => {
+            let client = client_from(&flags)?;
+            print_json(&rpc_result(&client, &endpoint(&flags), &json!({"op": "health"}))?)
+        }
+        "stats" => {
+            let client = client_from(&flags)?;
+            print_json(&rpc_result(&client, &endpoint(&flags), &json!({"op": "stats"}))?)
+        }
         "get-ingredient" => {
             let key = positional.first().ok_or("get-ingredient needs KEY")?;
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "get_ingredient", "key": key}),
             )?)
         }
         "get-dish" => {
             let id = positional.first().ok_or("get-dish needs ID")?;
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "get_dish", "id": id}),
             )?)
         }
         "metadata" => {
             let id = positional.first().ok_or("metadata needs ID")?;
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "metadata", "id": id}),
             )?)
@@ -283,7 +407,9 @@ fn run() -> Result<(), String> {
             let limit: usize = flag(&flags, "limit")
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(50);
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "neighbors", "kind": kind, "id": id, "limit": limit}),
             )?)
@@ -295,7 +421,9 @@ fn run() -> Result<(), String> {
             let limit: usize = flag(&flags, "limit")
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(20);
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "match", "keys": positional, "limit": limit}),
             )?)
@@ -305,7 +433,9 @@ fn run() -> Result<(), String> {
             let limit: usize = flag(&flags, "limit")
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(20);
+            let client = client_from(&flags)?;
             print_json(&rpc_result(
+                &client,
                 &endpoint(&flags),
                 &json!({"op": "search", "query": query, "limit": limit}),
             )?)
