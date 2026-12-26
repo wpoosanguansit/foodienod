@@ -11,7 +11,11 @@ LOGS="$BASE/logs"
 LEADER="127.0.0.1:7101"
 NODE2="127.0.0.1:7102"
 NODE3="127.0.0.1:7103"
+HTTP1="127.0.0.1:7104"
+HTTP2="127.0.0.1:7105"
+HTTP3="127.0.0.1:7106"
 PORTS=("$LEADER" "$NODE2" "$NODE3")
+HTTP_PORTS=("$HTTP1" "$HTTP2" "$HTTP3")
 
 build_if_needed() {
   if [ ! -x "$BIN" ]; then
@@ -77,14 +81,14 @@ start_node() {
 up() {
   build_if_needed
   mkdir -p "$BASE" "$LOGS"
-  start_node 1 leader "$LEADER" --followers "$NODE2,$NODE3" --cluster-size 3 --snapshot-every 1000
+  start_node 1 leader "$LEADER" --followers "$NODE2,$NODE3" --cluster-size 3 --snapshot-every 1000 --http-listen "$HTTP1"
   if ! wait_health "$LEADER"; then
     echo "leader did not become healthy; see $LOGS/node1.log" >&2
     tail -20 "$LOGS/node1.log" >&2 || true
     exit 1
   fi
-  start_node 2 follower "$NODE2" --leader "$LEADER" --snapshot-every 1000
-  start_node 3 follower "$NODE3" --leader "$LEADER" --snapshot-every 1000
+  start_node 2 follower "$NODE2" --leader "$LEADER" --snapshot-every 1000 --http-listen "$HTTP2"
+  start_node 3 follower "$NODE3" --leader "$LEADER" --snapshot-every 1000 --http-listen "$HTTP3"
   for addr in "$NODE2" "$NODE3"; do
     # A follower may replay its WAL and pull a full snapshot before it listens.
     if ! wait_health "$addr" 240; then
@@ -93,6 +97,7 @@ up() {
     fi
   done
   echo "cluster is up: leader $LEADER, followers $NODE2 and $NODE3"
+  echo "read API: http://$HTTP1, http://$HTTP2, http://$HTTP3 (loopback only)"
   echo "data directories: $BASE/node1, $BASE/node2, $BASE/node3"
 }
 
@@ -126,7 +131,7 @@ status() {
   for index in 1 2 3; do
     local addr="${PORTS[$((index - 1))]}"
     if health "$addr"; then
-      echo "node$index $addr:"
+      echo "node$index $addr (HTTP http://${HTTP_PORTS[$((index - 1))]}):"
       "$BIN" health --endpoint "$addr"
       "$BIN" stats --endpoint "$addr" | grep -E '"(dishes|ingredients|links|seq|lastBatchId)"' || true
     else

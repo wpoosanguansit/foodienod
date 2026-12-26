@@ -6,18 +6,19 @@ This is the execution plan for Foodienod. It separates what is done in the proto
 
 **Status: BLOCKED for external distribution. Ready to import.**
 
-What was checked on 2026-12-25:
+What was checked on 2026-12-25 (rechecked after P-032 and P-033):
 
-- Task-board CLIs: `linear`, `trello`, `notion`, `asana`, `clickup`, and `jira` were not installed on this machine.
-- `gh` is installed at `/opt/homebrew/bin/gh`. At first `gh` was not logged in. In P-015 the user logged in and the repository `https://github.com/wpoosanguansit/foodienod` was pushed. No task board was named or connected yet, so tasks are still not distributed.
-- Rex is online with three terminal sessions: `amber-marsh`, `dusty-reef`, and `Tutor` (this session). They are terminal workspaces, not task boards. Nothing was posted into them, so unrelated work was not changed.
+- Task-board CLIs: `linear`, `trello`, `notion`, `asana`, `clickup`, and `jira` are not installed on this machine. No task-board service listens on a local port.
+- `gh` is installed at `/opt/homebrew/bin/gh` and is logged in as `wpoosanguansit`. The token has `gist`, `read:org`, and `repo` scopes only; `gh project list` fails with “missing required scopes [read:project]”. No GitHub Project board is connected to this session.
+- Rex is online with three terminal sessions: `amber-marsh`, `dusty-reef`, and `Tutor` (this session). They are terminal workspaces, not task boards. Rex actions are tutor/system actions. Nothing was posted into them, so unrelated work was not changed.
 - No task-board tool is exposed in this Freebuff session.
+- A task board is not a compute host: it cannot run the Rust database. Local `npm run db:up` remains the run path; remote hosting is OPS-05 (Backlog) and needs a real compute host, TLS, volumes, and auth.
 
 What is ready instead:
 
-- **`doc/board-tasks.csv`** has 44 data rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV. Rows REC-01 to REC-04 come from the P-024 submission spec (`doc/recipe-submission-spec.md`); rows DB-01 to DB-09 come from the P-025 to P-029 database work (`doc/database-guide.md`).
+- **`doc/board-tasks.csv`** has 50 data rows with columns `id, title, lane, priority, owner_role, estimate, depends_on, acceptance, status, source_prompt`. Import it into GitHub Projects, Linear, Trello, Jira, Asana, ClickUp, or another board that supports CSV. Rows REC-01 to REC-04 come from the P-024 submission spec; rows DB-01 to DB-09 come from the P-025 to P-029 database work; rows API-01 to API-04 come from the P-031 database graph integration; OPS-04 tracks board distribution and OPS-05 tracks remote database hosting (P-032, P-033).
 - Lanes used: **Done**, **Blocked**, **Backlog**, **Ready**, **In Progress**, **Review**. Current rows use Done, Blocked, and Backlog.
-- To finish R20 and R42, connect or authenticate a board and either import the CSV or paste the rows from this plan. The only missing information is which board(s) and the team/project ID.
+- To finish R20, R42, and R48, connect or authenticate a board and either import the CSV or paste the rows from this plan. The missing information is which board(s), the team/project ID, and a token with `project` scope for GitHub Projects.
 
 ## Phases
 
@@ -25,7 +26,7 @@ What is ready instead:
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Capture P-001 to P-030 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
+| 1 | Capture P-001 to P-033 verbatim and extract requirements | Product / documentation | `doc/requirements.md` | Done |
 | 2 | Log decisions in prompt order | Product / engineering | `doc/thinking-log.md`, `doc/decisions.md` | Done |
 | 3 | Make every assumption explicit | Product / engineering | `doc/assumptions.md` | Done |
 
@@ -106,22 +107,33 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 46 | Production hardening: TLS/auth, 3+ failure domains, automatic failover, backups, load test, image CDN (DB-08) | SRE / security | Step 41, Step 43 | Multi-zone cluster survives one zone loss; restore drill and load test recorded | Backlog |
 | 47 | Audit every picture URL and image license; build an image rights manifest (DB-09) | Trust & safety / data | Step 42 | Every image URL has verified status, source, license, and fallback | Backlog |
 
+### Phase 7 — Use the Rust database for the browser graph (P-031 to P-033)
+
+| Step | Task | Owner role | Depends on | Acceptance | Status |
+| --- | --- | --- | --- | --- | --- |
+| 48 | Add the read-only HTTP API and the ordered `R` source index; fix missing-key B-tree delete (API-01, API-03) | Database engineer | Step 40 | `/api/graph`, `/api/health`, `/api/dish`, `/api/ingredient`; loopback CORS; 14 Rust tests; delete of a missing key leaves the tree unchanged | Done |
+| 49 | Wire the Graph tab and graph recipe dialog to the database API with local-recipe merge and offline fallback (API-02) | Frontend | Step 48 | Graph shows 16 dishes / 78 ingredients / 119 links and totals 8,771 / 1,003; DB dish recipe, Show on the graph, pairing, drag, mobile, cache v8 pass | Done |
+| 50 | Rebuild and reimport the cluster with the new index; verify replicated put/delete and follower HTTP reads (API-03) | QA / DevOps | Step 48 | Fresh import 8,771 dishes at `seq 89`; put/delete `replicas 3`, all nodes `seq 91`; follower APIs return graph data | Done |
+| 51 | Document and verify the database graph integration (API-04) | Technical writer / QA | Step 49, Step 50 | P-031 to P-033, T-019/T-020, A-048–A-051, D-032–D-035, guide section 6.10, verification section 10, screenshot, commit/push | Done |
+| 52 | Find and post new work to any running task board (OPS-04) | Project management | Step 24 | Board tool/service available and API/DB tasks posted; if none, record the check and keep CSV ready | **Blocked** — no board running/connected; `gh` lacks `project` scope |
+| 53 | Host and run the database on a remote compute host with persistent storage, TLS, and auth (OPS-05) | Platform / SRE | Step 46, Step 52 | Chosen host; database containers/processes running with persistent volumes and HTTPS API; task board is not used as the host | Backlog |
+
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (24) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06 |
-| Blocked (1) | OPS-01 (board import) |
-| Backlog (19) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
+| Done (28) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, API-01, API-02, API-03, API-04 |
+| Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
+| Backlog (20) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08, DB-09 |
 
-Total: 44 data rows in `doc/board-tasks.csv`.
+Total: 50 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
-- **Tech lead / backend:** PLT-01, PLT-02, OPS-03; API wiring of the browser prototype to the Rust database.
-- **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08.
+- **Tech lead / backend:** PLT-01, PLT-02, OPS-03, OPS-05; API wiring of the rest of the browser prototype (search, feed, submissions) to the Rust database.
+- **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
-- **Technical writer / documentation:** DB-06, README and sequential logs.
+- **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
 - **Frontend / design:** UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.

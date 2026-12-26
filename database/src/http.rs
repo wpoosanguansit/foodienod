@@ -1,0 +1,497 @@
+//! Read-only HTTP API for the browser graph.
+//!
+//! The TCP JSON-lines port (7101-7103) is for the CLI and cluster peers.
+//! Browsers cannot speak raw TCP, so this module adds a small HTTP listener
+//! on 7104-7106 that reads the same local Storage and returns JSON with CORS
+//! headers for loopback web origins.
+
+use crate::store::{Dish, Storage};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+pub const DEFAULT_GRAPH_DISHES: usize = 16;
+pub const MAX_GRAPH_DISHES: usize = 24;
+
+pub fn serve(listener: TcpListener, store: Arc<Mutex<Storage>>) {
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let store = Arc::clone(&store);
+                thread::spawn(move || {
+                    if let Err(error) = handle_connection(stream, &store) {
+                        eprintln!("http connection error: {error}");
+                    }
+                });
+            }
+            Err(error) => eprintln!("http accept error: {error}"),
+        }
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, store: &Arc<Mutex<Storage>>) -> Result<(), String> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
+    let mut request_line = String::new();
+    reader
+        .read_line(&mut request_line)
+        .map_err(|error| error.to_string())?;
+    if request_line.trim().is_empty() {
+        return Ok(());
+    }
+    let parts: Vec<&str> = request_line.split_whitespace().collect();
+    if parts.len() < 2 {
+        return write_response(
+            &mut stream,
+            400,
+            &json!({"ok": false, "error": "bad HTTP request"}),
+            None,
+        );
+    }
+    let method = parts[0];
+    let target = parts[1];
+    let mut origin: Option<String> = None;
+    loop {
+        let mut header = String::new();
+        let read = reader
+            .read_line(&mut header)
+            .map_err(|error| error.to_string())?;
+        if read == 0 || header == "\r\n" || header == "\n" {
+            break;
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("origin") {
+                origin = Some(value.trim().to_string());
+            }
+        }
+        if header.len() > 8192 {
+            return write_response(
+                &mut stream,
+                400,
+                &json!({"ok": false, "error": "HTTP header too long"}),
+                origin.as_deref(),
+            );
+        }
+    }
+    let (status, body) = route(store, method, target);
+    write_response(&mut stream, status, &body, origin.as_deref())
+}
+
+fn route(store: &Arc<Mutex<Storage>>, method: &str, target: &str) -> (u16, Value) {
+    if method == "OPTIONS" {
+        return (204, Value::Null);
+    }
+    if method != "GET" {
+        return (
+            405,
+            json!({"ok": false, "error": "method not allowed; the browser API is read-only (GET)"}),
+        );
+    }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let params = parse_query(query);
+    match path {
+        "/api/health" => {
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            (
+                200,
+                json!({
+                    "ok": true,
+                    "service": "foodienod-db-http",
+                    "stats": store.stats(),
+                }),
+            )
+        }
+        "/api/graph" => {
+            let limit = params
+                .get("limit")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(DEFAULT_GRAPH_DISHES)
+                .clamp(1, MAX_GRAPH_DISHES);
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match build_graph_payload(&store, limit) {
+                Ok(payload) => (200, payload),
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
+        "/api/dish" => {
+            let Some(id) = params.get("id") else {
+                return (400, json!({"ok": false, "error": "dish needs ?id=DISH_ID"}));
+            };
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match store.get_dish(id) {
+                Ok(Some(dish)) => (200, json!({"ok": true, "dish": dish})),
+                Ok(None) => (
+                    404,
+                    json!({"ok": false, "error": format!("dish '{id}' not found")}),
+                ),
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
+        "/api/ingredient" => {
+            let Some(key) = params.get("key") else {
+                return (
+                    400,
+                    json!({"ok": false, "error": "ingredient needs ?key=INGREDIENT_KEY"}),
+                );
+            };
+            let store = match store.lock() {
+                Ok(store) => store,
+                Err(_) => return (500, json!({"ok": false, "error": "store lock poisoned"})),
+            };
+            match store.get_ingredient(key) {
+                Ok(Some(ingredient)) => (200, json!({"ok": true, "ingredient": ingredient})),
+                Ok(None) => (
+                    404,
+                    json!({"ok": false, "error": format!("ingredient '{key}' not found")}),
+                ),
+                Err(error) => (500, json!({"ok": false, "error": error})),
+            }
+        }
+        _ => (
+            404,
+            json!({
+                "ok": false,
+                "error": "unknown route; use /api/health, /api/graph, /api/dish, or /api/ingredient"
+            }),
+        ),
+    }
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    body: &Value,
+    origin: Option<&str>,
+) -> Result<(), String> {
+    let reason = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        500 => "Internal Server Error",
+        _ => "Unknown",
+    };
+    let payload = if status == 204 {
+        Vec::new()
+    } else {
+        serde_json::to_vec(body).map_err(|error| error.to_string())?
+    };
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n",
+        payload.len()
+    );
+    if let Some(origin) = allowed_origin(origin) {
+        head.push_str(&format!(
+            "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"
+        ));
+    }
+    head.push_str("\r\n");
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|_| stream.write_all(&payload))
+        .and_then(|_| stream.flush())
+        .map_err(|error| error.to_string())
+}
+
+fn allowed_origin(origin: Option<&str>) -> Option<String> {
+    let origin = origin?.trim();
+    let lower = origin.to_ascii_lowercase();
+    let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix));
+    if local {
+        Some(origin.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_query(query: &str) -> BTreeMap<String, String> {
+    let mut params = BTreeMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        params.insert(decode_component(key), decode_component(value));
+    }
+    params
+}
+
+fn decode_component(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        index += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[index]);
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Build a small graph view from the database: seed dishes first, then
+/// TheMealDB recipes, then user recipes. Each dish's ingredient edges come
+/// from the ordered `E d` index and each ingredient comes from the `I` index.
+pub fn build_graph_payload(store: &Storage, limit: usize) -> Result<Value, String> {
+    let stats = store.stats();
+    let mut dishes: Vec<Dish> = Vec::new();
+    if limit > 0 {
+        for source in ["seed", "themealdb", "user"] {
+            if dishes.len() >= limit {
+                break;
+            }
+            let mut rows = store.dishes_by_source(source, limit - dishes.len())?;
+            dishes.append(&mut rows);
+        }
+    }
+
+    let mut nodes: Vec<Value> = Vec::new();
+    let mut edges: Vec<Value> = Vec::new();
+    let mut ingredients: Vec<Value> = Vec::new();
+    let mut seen_ingredients = BTreeSet::new();
+    let mut seen_dishes = BTreeSet::new();
+
+    for dish in &dishes {
+        if !seen_dishes.insert(dish.id.clone()) {
+            continue;
+        }
+        let dish_node_id = format!("dish:{}", dish.id);
+        let dish_emoji = if dish.emoji.trim().is_empty() {
+            "🍽️"
+        } else {
+            dish.emoji.as_str()
+        };
+        nodes.push(json!({
+            "id": dish_node_id,
+            "type": "dish",
+            "dishId": dish.id,
+            "label": dish.name,
+            "emoji": dish_emoji,
+        }));
+
+        for line in store.dish_ingredients(&dish.id)? {
+            let key = line.key;
+            if key.is_empty() {
+                continue;
+            }
+            if seen_ingredients.insert(key.clone()) {
+                let record = store.get_ingredient(&key)?;
+                let label = match &record {
+                    Some(item) if !item.name.trim().is_empty() => item.name.clone(),
+                    _ if !line.label.trim().is_empty() => line.label.clone(),
+                    _ => key.clone(),
+                };
+                let ingredient_node_id = format!("ingredient:{key}");
+                match &record {
+                    Some(item) => {
+                        nodes.push(json!({
+                            "id": ingredient_node_id,
+                            "type": "ingredient",
+                            "key": key,
+                            "label": label,
+                            "imageUrl": item.image_url,
+                        }));
+                        ingredients.push(json!({
+                            "key": key,
+                            "name": label,
+                            "description": item.description,
+                            "imageUrl": item.image_url,
+                        }));
+                    }
+                    None => {
+                        nodes.push(json!({
+                            "id": ingredient_node_id,
+                            "type": "ingredient",
+                            "key": key,
+                            "label": label,
+                        }));
+                        ingredients.push(json!({
+                            "key": key,
+                            "name": label,
+                        }));
+                    }
+                }
+            }
+            edges.push(json!({
+                "id": format!("ingredient:{key}->dish:{}", dish.id),
+                "source": format!("ingredient:{key}"),
+                "target": dish_node_id,
+                "ingredientKey": key,
+                "dishId": dish.id,
+            }));
+        }
+    }
+
+    let shown_dishes = seen_dishes.len();
+    let shown_ingredients = seen_ingredients.len();
+    let shown_links = edges.len();
+    Ok(json!({
+        "ok": true,
+        "graph": { "nodes": nodes, "edges": edges },
+        "dishes": dishes,
+        "ingredients": ingredients,
+        "meta": {
+            "source": "rust-db",
+            "totalDishes": stats.dishes,
+            "totalIngredients": stats.ingredients,
+            "totalLinks": stats.links,
+            "shownDishes": shown_dishes,
+            "shownIngredients": shown_ingredients,
+            "shownLinks": shown_links,
+            "seq": stats.seq,
+            "limit": limit,
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::IngredientLine;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_dir() -> PathBuf {
+        let id = NEXT_DIR.fetch_add(1, Ordering::SeqCst);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "foodienod-http-unit-{}-{nanos}-{id}",
+            std::process::id()
+        ))
+    }
+
+    fn dish(id: &str, name: &str, source: &str) -> Dish {
+        Dish {
+            id: id.to_string(),
+            slug: id.to_string(),
+            name: name.to_string(),
+            cuisine: "Test".to_string(),
+            meal: "Dinner".to_string(),
+            category: "Dinner".to_string(),
+            emoji: "🍲".to_string(),
+            country: "Testland".to_string(),
+            origin: "Test kitchen".to_string(),
+            description: "A test dish.".to_string(),
+            story: "A test story.".to_string(),
+            ingredients: vec![
+                IngredientLine {
+                    name: "tomato".to_string(),
+                    label: "Tomato".to_string(),
+                    amount: "1".to_string(),
+                },
+                IngredientLine {
+                    name: "basil".to_string(),
+                    label: "Basil".to_string(),
+                    amount: "1".to_string(),
+                },
+            ],
+            steps: vec!["Cook it.".to_string()],
+            tags: vec!["Test".to_string()],
+            time: "10 min".to_string(),
+            difficulty: "Easy".to_string(),
+            servings: 2,
+            image_url: String::new(),
+            source: source.to_string(),
+            source_id: id.to_string(),
+            source_url: String::new(),
+            license: "test".to_string(),
+            metadata: serde_json::json!({}),
+        }
+    }
+
+    #[test]
+    fn parses_query_strings_and_allows_only_loopback_origins() {
+        let params = parse_query("limit=4&key=olive+oil&id=themealdb-52772&x=%E2%9C%A6");
+        assert_eq!(params.get("limit").map(String::as_str), Some("4"));
+        assert_eq!(params.get("key").map(String::as_str), Some("olive oil"));
+        assert_eq!(
+            params.get("id").map(String::as_str),
+            Some("themealdb-52772")
+        );
+        assert_eq!(params.get("x").map(String::as_str), Some("✦"));
+        assert_eq!(
+            allowed_origin(Some("http://127.0.0.1:4173")).as_deref(),
+            Some("http://127.0.0.1:4173")
+        );
+        assert_eq!(
+            allowed_origin(Some("http://localhost:4173")).as_deref(),
+            Some("http://localhost:4173")
+        );
+        assert!(allowed_origin(Some("https://evil.example")).is_none());
+        assert!(allowed_origin(None).is_none());
+    }
+
+    #[test]
+    fn graph_payload_uses_the_source_index_and_dish_edges() {
+        let dir = temp_dir();
+        let mut store = Storage::open(&dir, 0).unwrap();
+        store
+            .put_dish(&dish("seed-one", "Seed One", "seed"))
+            .unwrap();
+        store
+            .put_dish(&dish("meal-one", "Meal One", "themealdb"))
+            .unwrap();
+        store
+            .put_dish(&dish("wiki-one", "Wiki One", "wikidata"))
+            .unwrap();
+
+        let payload = build_graph_payload(&store, 1).unwrap();
+        assert_eq!(payload["meta"]["shownDishes"], 1);
+        assert_eq!(payload["dishes"][0]["id"], "seed-one");
+        assert_eq!(payload["graph"]["nodes"].as_array().unwrap().len(), 3);
+        assert_eq!(payload["graph"]["edges"].as_array().unwrap().len(), 2);
+
+        let all = build_graph_payload(&store, 10).unwrap();
+        assert_eq!(all["meta"]["totalDishes"], 3);
+        assert_eq!(all["meta"]["shownDishes"], 2);
+        assert_eq!(all["dishes"][0]["id"], "seed-one");
+        assert_eq!(all["dishes"][1]["id"], "meal-one");
+        assert_eq!(all["meta"]["shownIngredients"], 2);
+        assert_eq!(all["meta"]["shownLinks"], 4);
+        drop(store);
+        fs::remove_dir_all(&dir).ok();
+    }
+}

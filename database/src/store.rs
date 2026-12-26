@@ -216,6 +216,20 @@ fn prefix_step(dish: &str) -> String {
 fn key_term(term: &str, dish: &str) -> String {
     sep(&["T", term, dish])
 }
+fn source_key(source: &str) -> String {
+    let value = source.trim().to_lowercase();
+    if value.is_empty() {
+        "user".to_string()
+    } else {
+        value
+    }
+}
+fn key_recipe(source: &str, dish: &str) -> String {
+    sep(&["R", &source_key(source), dish])
+}
+fn prefix_recipe(source: &str) -> String {
+    sep(&["R", &source_key(source), ""])
+}
 
 /// Normalize an ingredient key. This mirrors `normalizeIngredient` in
 /// `src/logic.js` for ASCII food names so the browser and database agree.
@@ -568,6 +582,28 @@ impl Storage {
         Ok(rows)
     }
 
+    /// Dishes for one source, from the ordered `R source dish` index.
+    /// Used to pick a small graph view without scanning every dish.
+    pub fn dishes_by_source(&self, source: &str, limit: usize) -> Result<Vec<Dish>, String> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let prefix = prefix_recipe(source);
+        let Some(end) = prefix_upper_bound(&prefix) else {
+            return Ok(Vec::new());
+        };
+        let mut rows = Vec::new();
+        for (_, id) in self.tree.range(&prefix, Some(&end)) {
+            if rows.len() >= limit {
+                break;
+            }
+            if let Some(dish) = self.parse_dish(&id) {
+                rows.push(dish);
+            }
+        }
+        Ok(rows)
+    }
+
     /// Dishes that use an ingredient, from the ordered `E i` edge index.
     pub fn ingredient_neighbors(
         &self,
@@ -899,6 +935,10 @@ impl Storage {
             key: key_metadata(id),
             value: metadata_json,
         });
+        ops.push(WriteOp::Put {
+            key: key_recipe(&clean_dish.source, id),
+            value: id.to_string(),
+        });
 
         let mut added_ingredients = BTreeSet::new();
         for (index, line) in clean_dish.ingredients.iter().enumerate() {
@@ -993,6 +1033,9 @@ impl Storage {
     fn delete_dish_index_ops(&self, old: &Dish) -> Vec<WriteOp> {
         let mut ops = Vec::new();
         let id = old.id.as_str();
+        ops.push(WriteOp::Delete {
+            key: key_recipe(&old.source, id),
+        });
         for (edge_key, _) in self.tree.prefix(&prefix_edge_dish(id)) {
             let ingredient_key = edge_key.rsplit(SEP).next().unwrap_or_default().to_string();
             ops.push(WriteOp::Delete { key: edge_key });
@@ -1327,6 +1370,9 @@ mod tests {
         let pizza_ingredients = store.dish_ingredients("pizza").unwrap();
         assert_eq!(pizza_ingredients.len(), 3);
         assert_eq!(pizza_ingredients[0].key, "tomato");
+        assert_eq!(store.dishes_by_source("user", 10).unwrap().len(), 2);
+        assert_eq!(store.dishes_by_source("user", 1).unwrap().len(), 1);
+        assert!(store.dishes_by_source("seed", 10).unwrap().is_empty());
 
         let stats = store.stats();
         assert_eq!(stats.dishes, 2);
@@ -1428,6 +1474,7 @@ mod tests {
         assert!(store.get_metadata("pizza").unwrap().is_none());
         assert!(store.search("new", 5).unwrap().is_empty());
         assert_eq!(store.ingredient_neighbors("basil", 10).unwrap().len(), 0);
+        assert_eq!(store.dishes_by_source("user", 10).unwrap().len(), 0);
         assert_eq!(store.stats().links, 0);
         assert_eq!(store.stats().steps, 0);
         assert!(store.delete_dish("pizza").is_err());

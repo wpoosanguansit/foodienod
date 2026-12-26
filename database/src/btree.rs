@@ -203,7 +203,12 @@ impl BTree {
     }
 
     /// Remove a key. Returns the removed value when the key existed.
+    /// Missing keys return `None` without touching the tree, because the
+    /// rebalance path assumes the key is present.
     pub fn remove(&mut self, key: &str) -> Option<String> {
+        if self.get(key).is_none() {
+            return None;
+        }
         let degree = self.degree;
         let mut root = self.root.take()?;
         let removed = self.remove_from(&mut root, key, degree);
@@ -535,5 +540,26 @@ mod tests {
         assert_eq!(rows.first().unwrap().0, "001");
         assert_eq!(rows.last().unwrap().0, "199");
         assert!(rows.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    }
+
+    #[test]
+    fn removing_missing_keys_never_changes_the_tree() {
+        let mut tree = BTree::new(3);
+        for i in 0..600 {
+            tree.insert(format!("key-{i:04}"), i.to_string());
+        }
+        let before = tree.prefix("key-");
+        for i in 0..600 {
+            assert_eq!(tree.remove(&format!("key-{i:04}-nope")), None);
+        }
+        for i in 0..600 {
+            assert_eq!(tree.remove(&format!("absent-{i:04}")), None);
+        }
+        assert_eq!(tree.len(), 600);
+        assert_eq!(tree.prefix("key-"), before);
+        for i in 0..600 {
+            assert_eq!(tree.remove(&format!("key-{i:04}")), Some(i.to_string()));
+        }
+        assert!(tree.is_empty());
     }
 }

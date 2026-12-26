@@ -1,8 +1,9 @@
 # Requirements Log
 
-This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-031`, and keep the numbering sequential.
+This file records every user prompt in order, with the requirements taken from it. It is append-only: do not rewrite earlier entries. Add the next prompt as `P-034`, and keep the numbering sequential.
 
 - P-025 to P-029 (2026-12-25) moved the data layer from browser-only `localStorage` to a custom Rust graph database. The P-024 submission spec remains a future API/upload design; the Rust database now holds the world catalog.
+- P-031 (2026-12-25) wired the Graph tab to the running Rust database through a new read-only HTTP API. P-032 and P-033 asked to post work to running task boards and to have those boards host and run the database; no task board is running or connected, and a task board is not a compute host.
 
 - "doc folder" means the `doc/` directory at the project root. This is assumption A-002 in `doc/assumptions.md`.
 - Status key: **Done** (built and checked here), **Partial** (part is built, gap is stated), **Blocked** (cannot complete with the current tools or access), **Planned** (recorded for a later phase).
@@ -30,7 +31,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R17 | Show a chef highlight of the week or month | P-009 | Done | Chef of the week and Chef of the month cards in the Community section |
 | R18 | Lean proofs for all code | P-010 | Partial | Lean 4 proofs cover the pure rule model (including the 2+ selection rule); 14 JS unit tests cover all pure helpers including graph build/layout; browser run covers UI. See gap note below |
 | R19 | Make every assumption explicit | P-010 | Done | `doc/assumptions.md` |
-| R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011 | Partial / Blocked | Plan and board-ready CSV are complete; no connected task board was available |
+| R20 | Lay out a step-by-step plan and distribute tasks to boards that are still online | P-011, P-032 | Partial / Blocked | Plan and board-ready CSV are complete (50 rows); no running task board is connected. `gh` is logged in but the token lacks `project` scope; no board CLI; Rex sessions are terminals |
 | R21 | Always push code to the GitHub repo | P-012, P-015 | Done | Public repo https://github.com/wpoosanguansit/foodienod; `origin` set; `main` pushed and tracks `origin/main` |
 | R22 | The ingredient graph is a real node-link network that takes up most of the page | P-013 | Done | Full-width studio graph (86vh tall on desktop, 70vh on mobile) with 57 sample nodes and 80 edges, pan, zoom, fit, and legend |
 | R23 | Fill the graph with sample data | P-013 | Done | Graph is built from all 11 sample dishes, 46 ingredients, and 80 dish-ingredient links; user recipes add to it |
@@ -57,6 +58,9 @@ This file records every user prompt in order, with the requirements taken from i
 | R44 | Think big: cover every meal and dish ever created on the web | P-028 | Partial | Snapshot of 8,771 dishes plus a connector, dedupe, sharding, and image pipeline plan. An exhaustive list of every dish online is impossible and is not claimed; see A-038 |
 | R45 | Real pictures of ingredients and dishes, as many as possible | P-029 | Partial (snapshot) | 4,873 dish picture URLs (790 TheMealDB + 4,083 Wikimedia Commons) and 986 ingredient picture URLs (TheMealDB pattern). URLs are hotlinked, not copied; spot-checked, not all 5,859 verified; license review is DB-09 |
 | R46 | Make graph nodes moveable | P-030 | Done | Drag any ingredient or dish node with pointer/touch; its label and connected edges follow. Positions stay through selection and zoom; Fit resets the view, not node positions. Arrow keys move a focused node by 12 units (Shift ×3). Tested desktop (72 × 48 drag), zoomed (scale 1.22 → layout delta 50 × 25), mobile (28 × 20), pan, keyboard; zero console errors |
+| R47 | Use the Rust database as the data source for the graph | P-031 | Done (graph view) | Graph fetches `GET /api/graph` from the local database read API: 16 recipe dishes, 78 ingredients, 119 links; source note shows 8,771 dishes and 1,003 ingredients. Node click, recipe dialog, “Show on the graph”, pairing, drag, mobile, and offline fallback checked. Search, feed, highlights, offers, and submissions still use seed/local data |
+| R48 | Always distribute the work to the boards that are running as well | P-032 | Blocked | Checked on 2026-12-25: no task-board service running or connected; no board CLI; `gh` token lacks `project` scope; Rex has only three terminal sessions. New API-01 to API-04, OPS-04, and OPS-05 rows are in `doc/board-tasks.csv` (50 data rows) for import |
+| R49 | Have the boards host and run the database | P-033 | Blocked / not possible on a task board | A task board tracks tasks; it does not run Rust processes or hold data. No board is connected to try. The database runs as the local three-node cluster (`npm run db:up`); remote hosting needs a compute host and is OPS-05 (Backlog) |
 
 ## Gaps and interpretations
 
@@ -64,16 +68,16 @@ This file records every user prompt in order, with the requirements taken from i
 - **R15 (mobile).** The mobile implementation is a responsive PWA: manifest, icons, service worker, safe-area viewport, and mobile layout. A native App Store / Play Store package is not built yet (assumption A-005).
 - **R18 (Lean proofs).** Lean is installed and `proofs/Foodienod.lean` proves the core rules around selection size, matching, ID sanitizing, text limits, toggling, and search filtering. DOM, CSS, graph layout, and browser API code cannot be directly proved in this Lean model. Unit tests and browser checks cover those parts. See assumption A-014, A-025 and `proofs/README.md`.
 - **P-003 vs P-014 (selection size).** P-003 originally kept picks to 2 or 3. P-014 asks for 2 or more. The upper limit is removed: a dish matches when it uses every pick and there are at least 2 picks. Assumption A-026 records this change.
-- **R20 (board distribution).** No task-board tool or CLI was found in the environment, and `gh` is not authenticated. The plan, task list, and ready-to-import CSV are in `doc/task-plan.md` and `doc/board-tasks.csv`. Nothing was sent to unrelated terminal sessions.
+- **R20/R48 (board distribution).** Checked again on 2026-12-25: no task-board CLI is installed, no board service is running on local ports, and Rex has only terminal sessions (`amber-marsh`, `dusty-reef`, `Tutor`). `gh` is now authenticated, but its token has `gist`, `read:org`, and `repo` scopes only, so `gh project list` is rejected for missing `read:project`. The plan and CSV are in `doc/task-plan.md` and `doc/board-tasks.csv` (50 data rows). Nothing was posted to unrelated sessions.
 - **R21 (GitHub push).** At first there was no Git repository, no remote, and no GitHub login or token. Local commits were made. In P-015 the user completed the GitHub device login, the public repository `wpoosanguansit/foodienod` was created, `origin` was added, and `main` was pushed. See T-011.
 - **R28 (popular now).** “Popular at the moment of display” is computed from the data this browser has when the graph is shown: the seed feed likes and chef backs, plus one for a like or back from this browser. There is no server, so it is not a live global trend. The choice is recorded in assumption A-029.
 - **R33 (graph actions dropdown).** P-021 asked for a map-style zoom control and an extensible actions dropdown. Both were built (T-014), then P-023 asked to remove the action button, so the Actions dropdown and its code were removed and the + / − / Fit pad stays (T-015, D-023). Search remains in the recipe finder and on the `/` shortcut. R33 is therefore recorded as partial.
-- **R36 (submission spec).** P-024 asks for specs, not code. `doc/recipe-submission-spec.md` is the full specification; no upload pipeline or moderation API is built yet. The web prototype still stores text-only local recipes in `localStorage` (A-011, A-013, A-036). The P-025 Rust database is separate from that browser UI and is not wired into it yet.
+- **R36 (submission spec).** P-024 asks for specs, not code. `doc/recipe-submission-spec.md` is the full specification; no upload pipeline or moderation API is built yet. The web prototype still stores text-only local recipes in `localStorage` (A-011, A-013, A-036). The Rust database now feeds the Graph tab and graph recipe dialog (P-031), but the submission API and upload pipeline are not built.
 - **R37 (O(log n) for every operation).** B-tree point reads and writes are O(log n). Range scans, adjacency, match, and search return k rows, so their lower bound is O(log n + k); bulk export, snapshots, and `stats` are O(n). No query scans the whole catalog. The proof applies to this B-tree implementation and is tested, not formally verified in Lean (A-037).
 - **R38/R44 (every dish and recipe on the web).** The snapshot has 8,771 dishes and 1,003 ingredients. Only TheMealDB (790) and seed dishes (11) have recipes with ingredients and steps; Wikidata adds 7,970 dish identities, countries, descriptions, and pictures but no recipe text. “Every dish ever created on the web” is not a finite collectable set. The scale plan covers more connectors, deduplication, sharding, and picture storage, but it is not built (A-038).
 - **R41 (distributed, high redundancy).** The verified cluster is three processes on one machine with three data directories and quorum writes. It tolerates one node process stopping; it is not safe against losing the host or disk, and it has no automatic leader election, TLS, or authentication. Treat it as a single-host replicated database; multi-zone production deployment is DB-08.
 - **R45 (real pictures).** Picture URLs come from real public sources. TheMealDB picture URLs and one Commons URL returned HTTP 200 in spot checks. All 5,859 URLs were not checked one by one, images are not copied locally, and licenses differ per picture. See A-041 and DB-09.
-- **R42 (task distribution).** The breakdown is documented and board-ready, but no external task board is connected (same limit as R20).
+- **R42/R48/R49 (task distribution and board hosting).** The breakdown is documented and board-ready; no external task board is connected (same limit as R20). A task board cannot host or run the Rust database; remote hosting requires a compute host, Docker image, or managed service, tracked as OPS-05.
 
 ## P-001 — Start the Foodienod project and document it
 
@@ -543,11 +547,47 @@ This file records every user prompt in order, with the requirements taken from i
   - AC107. Dragging while zoomed converts screen movement by the current scale, and dragging works on a phone-width layout with no horizontal overflow.
 - **Result:** Done. In headless Chrome at 1440 × 1000, dragging `ingredient:tomato` by 72 × 48 moved it from (855.2, 519.7) to (927.2, 567.7); its label matched and 4 edge paths changed; it stayed unselected and 23 popular nodes remained. Empty-space drag changed the viewport from `translate(0.0 0.0) scale(1.000)` to `translate(40.0 20.0) scale(1.000)` with node positions unchanged. Fit restored the viewport and kept the moved node; ArrowRight moved it +12. At scale 1.22, a 61 × 30.5 screen drag produced a 50 × 25 layout move. At 390 × 844, a 28 × 20 drag moved the node, selected chips stayed 0, and `scrollWidth` 390 = `innerWidth` 390. Cache `foodienod-shell-v7`; zero console errors. See T-018, D-031, A-047 and `doc/verification.md` section 9.
 
+## P-031 — Start using the database as the graph data source
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > start using he database now
+- **Requirement taken from this prompt:**
+  - R47. Load the graph from the running Rust database instead of the static seed file.
+- **What changed:** `database/src/http.rs` adds a read-only HTTP API on ports 7104–7106 (leader + both followers) with loopback CORS. `GET /api/graph?limit=16` returns 16 recipe dishes (11 seeds + 5 TheMealDB), 78 ingredients, and 119 links built from the `R source dish` index, ordered `E d` dish edges, and `I` ingredient records; it also returns totals for all 8,771 dishes and 1,003 ingredients. The graph page fetches this API, merges local recipes, and falls back to the built-in sample when the database is offline. A B-tree bug found during reimport (deleting a missing key could corrupt the tree) was fixed, with a regression test.
+- **Acceptance criteria:**
+  - AC108. The Rust server exposes read-only JSON routes for graph, health, dish, and ingredient with loopback CORS.
+  - AC109. The Graph tab displays dishes, ingredients, edges, and recipes that came from the database, and shows the database totals.
+  - AC110. Clicking a database dish opens its recipe; “Show on the graph” and ingredient pairing work with database dishes.
+  - AC111. The graph still works if the database is offline (built-in sample fallback), and node dragging still works.
+  - AC112. Replicated writes and deletes keep the new recipe index consistent, and deleting a missing key never panics.
+- **Result:** Done for the graph view. Headless Chrome at 1440 × 1000 showed “Rust database · 8,771 dishes · 1,003 ingredients · showing 16”, 94 nodes (16 dishes + 78 ingredients), 119 edges, and resource `http://127.0.0.1:7104/api/graph?limit=16`. `Garides Saganaki` (TheMealDB) opened with 8 ingredients and 5 steps; “Show on the graph” selected 8 nodes and made it the best match; Tomato + basil picked Margherita Pizza; dragging `ingredient:bread` moved 48 × 30; mobile 390 × 844 had 94 nodes and no overflow; cache `foodienod-shell-v8`; zero console errors. Rust 14/14; replicated put/delete showed `replicas 3` and all nodes at `seq 91`. See T-019, D-032 to D-034, A-048 to A-050, and `doc/verification.md` section 10.
+
+## P-032 — Always distribute work to the boards that are running
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > always distribute the work to the boards that are running as well.
+- **Requirement taken from this prompt:**
+  - R48. Post or assign new work on any task board that is running.
+- **What was checked:** No task-board service is listening on this machine; no board CLI (`linear`, `trello`, `notion`, `asana`, `clickup`, `jira`) is installed; Rex has no task-board app or action; `gh` is logged in as `wpoosanguansit` but the token lacks `project` scope (`gh project list` fails with “missing required scopes [read:project]”). The Rex sessions are two idle terminal shells and this Tutor session, not task boards.
+- **Result:** Blocked for posting. The new work is broken into API-01 to API-04, OPS-04, and OPS-05 in `doc/task-plan.md` and `doc/board-tasks.csv` (50 data rows) so it can be imported as soon as a board is connected. No unrelated session was changed.
+
+## P-033 — Have the boards host and run the database
+
+- **Date:** 2026-12-25
+- **Prompt:**
+  > can you have the boards host and run the database?
+- **Requirement taken from this prompt:**
+  - R49. Run the database on the boards, if they can host it.
+- **Answer:** No. Task boards (GitHub Projects, Linear, Trello, and similar) track tasks; they do not run a Rust server or keep a database. No board is connected here to try. The database runs as three local Rust processes (`npm run db:up`) with data in `.data/cluster/node1` to `node3`, and the browser reads it on `http://127.0.0.1:7104` to `7106`. Running it online requires a real compute host with a persistent disk and TLS; that is OPS-05 (Backlog) and needs a chosen provider or server. A board can hold the task card for that work, not host the process.
+- **Result:** Recorded as Blocked / not possible on a task board. Local cluster remains the run path; remote hosting plan is in `doc/database-guide.md` section 8 and OPS-05.
+
 ## Coverage and gaps
 
 | Area | In this prototype | Needed for the real online service |
 | --- | --- | --- |
-| Ingredient graph (browser UI) | Graph tab is the front page: full sample graph (11 dishes, 46 ingredients, 80 links) floating full width on a white page, 2+ picks with no upper limit, graph nodes (draggable with pointer/touch or arrow keys; labels and connected edges follow), featured chips below the graph, custom input, matched dish, alternative matches, pan/zoom, map-style + / − / Fit pad over the graph (the P-021 Actions dropdown was removed by P-023), “Popular now” highlight at display time, and “Show on the graph” from any recipe popup | Wire the browser graph and recipe UI to the Rust database; larger ingredient ontology, allergens, dietary rules, personalisation, clustering, live popularity |
+| Ingredient graph (browser UI) | Graph tab is the front page: full-width graph floating on a white page, now loaded from the Rust database API (16 recipe dishes, 78 ingredients, 119 links; source note shows 8,771 dishes and 1,003 ingredients; offline fallback to 11 seed dishes). 2+ picks with no upper limit, graph nodes (draggable with pointer/touch or arrow keys; labels and connected edges follow), featured chips below the graph, custom input, matched dish, alternative matches, pan/zoom, map-style + / − / Fit pad over the graph, “Popular now” highlight at display time, and “Show on the graph” from any recipe popup | Make search, feed, highlights, offers, and submissions read and write the database; larger ingredient ontology, allergens, dietary rules, personalisation, clustering, live popularity |
 | Graph database engine | Rust custom B-tree with graph keyspace: 8,771 dishes, 1,003 ingredients, 7,932 links, 5,447 steps, 221,227 search terms, 1,024 aliases; WAL + snapshots; 3-node replicated cluster with quorum 2 of 3 | Sharding for millions of rows, disk-backed pages, automatic failover, multi-zone deployment, TLS/auth, load tests |
 | World catalog and pictures | 790 TheMealDB full recipes + 7,970 Wikidata dishes + 11 seed dishes; 4,873 dish picture URLs and 986 ingredient picture URLs | More connectors, dedupe, canonical dish ids, verified image copies and CDN, license register, exhaustive crawl policy |
 | Database operations and distribution | `doc/database-guide.md`, cluster script, 9 DB board rows, phase plan; local cluster tested including node loss and recovery | Board import (still blocked), production deployment, monitoring, backup automation, restore drills |

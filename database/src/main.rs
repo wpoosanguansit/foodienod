@@ -4,12 +4,15 @@
 //! running cluster use `--endpoint host:port` (default 127.0.0.1:7101);
 //! `import --data-dir` and `snapshot` work directly on one data directory.
 
+use foodienod_db::http;
 use foodienod_db::server::{rpc, run_server, Role};
 use foodienod_db::store::{Catalog, Dish, Storage};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
+use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 const DEFAULT_ENDPOINT: &str = "127.0.0.1:7101";
 const IMPORT_CHUNK: usize = 100;
@@ -18,7 +21,7 @@ fn usage() -> &'static str {
     "foodienod-db — custom B-tree graph database\n\
 \n\
 Start nodes:\n\
-  foodienod-db serve --role leader|follower --listen ADDR --data-dir DIR [--leader ADDR] [--followers A,B] [--cluster-size N] [--snapshot-every N]\n\
+  foodienod-db serve --role leader|follower --listen ADDR --data-dir DIR [--leader ADDR] [--followers A,B] [--cluster-size N] [--snapshot-every N] [--http-listen ADDR]\n\
 \n\
 Data:\n\
   foodienod-db import --catalog FILE (--endpoint ADDR | --data-dir DIR) [--max-dishes N]\n\
@@ -37,8 +40,9 @@ Read:\n\
   foodienod-db search QUERY [--limit N] [--endpoint ADDR]\n\
 \n\
 Examples:\n\
-  foodienod-db serve --role leader --listen 127.0.0.1:7101 --data-dir .data/cluster/node1 --followers 127.0.0.1:7102,127.0.0.1:7103\n\
+  foodienod-db serve --role leader --listen 127.0.0.1:7101 --data-dir .data/cluster/node1 --followers 127.0.0.1:7102,127.0.0.1:7103 --http-listen 127.0.0.1:7104\n\
   foodienod-db import --catalog data/catalog/catalog.json --endpoint 127.0.0.1:7101\n\
+  curl 'http://127.0.0.1:7104/api/graph?limit=16'\n\
   foodienod-db match tomato basil --endpoint 127.0.0.1:7102\n\
   foodienod-db search \"miso soup\" --endpoint 127.0.0.1:7103\n"
 }
@@ -197,14 +201,15 @@ fn run_serve(flags: &HashMap<String, String>) -> Result<(), String> {
         cluster_size.max(quorum),
         quorum
     );
-    run_server(
-        Arc::new(Mutex::new(store)),
-        role,
-        &listen,
-        leader,
-        followers,
-        quorum,
-    )
+    let store = Arc::new(Mutex::new(store));
+    if let Some(http_listen) = flag(&flags, "http-listen") {
+        let listener = TcpListener::bind(&http_listen)
+            .map_err(|error| format!("bind http {http_listen}: {error}"))?;
+        eprintln!("foodienod-db read API listening on http://{http_listen}");
+        let http_store = Arc::clone(&store);
+        thread::spawn(move || http::serve(listener, http_store));
+    }
+    run_server(store, role, &listen, leader, followers, quorum)
 }
 
 fn run() -> Result<(), String> {

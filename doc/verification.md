@@ -1,6 +1,6 @@
 # Verification Record
 
-- **Date:** 2026-12-25 (updated after P-030)
+- **Date:** 2026-12-25 (updated after P-033)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
 - **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
 
@@ -220,13 +220,13 @@ Visual findings after the final layout tuning:
 
 ## 5. Documentation checks
 
-- `doc/requirements.md` has P-001 to P-030 in order with prompt quotes and R1–R46 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster).
-- `doc/thinking-log.md` has T-001 to T-018 in order.
-- `doc/assumptions.md` has A-001 to A-047.
-- `doc/decisions.md` has D-001 to D-031.
+- `doc/requirements.md` has P-001 to P-033 in order with prompt quotes and R1–R49 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host).
+- `doc/thinking-log.md` has T-001 to T-020 in order.
+- `doc/assumptions.md` has A-001 to A-051.
+- `doc/decisions.md` has D-001 to D-035.
 - `doc/database-guide.md` exists for P-025 to P-029: keyspace, complexity, WAL/snapshots, cluster, operation commands, backup/restore, promotion, security, scale plan, breakdown.
 - `doc/recipe-submission-spec.md` exists for P-024 (12 sections: goal, stack, data model, image rules, form/procedure, API, moderation, publishing side effects, security/privacy, acceptance criteria, migration, open questions).
-- `doc/task-plan.md` and `doc/board-tasks.csv` contain the plan and 44 task rows (34 earlier + DB-01 to DB-06 done, DB-07 to DB-09 backlog, UX-06 done).
+- `doc/task-plan.md` and `doc/board-tasks.csv` contain the plan and 50 task rows (34 earlier + DB-01 to DB-06 done, DB-07 to DB-09 backlog, UX-06 done, API-01 to API-04 done, OPS-04 blocked, OPS-05 backlog).
 - `README.md` and `doc/README.md` point to the docs, run commands, database guide, and spec.
 
 ## 6. Not verified / blocked
@@ -259,7 +259,7 @@ Visual findings after the final layout tuning:
 
 Command: `cargo test --manifest-path database/Cargo.toml`
 
-Result: **exit 0; 11 tests passed, 0 failed.**
+Result at P-029: **exit 0; 11 tests passed, 0 failed.** (P-031 added three tests; current count is **14/14** in section 10.1.)
 
 ```text
 btree::tests::insert_get_and_replace_work ... ok
@@ -352,8 +352,8 @@ During the first recovery attempt, a diagnostic check queried node3 while it was
 | TLS, authentication, rate limits | Not built | Plain JSON over loopback only. Do not expose ports 7101–7103. DB-08. |
 | Millions-of-rows load test | Not run | Verified 8,771 dishes / 300k keys. Sharding and disk-page plan is documented, not implemented. DB-07. |
 | Every source picture URL and license | Not verified | Sample checks only; 5,859 URLs and per-image license review are DB-09. |
-| Browser UI connected to the Rust database | Not built | The page still uses the 11 seed dishes and `localStorage`; DB/API integration is a follow-up task. |
-| Formal Lean proof of the Rust B-tree or server | Not done | 11 Rust tests and cluster failure runs cover the engine; see A-046. |
+| Browser UI connected to the Rust database | Graph view done in P-031; other views not built | The Graph tab and graph recipe dialog read `/api/graph`. Search, feed, highlights, offers, votes, and submissions still use seed/local data; see section 10. |
+| Formal Lean proof of the Rust B-tree or server | Not done | 14 Rust tests and cluster failure runs cover the engine; see A-046. |
 
 ## 9. Graph node dragging verification (P-030)
 
@@ -376,3 +376,53 @@ Script: `/tmp/foodienod-node-drag-check.mjs` plus `/tmp/foodienod-node-pan-check
 First pan attempt: the test used a point at y = 1233, below the 1000 px viewport, so no pointer event reached the graph; the rerun picked an on-screen empty SVG point and passed. The R34/R35 click checks were also rechecked here: dragging an ingredient did not select it, and no recipe opened.
 
 **Not checked:** dragging with a physical touch finger on a real phone (mobile viewport was tested with emulated mouse pointer events; `.gnode` has `touch-action: none`); persistence of moved positions across reload (by design session-only); a separate “reset node layout” control (not built; Fit is view-only).
+
+## 10. Database-backed graph verification (P-031 to P-033)
+
+Environment: same date and tools as the top of this file. The test cluster was rebuilt cleanly after the `R` index and B-tree delete fix, then imported through the leader.
+
+### 10.1 Database and API
+
+- `cargo test --manifest-path database/Cargo.toml`: **14 passed, 0 failed.** New tests: `removing_missing_keys_never_changes_the_tree`, `parses_query_strings_and_allows_only_loopback_origins`, `graph_payload_uses_the_source_index_and_dish_edges`; existing store test also checks `dishes_by_source` before and after delete.
+- Fresh cluster import: `npm run db:import -- --endpoint 127.0.0.1:7101` → 1,003 ingredients, 8,771/8,771 dishes. All three nodes at `seq 89`, same `lastBatchId`, counts 8,771 dishes / 1,003 ingredients / 7,932 links.
+- `curl http://127.0.0.1:7104/api/graph?limit=16` → `{"ok":true}`, `meta`: totalDishes 8,771, totalIngredients 1,003, totalLinks 7,932, shownDishes 16, shownIngredients 78, shownLinks 119, seq 89. 16 dishes (11 seeds, then `themealdb-52764` … `themealdb-52769`), 94 graph nodes, 119 edges.
+- Follower read APIs: `http://127.0.0.1:7105/api/graph?limit=2` and `:7106` returned `ok True`, 2 shown dishes, total 8,771 each.
+- Replicated write/delete with the new `R` index: put `examples/dish-example.json` through leader 7101 → `seq 90`, `ops 48`, `replicas 3`, no errors; `get-dish` on follower 7103 returned the dish. Delete through follower 7102 (forwarded to leader) → `seq 91`, `ops 44`, `replicas 3`; all three nodes then reported 8,771 dishes and `seq 91` with the same `lastBatchId`. `delete-dish does-not-exist` returned `error: dish 'does-not-exist' not found`; node1 and the HTTP API stayed healthy.
+- `GET /api/health` on 7104 returned `ok:true` with stats. No automated HTTP socket test was added; route parsing, query decoding, CORS, and payload shape are unit-tested directly.
+
+### 10.2 Browser check
+
+Script: `/tmp/foodienod-db-graph-check.mjs` in headless Chrome 159 via CDP, cache disabled, `localStorage` cleared, 1440 × 1000 and 390 × 844.
+
+| Check | Observed |
+| --- | --- |
+| Source note | `Rust database · 8,771 dishes · 1,003 ingredients · showing 16` |
+| Visible graph stats | Dishes 16, Ingredients 78, Links 119 |
+| Graph DOM | 94 `.gnode` (16 dish, 78 ingredient), 119 `.gedge`; has seed `dish:margherita-pizza` and TheMealDB `dish:themealdb-52764` … `52769` |
+| Network | Resource timing included `http://127.0.0.1:7104/api/graph?limit=16` |
+| ARIA | `Graph of 16 dishes linked to 78 ingredients from the Foodienod database` |
+| Popular now | 23 popular nodes highlighted on the initial graph |
+| DB dish recipe | Clicked `dish:themealdb-52764` → dialog `Garides Saganaki`, meta `Recipe details not stated by source`, 8 ingredient lines, 5 steps, Show on the graph button present |
+| Show on the graph | Best title `Garides Saganaki`, 8 selected nodes, 1 best node, count pill `8 selected`, Graph tab active |
+| Pairing | Tomato + basil → best title `Margherita Pizza`, 2 selected nodes, 1 best node |
+| Node drag after DB load | Dragged `ingredient:bread` by +48 × +30 → layout delta 48 × 30; selected chips 0; recipe dialog stayed closed |
+| Mobile 390 × 844 | Source note present; 94 nodes (16 dishes); `scrollWidth` 390 = `innerWidth` 390 |
+| Cache | `caches.keys()` = `["foodienod-shell-v8"]` |
+| Console | Zero errors and zero exceptions |
+| Screenshot | `doc/screenshots/graph-database.jpg` — inspected; 11 seed dishes + 5 TheMealDB dishes are visible. Long ingredient labels overlap in a few crowded spots (cosmetic follow-up). |
+
+A first script run used the wrong TheMealDB id (`themealdb-52772`) and a second run tried to click a pairing button that is intentionally hidden while picks are active; both were test-script mistakes, fixed by selecting the first real TheMealDB node and removing the extra click. The product checks above then passed.
+
+### 10.3 Board and hosting checks (P-032, P-033)
+
+- `lsof -nP -iTCP -sTCP:LISTEN`: no task-board service; listening items were system services, Zed, Python 4173, Chrome 9222, and the database ports.
+- Bundled board CLIs: `linear`, `trello`, `notion`, `asana`, `clickup`, `jira` absent. `gh` is logged in as `wpoosanguansit`, token scopes `gist`, `read:org`, `repo`; `gh project list --owner wpoosanguansit` fails with “missing required scopes [read:project]”.
+- Rex: sessions `amber-marsh` (idle shell, `Documents/Projects/rex`), `dusty-reef` (idle shell, `~`), `Tutor` (this session); actions are tutor/system actions, not a task board.
+- Result: nothing posted; OPS-01 and OPS-04 remain Blocked. No task board is a compute host, so remote database hosting is Backlog OPS-05. CSV has 50 data rows (Done 28, Blocked 2, Backlog 20).
+
+### 10.4 Not checked / still open
+
+- Offline fallback when all three HTTP ports are down was built and the fallback branch is code-reviewed, but not exercised in a browser run; the graph fields and source note for the fallback are the existing static sample (11 dishes / 46 ingredients / 80 links).
+- Full cluster failure suite (follower loss, two-follower quorum fail, leader down/restart, follower recovery) was run in P-025/P-029 before the `R` index change; P-031 re-ran a fresh import and a replicated put/delete plus follower API reads, not the whole failure table. `BTree::remove` missing-key behaviour is covered by a new unit test.
+- Physical phone touch drag, screen reader pass, multi-host TLS/hosted deployment, and write API for browser submissions were not tested/built.
+- Search, Community feed, highlights, offers, and submissions are not database-backed yet (A-048).

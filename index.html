@@ -6,6 +6,7 @@
   <title>Foodienod — Cook, share, and discover</title>
   <meta name="description" content="Foodienod links two or more ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
   <meta name="theme-color" content="#ffffff">
+  <meta name="foodienod-db-api" content="http://127.0.0.1:7104,http://127.0.0.1:7105,http://127.0.0.1:7106">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Foodienod">
@@ -67,7 +68,7 @@
               <p class="eyebrow">Ingredient studio</p>
               <p class="studio-lede">Every ingredient is a link. Pick 2 or more ingredients on the graph, or use the chips below. The network lights the dish that uses every pick. Click a dish to open its recipe and steps.</p>
             </div>
-            <dl class="graph-stats" aria-label="Sample graph data">
+            <dl class="graph-stats" aria-label="Visible graph data">
               <div><dt>Dishes</dt><dd id="graph-dish-count">—</dd></div>
               <div><dt>Ingredients</dt><dd id="graph-ingredient-count">—</dd></div>
               <div><dt>Links</dt><dd id="graph-edge-count">—</dd></div>
@@ -85,9 +86,10 @@
                 <span class="legend-item"><i class="legend-dot legend-dot--pick" aria-hidden="true"></i>Your pick</span>
                 <span class="legend-item"><i class="legend-dot legend-dot--match" aria-hidden="true"></i>Best match</span>
               </div>
+              <p class="graph-source" id="graph-source" aria-live="polite">Connecting to the Rust database…</p>
             </div>
             <div class="graph-canvas">
-              <div class="graph-stage" id="graph-stage" aria-label="Sample graph of dishes and ingredients"></div>
+              <div class="graph-stage" id="graph-stage" aria-label="Graph of dishes and ingredients from the Foodienod database"></div>
               <div class="graph-map-controls" id="graph-controls" role="group" aria-label="Graph view controls">
                 <div class="map-pad">
                   <button class="map-btn" type="button" data-graph-zoom="in" aria-label="Zoom in">+</button>
@@ -96,7 +98,7 @@
                 </div>
               </div>
             </div>
-            <p class="graph-help">The graph opens with what is popular right now. Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag a node to move it, or drag empty space to pan. With a node focused, arrow keys move it and Shift+arrow moves it further. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
+            <p class="graph-help">The graph opens with recipe dishes from the Rust database (11 seed dishes plus TheMealDB recipes) and highlights what is popular right now. Click an ingredient node to add or remove it. Click a dish node to open its recipe. Drag a node to move it, or drag empty space to pan. With a node focused, arrow keys move it and Shift+arrow moves it further. Use + and − on the graph to zoom and Fit to reset. Press / to search.</p>
           </div>
 
         <div class="container">

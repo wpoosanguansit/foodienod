@@ -46,6 +46,16 @@ const LIMITS = {
 
 const THEMES = ['saffron', 'tomato', 'olive', 'plum', 'ocean', 'cocoa', 'berry'];
 
+const GRAPH_DISH_LIMIT = 16;
+const DB_API_URLS = (
+  document.querySelector('meta[name="foodienod-db-api"]')?.content ??
+  'http://127.0.0.1:7104,http://127.0.0.1:7105,http://127.0.0.1:7106'
+)
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
+const DB_FETCH_TIMEOUT_MS = 2500;
+
 const ICONS = {
   heart: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   bookmark: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
@@ -64,6 +74,7 @@ const el = {
   limitNote: document.getElementById('ingredient-limit-note'),
   ingredientError: document.getElementById('ingredient-error'),
   graphStage: document.getElementById('graph-stage'),
+  graphSource: document.getElementById('graph-source'),
   graphDishCount: document.getElementById('graph-dish-count'),
   graphIngredientCount: document.getElementById('graph-ingredient-count'),
   graphEdgeCount: document.getElementById('graph-edge-count'),
@@ -262,13 +273,17 @@ let lastRecipeTrigger = null;
 let lastRecipeSource = 'page';
 
 const graphCache = { key: '', layout: null };
+const graphSource = { status: 'loading', via: '', meta: null };
+let databaseDishes = [];
+let databaseIngredients = new Map();
+let graphFromDatabase = null;
 const graphView = { scale: 1, tx: 0, ty: 0, width: 0, height: 0, dragging: false, moved: false, suppressClick: false, pointerId: null, startX: 0, startY: 0, originX: 0, originY: 0, mode: 'pan', nodeId: null };
 const NODE_PADDING = 5;
 let lastStageWidth = 0;
 let lastStageHeight = 0;
 
 function allDishes() {
-  return [...state.localRecipes, ...dishes];
+  return [...state.localRecipes, ...(databaseDishes.length ? databaseDishes : dishes)];
 }
 
 function findDish(id) {
@@ -276,7 +291,94 @@ function findDish(id) {
 }
 
 function getCatalogItem(key) {
-  return ingredientCatalog.find((item) => item.key === key) ?? null;
+  const staticItem = ingredientCatalog.find((item) => item.key === key) ?? null;
+  const databaseItem = databaseIngredients.get(key) ?? null;
+  if (!staticItem && !databaseItem) return null;
+  return {
+    key,
+    name: staticItem?.name ?? databaseItem?.name ?? titleCase(key),
+    emoji: staticItem?.emoji ?? '✦',
+    description: databaseItem?.description ?? '',
+  };
+}
+
+// Merge a database dish row with the local seed metadata that the database
+// does not store (theme, tip, chef note). Database fields win.
+function mergeDatabaseDish(raw, index) {
+  if (!raw || typeof raw.id !== 'string' || !raw.id) return null;
+  const seed = dishes.find((item) => item.id === raw.id) ?? null;
+  const base = seed ? { ...seed, ...raw } : { ...raw };
+  const servings = Number(base.servings);
+  return {
+    ...base,
+    theme: THEMES.includes(base.theme) ? base.theme : THEMES[index % THEMES.length],
+    emoji: cleanText(base.emoji, 8) || seed?.emoji || '🍽️',
+    meal: cleanText(base.meal, 40) || seed?.meal || 'Dish',
+    origin: cleanText(base.origin, 80) || seed?.origin || '',
+    description: cleanText(base.description, 400) || seed?.description || '',
+    story: cleanText(base.story, 600) || seed?.story || '',
+    ingredients: Array.isArray(base.ingredients) ? base.ingredients : seed?.ingredients ?? [],
+    steps: Array.isArray(base.steps) ? base.steps : seed?.steps ?? [],
+    tags: Array.isArray(base.tags) ? base.tags : seed?.tags ?? [],
+    time: cleanText(base.time, 24) || seed?.time || 'Not stated',
+    difficulty: cleanText(base.difficulty, 24) || seed?.difficulty || 'Not stated',
+    servings: Number.isFinite(servings) ? servings : seed?.servings ?? 0,
+    tip: base.tip ?? seed?.tip ?? '',
+    chef: base.chef ?? seed?.chef ?? null,
+    author: base.author ?? seed?.author ?? '',
+  };
+}
+
+function recipeMetaText(dish) {
+  const parts = [];
+  if (dish.time && dish.time !== 'Not stated') parts.push(dish.time);
+  if (dish.difficulty && dish.difficulty !== 'Not stated') parts.push(dish.difficulty);
+  if (Number(dish.servings) > 0) parts.push(`Serves ${dish.servings}`);
+  return parts.join(' · ') || 'Recipe details not stated by source';
+}
+
+function currentGraph() {
+  if (!graphFromDatabase) return buildFlavourGraph(allDishes(), ingredientCatalog);
+  const dishTheme = new Map(allDishes().map((dish) => [dish.id, dish.theme]));
+  const graph = {
+    nodes: graphFromDatabase.nodes.map((node) =>
+      node.type === 'dish'
+        ? { ...node, theme: dishTheme.get(node.dishId) ?? 'saffron' }
+        : { ...node, emoji: getCatalogItem(node.key)?.emoji ?? '✦' },
+    ),
+    edges: graphFromDatabase.edges.map((edge) => ({ ...edge })),
+  };
+  if (state.localRecipes.length) {
+    const local = buildFlavourGraph(state.localRecipes, ingredientCatalog);
+    const nodeIds = new Set(graph.nodes.map((node) => node.id));
+    const edgeIds = new Set(graph.edges.map((edge) => edge.id));
+    for (const node of local.nodes) {
+      if (nodeIds.has(node.id)) continue;
+      nodeIds.add(node.id);
+      graph.nodes.push(node);
+    }
+    for (const edge of local.edges) {
+      if (edgeIds.has(edge.id)) continue;
+      edgeIds.add(edge.id);
+      graph.edges.push(edge);
+    }
+  }
+  return graph;
+}
+
+function updateGraphSourceNote() {
+  if (!el.graphSource) return;
+  if (graphSource.status === 'database' && graphSource.meta) {
+    const meta = graphSource.meta;
+    const totalDishes = Number(meta.totalDishes) || 0;
+    const totalIngredients = Number(meta.totalIngredients) || 0;
+    const shown = Number(meta.shownDishes) || 0;
+    el.graphSource.textContent = `Rust database · ${totalDishes.toLocaleString('en-US')} dishes · ${totalIngredients.toLocaleString('en-US')} ingredients · showing ${shown}`;
+  } else if (graphSource.status === 'offline') {
+    el.graphSource.textContent = 'Database offline · showing built-in sample';
+  } else {
+    el.graphSource.textContent = 'Connecting to the Rust database…';
+  }
 }
 
 function ingredientFromKey(key) {
@@ -530,7 +632,7 @@ function renderGraph() {
   const picks = state.selectedIngredients.map((item) => item.key);
   const pickSet = new Set(picks);
   const { top } = getMatchState();
-  const graph = buildFlavourGraph(allDishes(), ingredientCatalog);
+  const graph = currentGraph();
   const width = Math.round(el.graphStage.clientWidth) || 1200;
   const height = Math.round(el.graphStage.clientHeight) || 720;
   const cacheKey = `${width}x${height}|${graph.nodes.map((node) => node.id).join(',')}|${graph.edges.length}`;
@@ -643,7 +745,8 @@ function renderGraph() {
   }
 
   el.graphStage.classList.toggle('is-compact', layout.compact);
-  el.graphStage.innerHTML = `<svg class="graph-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Graph of ${dishCount} sample dishes linked to ${ingredientCount} ingredients">
+  const sourceLabel = graphFromDatabase ? 'the Foodienod database' : 'the built-in sample';
+  el.graphStage.innerHTML = `<svg class="graph-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Graph of ${dishCount} dishes linked to ${ingredientCount} ingredients from ${sourceLabel}">
     <g class="graph-viewport" transform="translate(${graphView.tx.toFixed(1)} ${graphView.ty.toFixed(1)}) scale(${graphView.scale.toFixed(3)})">
       <g class="graph-edges" aria-hidden="true">${edgesHtml}</g>
       <g class="graph-nodes">${nodeParts.join('')}</g>
@@ -652,6 +755,7 @@ function renderGraph() {
   </svg>`;
   lastStageWidth = width;
   lastStageHeight = height;
+  updateGraphSourceNote();
 }
 
 function renderStudio(options = {}) {
@@ -830,7 +934,7 @@ function openRecipe(dishId, trigger = null, source = 'page') {
   el.recipeEmoji.textContent = dish.emoji;
   el.recipeEyebrow.textContent = `${dish.cuisine} · ${dish.meal}`;
   el.recipeTitle.textContent = dish.name;
-  el.recipeMeta.textContent = `${dish.time} · ${dish.difficulty} · Serves ${dish.servings}`;
+  el.recipeMeta.textContent = recipeMetaText(dish);
   el.recipeOrigin.textContent = [dish.country, dish.origin].filter(Boolean).join(' · ');
   el.recipeOrigin.hidden = !el.recipeOrigin.textContent;
   el.recipeDescription.textContent = dish.description ?? '';
@@ -1609,6 +1713,76 @@ function syncSectionFromLocation() {
   showSection(resolveSection(window.location.hash), { updateHash: false, scroll: true });
 }
 
+async function fetchGraphPayload() {
+  for (const baseUrl of DB_API_URLS) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), DB_FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${baseUrl}/api/graph?limit=${GRAPH_DISH_LIMIT}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      window.clearTimeout(timer);
+      if (!response.ok) continue;
+      const payload = await response.json();
+      if (
+        !payload ||
+        !Array.isArray(payload.dishes) ||
+        payload.dishes.length === 0 ||
+        !Array.isArray(payload.graph?.nodes) ||
+        !Array.isArray(payload.graph?.edges)
+      ) {
+        continue;
+      }
+      return { baseUrl, payload };
+    } catch {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+async function loadGraphFromDatabase() {
+  graphSource.status = 'loading';
+  updateGraphSourceNote();
+  const result = await fetchGraphPayload();
+  if (result) {
+    const merged = result.payload.dishes.map(mergeDatabaseDish).filter(Boolean);
+    if (merged.length > 0) {
+      databaseDishes = merged;
+      databaseIngredients = new Map(
+        (Array.isArray(result.payload.ingredients) ? result.payload.ingredients : [])
+          .filter((item) => item && typeof item.key === 'string')
+          .map((item) => [normalizeIngredient(item.key), item]),
+      );
+      graphFromDatabase = {
+        nodes: result.payload.graph.nodes,
+        edges: result.payload.graph.edges,
+      };
+      graphSource.status = 'database';
+      graphSource.meta = result.payload.meta ?? null;
+      graphSource.via = result.baseUrl;
+      graphCache.key = '';
+      graphCache.layout = null;
+      graphView.scale = 1;
+      graphView.tx = 0;
+      graphView.ty = 0;
+      populateDishSelect();
+      renderFeed();
+      renderStudio();
+      return;
+    }
+  }
+  databaseDishes = [];
+  databaseIngredients = new Map();
+  graphFromDatabase = null;
+  graphSource.status = 'offline';
+  graphSource.meta = null;
+  graphCache.key = '';
+  graphCache.layout = null;
+  renderStudio();
+}
+
 function start() {
   bindEvents();
   renderHighlights();
@@ -1616,6 +1790,7 @@ function start() {
   renderFeed();
   renderOffers();
   renderStudio();
+  loadGraphFromDatabase();
   const initialSection = resolveSection(window.location.hash);
   showSection(initialSection, { updateHash: false, scroll: initialSection !== 'studio' });
   if ('ResizeObserver' in window) {

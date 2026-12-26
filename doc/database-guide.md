@@ -1,9 +1,9 @@
 # Foodienod Database Guide — Rust B-tree Graph Store and Replicated Cluster
 
-- **Status:** Built and verified on 2026-12-25 (P-025 to P-029).
+- **Status:** Built and verified on 2026-12-25 (P-025 to P-029); browser graph read API added in P-031.
 - **Code:** `database/` (Rust crate `foodienod-db`), `scripts/fetch-catalog.mjs`, `scripts/db-cluster.sh`.
 - **Catalog:** `data/catalog/catalog.json`.
-- **Related records:** requirements R37–R45, assumptions A-037–A-045, decisions D-025–D-030, thinking log T-017, tasks DB-01 to DB-09 in `doc/board-tasks.csv`.
+- **Related records:** requirements R37–R45 and R47, assumptions A-037–A-045 and A-048–A-050, decisions D-025–D-030 and D-032–D-034, thinking log T-017 and T-019, tasks DB-01 to DB-09 and API-01 to API-04 in `doc/board-tasks.csv`.
 
 This guide explains the data structure, the on-disk format, the cluster model, the real data snapshot, and every command needed to run the database.
 
@@ -56,11 +56,14 @@ npm run db:import -- --endpoint 127.0.0.1:7101
 # 4. Check all three copies.
 npm run db:status
 
-# 5. Stop the cluster. Data stays on disk.
+# 5. Check the read API that feeds the graph.
+curl 'http://127.0.0.1:7104/api/graph?limit=16'
+
+# 6. Stop the cluster. Data stays on disk.
 npm run db:down
 ```
 
-The three nodes listen only on loopback: `127.0.0.1:7101` (leader), `127.0.0.1:7102` and `127.0.0.1:7103` (followers). Data lives in `.data/cluster/node1`, `node2`, and `node3`. Each directory holds `wal.log` and, after the first snapshot, `snapshot.json`. A fresh node can recover from the WAL alone.
+The three nodes listen only on loopback: `127.0.0.1:7101` (leader), `127.0.0.1:7102` and `127.0.0.1:7103` (followers). Each also serves a read-only HTTP API on `127.0.0.1:7104`, `7105`, and `7106`. Data lives in `.data/cluster/node1`, `node2`, and `node3`. Each directory holds `wal.log` and, after the first snapshot, `snapshot.json`. A fresh node can recover from the WAL alone.
 
 If the shell that runs `npm run db:up` closes child processes, start it as a kept-alive background job. Do not run `db:down` while an import is running.
 
@@ -93,8 +96,9 @@ Keys are strings joined with the ASCII unit separator `\x1f` (shown as `|` below
 | `E|d|dish_id|position|ingredient_key` | Ingredient line (`key`, `label`, `amount`) | Reverse adjacency: a dish's ingredients in recipe order |
 | `S|dish_id|position` | Step text | Ordered procedure index |
 | `T|term|dish_id` | Weight (1, 3, 4, or 8) | Prefix search index |
+| `R|source|dish_id` | Dish id | Dishes by source (`seed`, `themealdb`, `user`) for the graph view without scanning all dishes |
 
-`E|i|...` and `E|d|...` are two indexes of the same graph edge. That doubles edge storage but makes both directions an ordered range scan. A dish's picture is in `D` as `imageUrl`; an ingredient's picture is in `I` as `imageUrl`.
+`E|i|...` and `E|d|...` are two indexes of the same graph edge. That doubles edge storage but makes both directions an ordered range scan. `R|...` is a small source index; `GET /api/graph` uses it to pick 11 seeds and 5 TheMealDB recipes in O(log n + k) instead of scanning 8,771 dish rows. A dish's picture is in `D` as `imageUrl`; an ingredient's picture is in `I` as `imageUrl`.
 
 ### 3.3 Dish and metadata fields
 
@@ -136,6 +140,8 @@ Ingredient keys use the same normalization as the browser: lowercase, punctuatio
 | Dishes using one ingredient (`neighbors`) | **O(log n + k)** | O(k) | Range scan on `E|i|...`; summary is in the edge value |
 | Match 2+ ingredients | **O(p · log n + Σ degree + c · log n + m)** | O(Σ degree + m) | `p` picks, `c` candidates, `m` matches. Each adjacency and candidate check is an index range or point read; there is no full-table scan. |
 | Prefix search | **O(t · log n + Σ matching terms + m log n)** | O(matches) | Each token is one range scan; top candidates are point-read |
+| Dishes by source (`R|source|...`) | **O(log n + k)** | O(k) | Range scan on `R|...`; used by `/api/graph` to pick seed and TheMealDB dishes |
+| HTTP graph slice (`/api/graph?limit=16`) | **O(log n + k + d)** | O(k + d) | 16 dishes, each dish's `E d` ingredient lines, ingredient point reads; no full-catalog scan. Health adds `stats` O(n). |
 | Full graph export / `stats` | **O(n)** | O(n) | Deliberate bulk operation for counts and snapshots |
 
 **On “every operation O(log n)”:** point operations are O(log n). Any operation that returns k rows cannot be faster than O(k) because it must write k answers. The honest bound is **O(log n + k)** for scans and searches, and the matching bound is output-sensitive. No query in this database scans all dishes or all ingredients. The only O(n) operations are explicit bulk export, snapshot, and `stats`.
@@ -161,11 +167,11 @@ A snapshot is written after every `--snapshot-every` batches (default 1000) and 
 
 `scripts/db-cluster.sh` starts:
 
-| Node | Role | Listen | Data directory | Notes |
-| --- | --- | --- | --- | --- |
-| node1 | leader | 127.0.0.1:7101 | `.data/cluster/node1` | Plans writes, sends batches to both followers, commits after quorum |
-| node2 | follower | 127.0.0.1:7102 | `.data/cluster/node2` | Full copy; serves reads; forwards writes to the leader; syncs from leader on start |
-| node3 | follower | 127.0.0.1:7103 | `.data/cluster/node3` | Same as node2 |
+| Node | Role | TCP listen | HTTP read API | Data directory | Notes |
+| --- | --- | --- | --- | --- | --- |
+| node1 | leader | 127.0.0.1:7101 | 127.0.0.1:7104 | `.data/cluster/node1` | Plans writes, sends batches to both followers, commits after quorum |
+| node2 | follower | 127.0.0.1:7102 | 127.0.0.1:7105 | `.data/cluster/node2` | Full copy; serves reads; forwards writes to the leader; syncs from leader on start |
+| node3 | follower | 127.0.0.1:7103 | 127.0.0.1:7106 | `.data/cluster/node3` | Same as node2 |
 
 Cluster size 3, write quorum **2 of 3**. A write is committed on the leader only after at least one follower acknowledges it; normally both followers acknowledge.
 
@@ -195,6 +201,8 @@ Run on 2026-12-25 against the full 8,771-dish catalog; see `doc/verification.md`
 | Leader down, read on follower | Recipe read succeeds from node2 |
 | Leader down, write through follower | Fails with “forward to leader failed”; no write is committed |
 | Leader restarted | Returns to service; all three nodes show the same counts, `seq 92`, and the same `lastBatchId` |
+
+After the P-031 index work, the test cluster was rebuilt cleanly and the catalog was imported again at `seq 89`. A put through the leader and delete through a follower returned `replicas: 3` and left all three nodes at `seq 91` with the same `lastBatchId`; removing a missing key returns `not found` without changing the tree. See `doc/verification.md` section 10.
 
 ### 5.3 What is guaranteed and what is not
 
@@ -231,10 +239,11 @@ This calls TheMealDB's official endpoints (ingredient list plus 26 letter search
 ### 6.2 Start, inspect, stop
 
 ```bash
-npm run db:up        # build if needed, start leader and two followers
+npm run db:up        # build if needed, start leader and two followers with HTTP read APIs
 npm run db:status    # health, counts, seq, lastBatchId from all three nodes
 npm run db:logs      # last 20 log lines per node
 npm run db:down      # stop all nodes; data stays
+curl 'http://127.0.0.1:7104/api/graph?limit=16'   # read-side graph payload
 ```
 
 In a non-interactive environment, run `npm run db:up` as a long-lived background job. Startup waits up to 60 seconds per follower because a follower may replay its WAL and pull a 29 MB snapshot before it listens.
@@ -343,11 +352,30 @@ The `db-cluster.sh` script assumes node1 is the leader. After a manual promote w
 
 Stop the follower, delete its data directory, and start it again with the same `--leader`. It pulls a fresh snapshot before it starts listening. Do not delete a data directory without a verified backup or another healthy copy.
 
+### 6.10 Read-only HTTP API for the browser graph
+
+The TCP protocol on 7101–7103 is JSON lines and is used by the CLI and cluster peers. Browsers cannot speak raw TCP, so each node also starts a small HTTP listener when `--http-listen ADDR` is passed (the cluster script uses 7104, 7105, and 7106). It reads the node's local copy, so followers serve graph reads when the leader is down, and the browser tries the three ports in order.
+
+Routes (all `GET`; no write route):
+
+| Route | Result |
+| --- | --- |
+| `/api/health` | `{ ok, service, stats }` with the database counts |
+| `/api/graph?limit=16` | `{ ok, graph: { nodes, edges }, dishes, ingredients, meta }`; `limit` is clamped to 1–24, default 16 |
+| `/api/dish?id=DISH_ID` | Full `Dish` record or 404 |
+| `/api/ingredient?key=KEY` | `Ingredient` record or 404 |
+
+CORS allows only loopback web origins (`http://127.0.0.1:*`, `http://localhost:*`, `http://[::1]:*`). Responses send `Cache-Control: no-store`. Failures return JSON `{ "ok": false, "error": "..." }` with a 4xx/5xx status.
+
+`/api/graph` selects all 11 seed dishes first and then TheMealDB recipes up to `limit`, using the `R source dish` index. It reads each dish's ingredient lines through `E d` and ingredient labels from `I`. The payload for the current catalog at `limit=16` is 16 dishes, 78 ingredients, and 119 links (94 nodes). The browser's `.graph-source` note shows visible counts and the full database totals (`8,771` dishes, `1,003` ingredients).
+
+The API is read-only, unauthenticated, and has no TLS. Keep it on loopback; do not expose it to the internet without the DB-08 security layer.
+
 ---
 
 ## 7. Security notes
 
-- The server protocol has no authentication, encryption, or rate limits. It must stay on loopback or a private network.
+- The server protocol and the HTTP read API have no authentication, encryption, or rate limits. They must stay on loopback or a private network. The HTTP API is read-only and allows CORS only for loopback origins.
 - `put_dish` accepts a caller-supplied `source`, including the external bypass for empty ingredient lists. Do not expose writes to untrusted users without an API layer that enforces roles and the P-024 submission rules.
 - Image URLs are data, not verified files. The server never downloads them. A browser fetching them contacts TheMealDB or Wikimedia Commons directly and may send a referrer and IP address. A production service should mirror approved images to its own storage/CDN.
 - Catalog text is untrusted third-party text. Escape it before rendering in HTML. This database stores and returns JSON only.
@@ -409,22 +437,23 @@ Production target: a rights register per image (source, author, license, permiss
 | --- | --- |
 | `database/Cargo.toml`, `Cargo.lock` | Rust crate, serde and serde_json only |
 | `database/src/btree.rs` | Custom B-tree, ordered range/prefix scans, comparison counter, unit tests |
-| `database/src/store.rs` | Keyspace, JSON types, graph queries, WAL, snapshots, recovery, tests |
+| `database/src/store.rs` | Keyspace, `R` source index, JSON types, graph queries, WAL, snapshots, recovery, tests |
 | `database/src/server.rs` | TCP JSON-lines server, leader/follower replication, quorum writes, sync/repair |
-| `database/src/main.rs` | CLI: serve, import, snapshot, put/delete, queries |
+| `database/src/http.rs` | Read-only HTTP JSON API and CORS for the browser graph |
+| `database/src/main.rs` | CLI: serve, `--http-listen`, import, snapshot, put/delete, queries |
 | `scripts/fetch-catalog.mjs` | TheMealDB + Wikidata + seed snapshot builder |
 | `scripts/db-cluster.sh` | Local three-node cluster manager |
 | `data/catalog/catalog.json` | Committed catalog snapshot |
 | `examples/dish-example.json` | Safe test dish for write/delete operations |
 | `.data/` | Runtime data, logs, backups (git-ignored) |
 
-The work was split into the steps below. Board rows are in `doc/board-tasks.csv` (DB-01 to DB-09); `doc/task-plan.md` holds the full phase plan.
+The work was split into the steps below. Board rows are in `doc/board-tasks.csv` (DB-01 to DB-09 and API-01 to API-04); `doc/task-plan.md` holds the full phase plan.
 
 | Step | Task | Owner role | Output | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Choose custom on-disk index and persistence model | Database engineer / formal methods | B-tree keyspace plan, WAL + snapshot design | Done (DB-01) |
 | 2 | Implement and test the B-tree | Database engineer | `database/src/btree.rs`, height/comparison tests | Done (DB-01) |
-| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs`, 11 Rust tests | Done (DB-02) |
+| 3 | Implement graph keyspace, matching, prefix search, metadata, WAL and snapshots | Database engineer | `database/src/store.rs` (14 Rust tests across all modules after P-031) | Done (DB-02) |
 | 4 | Implement leader/follower server and quorum replication | Distributed systems engineer | `database/src/server.rs`, CLI | Done (DB-03) |
 | 5 | Fetch open catalog from TheMealDB and Wikidata with pictures and metadata | Data / recipe lead | `scripts/fetch-catalog.mjs`, `data/catalog/catalog.json` | Done (DB-04) |
 | 6 | Build cluster script, import full catalog, test node loss and recovery | DevOps / QA | `scripts/db-cluster.sh`, verification record | Done (DB-05) |
@@ -432,18 +461,23 @@ The work was split into the steps below. Board rows are in `doc/board-tasks.csv`
 | 8 | Add more large-source connectors and deduplication | Data engineering | Connectors for Recipe1M+, RecipeNLG, Food.com, sitemaps; dedupe report | Backlog (DB-07) |
 | 9 | Production hardening: TLS/auth, 3+ failure domains, auto-failover, backups, image CDN | SRE / security | Hardened deployment, restore drill, load test | Backlog (DB-08) |
 | 10 | Audit all picture URLs and image licenses | Trust & safety / data | Image manifest with verified URL/license status | Backlog (DB-09) |
+| 11 | Add read-only HTTP API and `R` source index, fix missing-key delete | Database engineer | `database/src/http.rs`, `store.rs`, `btree.rs`; 14 Rust tests | Done (API-01, API-03) |
+| 12 | Wire Graph tab and graph recipe dialog to the database with fallback | Frontend | `src/app.js`, `index.html`, `sw.js` v8 | Done (API-02) |
+| 13 | Reimport catalog, verify browser graph and replicated put/delete | QA / DevOps | `doc/verification.md` section 10 | Done (API-03) |
+| 14 | Update guide, requirements, assumptions, decisions, plan, CSV, README | Technical writer | This section and records; 50 CSV rows | Done (API-04) |
 
 ---
 
 ## 10. Verification summary
 
-Full commands and outputs are in `doc/verification.md` (section 8). Short version:
+Full commands and outputs are in `doc/verification.md` (sections 8 and 10). Short version:
 
-- `cargo test --manifest-path database/Cargo.toml`: **11 passed, 0 failed**, including B-tree height/comparison bounds, WAL replay, snapshots, updates, deletes, matching, search, and metadata.
+- `cargo test --manifest-path database/Cargo.toml`: **14 passed, 0 failed**, including B-tree height/comparison bounds, missing-key removal, WAL replay, snapshots, updates, deletes, matching, search, metadata, `R` index, and HTTP payload tests.
 - `npm run db:build`: release binary built.
-- `npm run db:import -- --endpoint 127.0.0.1:7101`: 8,771 dishes and 1,003 ingredients imported through the leader in 89 batches; all three nodes reported identical counts and batch ids.
-- Failure tests: one follower down, two followers down, follower recovery, leader down reads, leader down writes, leader restart, and post-recovery consistency all behaved as described in section 5.2.
-- Filters/search read checks: `match tomato basil` returned Margherita Pizza first; `neighbors` returned expected dishes and ingredient lines; `search` and `get-dish` worked on followers.
+- Fresh cluster import after the `R` index change: 8,771 dishes and 1,003 ingredients imported through the leader in 89 batches (`seq 89`); all three nodes reported identical counts and batch ids. A put/delete test through leader/follower then returned `replicas: 3` and left all nodes at `seq 91`.
+- Read API: `/api/graph?limit=16` on ports 7104–7106 returned 16 dishes, 78 ingredients, 119 links, 94 nodes, and totals 8,771 / 1,003; follower APIs served the same slice.
+- Browser: Graph tab displayed the database slice; TheMealDB dish recipe, “Show on the graph”, pairing, drag, mobile width, cache v8, and zero console errors passed.
+- Earlier failure tests (follower down, two followers down, follower recovery, leader down reads/writes, leader restart) are in section 5.2; they were run before the `R` index change and not all repeated in P-031.
 - Picture URL spot checks: TheMealDB ingredient picture URLs returned HTTP 200 and a Commons `Special:FilePath?width=800` picture returned HTTP 200. Not every one of the 5,859 image URLs was individually checked.
 
-**Not checked:** multi-host/zone deployment, automatic failover, TLS/auth, load at millions of rows, every source image URL, and legal review of image licenses.
+**Not checked:** multi-host/zone deployment, automatic failover, TLS/auth, load at millions of rows, every source image URL, legal review of image licenses, and remote hosting of the database (OPS-05).
