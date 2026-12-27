@@ -1,0 +1,192 @@
+#if os(iOS)
+import Foundation
+import Combine
+import Bow
+import FoodienodMapCore
+
+/// Owns the simulation, the 20 Hz ticker, selection, follow mode and cleanup.
+public final class FoodienodMapController: ObservableObject {
+    public static let followZoom: Double = 15.0
+
+    public let contract: MapContract
+    public let network: RoadNetwork
+    public let simulation: CarSimulation
+    public let geometryBuffer: CarGeometryBuffer
+    public let geoJSONBuilder: CarGeoJSONBuilder
+
+    @Published public private(set) var isPaused = false
+    @Published public private(set) var speedScale: Double
+    @Published public private(set) var selectedCarID: String
+    @Published public private(set) var selectedCarIndex: Int
+    @Published public var isFollowing = false
+
+    public var onFrame: ((String, CarState?) -> Void)?
+    public private(set) var tickCount = 0
+
+    private var timer: DispatchSourceTimer?
+    private var lastTickTime: CFAbsoluteTime = 0
+    private var isVisible = false
+
+    public var carCount: Int { simulation.carCount }
+
+    public var selectedCar: CarState? {
+        guard selectedCarIndex >= 0, selectedCarIndex < simulation.cars.count else { return nil }
+        return simulation.cars[selectedCarIndex]
+    }
+
+    public init(data: MapData) {
+        let net = RoadNetwork(roadsFile: data.roadsFile)
+        let sim = CarSimulation(contract: data.contract, network: net)
+
+        contract = data.contract
+        network = net
+        simulation = sim
+        geometryBuffer = CarGeometryBuffer(capacity: data.contract.simulation.carCount)
+        geoJSONBuilder = CarGeoJSONBuilder()
+        speedScale = data.contract.simulation.defaultSpeedScale
+
+        let selected = sim.carIndex(forID: data.contract.simulation.selectedCarId).toOptional() ?? 0
+        let clampedIndex = min(max(selected, 0), max(sim.carCount - 1, 0))
+        selectedCarIndex = clampedIndex
+        selectedCarID = sim.carCount > 0 ? sim.cars[clampedIndex].id : data.contract.simulation.selectedCarId
+    }
+
+    deinit {
+        stopTicker()
+        onFrame = nil
+    }
+
+    // MARK: - Lifecycle
+
+    /// Call when the map becomes visible or hidden (tab switch, scene phase).
+    public func setVisible(_ visible: Bool) {
+        isVisible = visible
+        if visible {
+            startTicker()
+            emitFrame()
+        } else {
+            stopTicker()
+        }
+    }
+
+    public func togglePause() {
+        setPaused(!isPaused)
+    }
+
+    public func setPaused(_ paused: Bool) {
+        isPaused = paused
+        if paused {
+            stopTicker()
+        } else {
+            startTicker()
+        }
+    }
+
+    // MARK: - Speed
+
+    public func cycleSpeedScale() {
+        let scales = contract.simulation.speedScales
+        guard !scales.isEmpty else { return }
+        if let index = scales.firstIndex(of: speedScale) {
+            speedScale = scales[(index + 1) % scales.count]
+        } else {
+            speedScale = contract.simulation.defaultSpeedScale
+        }
+    }
+
+    public func setSpeedScale(_ scale: Double) {
+        guard contract.simulation.speedScales.contains(scale) else { return }
+        speedScale = scale
+    }
+
+    // MARK: - Selection and follow
+
+    public func selectCar(at index: Int) {
+        guard index >= 0, index < simulation.carCount else { return }
+        selectedCarIndex = index
+        selectedCarID = simulation.cars[index].id
+        emitFrame()
+    }
+
+    public func selectCar(id: String) {
+        simulation.carIndex(forID: id).fold({ () -> Void in
+            // Unknown id: keep the current selection.
+        }, { index in
+            self.selectCar(at: index)
+        })
+    }
+
+    public func selectNearest(longitude: Double, latitude: Double) {
+        simulation.nearestCar(toLongitude: longitude, latitude: latitude).fold({ () -> Void in
+            // No car near the tap: keep the current selection.
+        }, { index in
+            self.selectCar(at: index)
+        })
+    }
+
+    public func setFollowing(_ following: Bool) {
+        isFollowing = following
+        if following {
+            emitFrame()
+        }
+    }
+
+    /// Re-send the current frame, e.g. after the map style finishes loading.
+    public func refreshFrame() {
+        emitFrame()
+    }
+
+    // MARK: - Ticker
+
+    private func startTicker() {
+        guard timer == nil, isVisible, !isPaused else { return }
+        let interval = 1.0 / Double(max(contract.simulation.tickHz, 1))
+        lastTickTime = CFAbsoluteTimeGetCurrent()
+
+        let source = DispatchSource.makeTimerSource(queue: .main)
+        source.schedule(
+            deadline: .now() + interval,
+            repeating: interval,
+            leeway: .milliseconds(2)
+        )
+        source.setEventHandler { [weak self] in
+            self?.handleTick()
+        }
+        timer = source
+        source.resume()
+    }
+
+    private func stopTicker() {
+        guard let source = timer else { return }
+        source.setEventHandler {}
+        source.cancel()
+        timer = nil
+    }
+
+    private func handleTick() {
+        guard isVisible, !isPaused else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        let elapsed = now - lastTickTime
+        lastTickTime = now
+        let tickHz = Double(max(contract.simulation.tickHz, 1))
+
+        // Clamp to one tick so a slow frame never makes cars jump.
+        let dtFactor = elapsed <= 0 ? 0 : min(max(elapsed * tickHz, 0), 1)
+        guard dtFactor > 0 else {
+            emitFrame()
+            return
+        }
+
+        simulation.tick(speedScale: speedScale, dtFactor: dtFactor)
+        tickCount += 1
+        emitFrame()
+    }
+
+    private func emitFrame() {
+        geometryBuffer.update(from: simulation)
+        let selected = Option<Int>.some(selectedCarIndex)
+        let geojson = geoJSONBuilder.build(simulation: simulation, selectedIndex: selected)
+        onFrame?(geojson, selectedCar)
+    }
+}
+#endif

@@ -1,0 +1,111 @@
+# Foodienod Live Car Map — iOS
+
+Swift package `FoodienodMap` for the Foodienod live car map (P-051).
+
+- **FoodienodMapCore** — pure cross-platform simulation core. Uses Bow 0.8.0 types (`Either`, `Option`) and the shared contract. It simulates 1,000 cars on the 91-road San Francisco network, with deterministic `mulberry32(20261227)`.
+- **FoodienodMapUI** — iOS 15+ SwiftUI view. Wraps `MLNMapView` from MapLibre Native iOS and renders all 1,000 cars in one `MLNShapeSource` and one `MLNCircleStyleLayer`, updated at 20 Hz.
+
+Only files under `components/map/mobile/ios` belong to this component.
+
+## Layout
+
+```text
+components/map/mobile/ios/
+  Package.swift
+  README.md
+  Sources/
+    FoodienodMapCore/
+      MapContract.swift          contract, roads models, resource loader
+      OpenFreeMap.swift          style URL and attribution constants
+      Mulberry32.swift           shared PRNG
+      RoadNetwork.swift          road geometry, metric lengths, weighted lookup
+      CarSimulation.swift        car state, init, tick, respawn, selection
+      CarGeoJSONBuilder.swift    flat Double buffers and GeoJSON builder
+      Resources/
+        contract.json            copied from components/map/shared
+        roads.json               copied from components/map/shared
+    FoodienodMapUI/
+      FoodienodMapController.swift   simulation, 20 Hz ticker, controls, cleanup
+      FoodienodMapRepresentable.swift  MLNMapView wrapper, source, layer, tap select
+      FoodienodMapView.swift         SwiftUI screen, map view, control bar
+  Tests/
+    FoodienodMapCoreTests/
+      SimulationTests.swift
+  scripts/
+    static-check.mjs             JSON and static checks for the board
+```
+
+## Requirements
+
+- Xcode 15 or newer, Swift 5.9, iOS 15+ deployment target.
+- Dependencies come from Swift Package Manager:
+  - Bow 0.8.0 — `https://github.com/bow-swift/bow.git`
+  - MapLibre Native iOS distribution — `https://github.com/maplibre/maplibre-gl-native-distribution.git` (product `MapLibre`, resolved from 6.0.0)
+- Network access on first resolve. Map tiles load from `https://tiles.openfreemap.org/styles/liberty`.
+
+## Build and test (on the Mac with Xcode)
+
+```bash
+cd components/map/mobile/ios
+swift package resolve
+swift test                      # FoodienodMapCoreTests (core is cross-platform)
+xcodebuild -scheme FoodienodMap -destination 'platform=iOS Simulator,name=iPhone 15' build
+```
+
+Or add the package with **File → Add Package Dependencies… → Add Local…** and select `components/map/mobile/ios`.
+
+## Usage
+
+Add the package product `FoodienodMap` to your app target, then show the ready-made screen:
+
+```swift
+import SwiftUI
+import FoodienodMap
+
+struct MapTabView: View {
+    var body: some View {
+        FoodienodMapScreen()
+    }
+}
+```
+
+`FoodienodMapScreen` loads the bundled `contract.json` and `roads.json` with `MapResources.load()`, then shows `FoodienodMapView(data:)`. If you already have `MapData`, use `FoodienodMapView(data: data)` directly.
+
+You can drive the map without SwiftUI using the controller:
+
+```swift
+import FoodienodMapCore
+import FoodienodMapUI
+
+let data = MapResources.load().getOrElse { fatalError("missing map resources: \($0)") }
+let controller = FoodienodMapController(data: data)
+controller.setVisible(true)          // starts the 20 Hz ticker
+controller.togglePause()             // pause / resume
+controller.cycleSpeedScale()         // 0.5x, 1x, 2x, 4x
+controller.selectCar(id: "car-0042") // highlight a car; simulation keeps running
+controller.setFollowing(true)        // camera follows the selected car
+controller.setVisible(false)         // stops the ticker (hidden tab / background)
+```
+
+## Behaviour
+
+- **Simulation** follows `components/map/shared/README.md` and `contract.json`:
+  1. `mulberry32(20261227)` drives all random choices: road (length-weighted), direction, distance, and speed (6–15 m/s).
+  2. Each tick: `distance += direction * speed * speedScale / tickHz * dtFactor`. `dtFactor` is clamped to `[0, 1]`, so a slow frame never makes cars jump.
+  3. Leaving a road respawns the car on a new length-weighted road at the matching end, keeps direction, and picks a new speed. The count stays at 1,000.
+  4. Position is linear interpolation along the road polyline, plus a perpendicular lane offset (`laneOffsetDegrees`, left/right by car index parity). Heading is the segment compass bearing, flipped for direction `-1`.
+  5. Colors: fast `>= 12 m/s`, medium `8–12 m/s`, slow `< 8 m/s`. The selected car uses `colors.selected` and `selectedRadiusPx`.
+- **Rendering:** one `MLNShapeSource` and one `MLNCircleStyleLayer` are created when the style loads. Each 20 Hz frame updates only the source shape; no source or layer is created per frame. GeoJSON is built in a reused string buffer and positions/headings live in reusable flat `[Double]` buffers.
+- **Controls:** tap the map to select the nearest car, the control bar has Pause/Resume, speed cycle (`0.5x` to `4x`), and Follow. Selection keeps the simulation running. Follow recenters the camera on the selected car at zoom 15.
+- **Lifecycle:** the ticker stops when the view disappears, when the scene is not active, when paused, and when the map is dismantled. `dismantleUIView` clears the frame handler, delegate, source, layer, and map reference; `deinit` cancels the timer.
+- **Attribution:** `OpenFreeMap © OpenMapTiles Data from OpenStreetMap`. MapLibre shows the style attribution on the map.
+
+## Checks on the board
+
+The Raspberry Pi board has no Swift toolchain, so this branch validates JSON and static checks only:
+
+```bash
+node components/map/mobile/ios/scripts/static-check.mjs
+```
+
+The Mac must run `swift test` and the Xcode build to verify compilation and unit tests.
