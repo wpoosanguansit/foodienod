@@ -1036,3 +1036,25 @@ This file records every user prompt in order, with the requirements taken from i
   - AC190. Index limits, test counts, CSV row count, and assumption/decision ranges match the current files.
   - AC191. The docs commit is pushed to `origin/main`.
 - **Result:** Done. The docs were updated and checked against the 3D code in `src/client/main.js`, `server/render.js`, and `src/state.js`. `npm run check` 40/40 pass (no code changed). The commit was pushed to `origin/main`. See T-041, D-064, and `doc/verification.md` section 31.
+
+## P-055 — Current screenshots and the 3D graph shown in the docs
+
+- **Date:** 2026-12-27
+- **Prompts (in order):**
+  > Recipe finder searching the Rust database
+  >
+  > Selected dishes window with recipe details over the graph broken
+  >
+  > and the 3d graph is not described and shown in the doc
+- **Requirements taken from these prompts:**
+  - R80. The docs show current screenshots for the recipe finder and the Selected dishes window, and describe and show the 3D graph.
+- **Cause:** the three README screenshots (`graph-database.jpg`, `search-database.jpg`, `graph-selected-details.jpg`) were captured before the htmx rewrite: they show the old tab bar, old hero, and old recipe popup, not the current app. `doc/screenshots/` had no 3D graph screenshot, so the 3D graph was described in text but not shown.
+- **What changed:**
+  - Fresh 1440 × 1000 screenshots from the running app replace `graph-database.jpg`, `search-database.jpg`, and `graph-selected-details.jpg`. The recipe finder shows 6 results from the Rust database for “paella”; the Selected dishes window shows Paella with its ingredients and method over the dimmed graph.
+  - New `doc/screenshots/3d-graph.jpg` (whole cloud) and `doc/screenshots/3d-graph-hover.jpg` (hover magnify and summary card), plus a “3D graph tab” section with both images and the controls in `README.md`; `doc/README.md` points to them.
+  - The flows were checked live before capture in headless Chrome: search returned database results, selecting opened Selected dishes (count 1), Show details showed the recipe and 10 steps, the 3D tab drew 211 nodes, and hover magnify and the card worked, with 0 console errors.
+- **Acceptance criteria:**
+  - AC192. The README recipe finder and Selected dishes screenshots show the current UI.
+  - AC193. The 3D graph is shown with at least one current screenshot and described in `README.md`, and referenced in `doc/README.md`.
+  - AC194. The recipe finder, Selected dishes details, and 3D graph flows pass in headless Chrome with 0 console errors; docs are committed and pushed.
+- **Result:** Done. Headless Chrome 1440 × 1000 on `http://127.0.0.1:4173/`: source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; “paella” returned 6 results (Paella `themealdb-53151`, paella, Roast fennel and aubergine paella, Arroz al horno, Arroz con gambas y calamar, Spanish seafood rice); selecting the first result opened Selected dishes (count 1, title Paella); Show details showed its ingredients and 10 method steps; the 3D tab drew 211 nodes and hover magnify on Pad See Ew showed 1 hovered node and the summary card; 0 console errors and 0 failed requests. Screenshots reviewed and copied to `doc/screenshots/`. `npm run check` 40/40 pass (no code changed). Committed and pushed to `origin/main`. See T-042, D-065, and `doc/verification.md` section 32.

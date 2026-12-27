@@ -941,3 +941,15 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - `npm run check`: 40/40 pass (no code changed).
 - `git push origin main`: pushed; `main` matches `origin/main`.
 - Not checked: nothing in the browser; this change touched docs only.
+
+## 32. Current screenshots and 3D graph in the docs (P-055, 2026-12-27)
+
+- Headless Chrome 1440 × 1000, `http://127.0.0.1:4173/` against the Pi HTTPS database through the Node server (`/tmp/docshots.mjs`, `/tmp/docshots2.mjs`):
+  - `#studio`: source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; tabs Graph | 3D graph | Community | Local offers | Live map.
+  - Recipe finder “paella”: 6 results from the Rust database (Paella `themealdb-53151`, paella, Roast fennel and aubergine paella, Arroz al horno, Arroz con gambas y calamar, Spanish seafood rice).
+  - Select first result: Selected dishes window visible, count 1, title Paella. Show details: button changed to Hide details, ingredients and 10 method steps shown.
+  - `#3d`: 3D graph tab active, 211 nodes, same source note, “Turn the dish cloud” panel; hovering Pad See Ew gave 1 `.is-hovered` node and the summary card “🍜 DISH Pad See Ew Thai 12 ingredients · 4 steps … Double-click to select this dish”.
+  - Console errors: 0. Failed requests: 0.
+  - Screenshots reviewed: `/tmp/doc-graph.jpg`, `/tmp/doc-search.jpg`, `/tmp/doc-selected2.jpg`, `/tmp/doc-3d-plain.jpg`, `/tmp/doc-3d-hover.jpg`; copied to `doc/screenshots/` as `graph-database.jpg`, `search-database.jpg`, `graph-selected-details.jpg`, `3d-graph.jpg`, `3d-graph-hover.jpg`.
+- `npm run check`: 40/40 pass at the time of this docs change (no code changed). A later run failed the map test `one tick never moves a car more than one tick of distance` while unrelated `components/map` files were being changed by another worker; this docs change does not touch them.
+- Not checked: Firefox, Safari, and mobile screenshots.
