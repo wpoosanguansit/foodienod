@@ -3,6 +3,7 @@ package com.foodienod.map.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.os.SystemClock
 import arrow.core.Either
 import com.foodienod.map.core.CarGeoJson
 import com.foodienod.map.core.CarSimulation
@@ -24,10 +25,24 @@ class CarMapController(val data: MapData) {
         private set
     var isFollowing by mutableStateOf(false)
         private set
+    var isPopupOpen by mutableStateOf(true)
+        private set
+    private var popupOpenedAtMs by mutableStateOf(SystemClock.uptimeMillis())
     var selectedIndex by mutableStateOf(
         simulation.selectCar(data.contract.simulation.selectedCarId).fold({ 0 }, { it }),
     )
         private set
+
+    /** Opacity from the 5 s auto fade after the popup opens. */
+    val popupAutoAlpha: Float
+        get() = ((POPUP_FADE_MS - (SystemClock.uptimeMillis() - popupOpenedAtMs)).toFloat() / POPUP_FADE_MS)
+            .coerceIn(0f, 1f)
+    val isPopupVisible: Boolean get() = isPopupOpen && popupAutoAlpha > 0f
+
+    private fun openPopup() {
+        popupOpenedAtMs = SystemClock.uptimeMillis()
+        isPopupOpen = true
+    }
     val selectedCarId: String get() = simulation.ids[selectedIndex]
     val selectedDriver: DriverProfile? get() = data.driverForCar(selectedCarId)
     val selectedDestination: Destination? get() = selectedDriver?.destination
@@ -54,12 +69,30 @@ class CarMapController(val data: MapData) {
     fun selectCar(id: String): Either<MapError, Int> =
         simulation.selectCar(id).map { index ->
             selectedIndex = index
+            openPopup()
             index
         }
 
     fun selectNearest(longitude: Double, latitude: Double): Either<MapError, Int> =
         simulation.nearestCar(longitude, latitude).map { index ->
             selectedIndex = index
+            openPopup()
+            index
+        }
+
+    /** Tap on the map: tapping the selected car again closes its popup. */
+    fun tapNearest(longitude: Double, latitude: Double): Either<MapError, Int> =
+        simulation.nearestCar(longitude, latitude).map { index ->
+            if (index == selectedIndex) {
+                if (isPopupVisible) {
+                    isPopupOpen = false
+                } else {
+                    openPopup()
+                }
+            } else {
+                selectedIndex = index
+                openPopup()
+            }
             index
         }
 
@@ -74,4 +107,8 @@ class CarMapController(val data: MapData) {
     }
 
     fun currentGeoJson(): String = CarGeoJson.build(simulation, selectedIndex)
+
+    private companion object {
+        const val POPUP_FADE_MS = 5000f
+    }
 }

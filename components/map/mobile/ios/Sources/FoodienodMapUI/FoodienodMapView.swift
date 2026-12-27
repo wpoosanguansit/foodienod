@@ -89,6 +89,7 @@ struct MapControlsView: View {
         HStack(spacing: 10) {
             Text(controller.selectedCarID)
                 .font(.system(.caption, design: .monospaced))
+                .accessibilityValue(controller.isPopupVisible ? "popup open" : "popup closed")
             Text("\(controller.carCount) cars")
                 .font(.caption)
 

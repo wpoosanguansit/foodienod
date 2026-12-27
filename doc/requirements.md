@@ -1078,3 +1078,40 @@ This file records every user prompt in order, with the requirements taken from i
   - AC195. The five README screenshots are smaller valid JPEG files with unchanged dimensions and content, and they display on GitHub.
   - AC196. The Graph tab and recipe finder work against the Rust database with 0 console errors.
 - **Result:** Done. Re-encoded and checked the images by viewing them. Verified the live Graph tab and recipe finder flows in headless Chrome (0 console errors, 0 failed requests). The README images load on GitHub after the push. No code changed.
+
+## P-057 — Car popup toggles on a second click
+
+- **Date:** 2026-12-27
+- **Prompts (in order):**
+  > click again to close the popup or it just fade away gradually
+  >
+  > it should popup immdidately when click and fade out gradually.  or  disappear when click again or popup another when click on other cars.
+- **Requirements taken from these prompts:**
+  - R82. Tapping a car shows its driver popup at once. The popup follows the car and fades out gradually as the car nears the map edge. Tapping the selected car again closes the popup. Tapping another car shows that car's popup.
+- **What changed:**
+  - Web (`components/map/web/map-view.ts`): a `popupOpen` flag; clicking the selected car again closes the popup; a new car selection opens it. `#map-canvas` exposes `data-map-popup` = `open` or `closed` for checks.
+  - Android (`CarMapController.kt`, `CarMap.kt`): `isPopupOpen`, `tapNearest()` closes the popup when the tapped car is the selected car, otherwise selects the new car and opens its popup. The popup has content description `Driver popup`.
+  - iOS (`FoodienodMapController.swift`, `FoodienodMapRepresentable.swift`, `FoodienodMapView.swift`): `isPopupOpen`; `selectNearest` closes the popup when the tapped car is selected, otherwise selects the new car and opens its popup. The selected-car label exposes the popup state as its accessibility value for the UI test.
+- **Acceptance criteria:**
+  - AC197. A click or tap on a car shows the popup immediately, and it still follows the car and fades gradually at the map edge.
+  - AC198. Clicking or tapping the selected car again closes the popup; clicking or tapping another car shows that car's popup.
+  - AC199. Web checks and builds, Android tests and build, and iOS package/UI tests pass; docs are committed and pushed.
+- **Result:** Done. Chrome and Brave headless checks: clicking a car opened its popup (`popup: open`, 1 popup), clicking the same car again closed it (`popup: closed`, 0 popups), clicking again opened it again; 0 console errors. Android emulator: initial popup nodes 1; tap selected `car-0434` and popup nodes 1; same tap again gave popup nodes 0 with `car-0434` still selected; a third tap opened a popup for the nearest car `car-0736`. iOS UI test tapped a car (`car-0340`), tapped again at the same point, got the popup state `popup closed`, and passed 1/1 (12.2 s); screenshots `driver-popup` and `driver-popup-closed` attached. `npm run check` 43/43 pass, `npm run build` passes, Android `:map:testDebugUnitTest` and `:sample:assembleDebug` pass, iOS `static-check.mjs` passes. See T-044, D-067, and `doc/verification.md` section 35.
+
+## P-058 — Popup fades out in 5 seconds without another click
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > should fade out in 5 secs if nothing else is click
+- **Requirement taken from this prompt:**
+  - R83. After a car popup opens, it fades out linearly to opacity 0 over 5 seconds if no car is clicked again. Clicking another car or the same car again before the fade ends resets the 5-second timer and shows the popup again. After the popup fades out, clicking the car opens it again.
+- **What changed:**
+  - Web (`map-view.ts`): `popupOpenedAt` + `popupAutoAlpha()` (5 s linear fade); opacity is `min(edgeAlpha, autoAlpha)`. A `requestAnimationFrame` ticker keeps the fade smooth while the simulation is paused; when the timer ends, the popup is marked closed and removed.
+  - Android (`CarMapController.kt`, `CarMap.kt`): `popupOpenedAtMs`, `popupAutoAlpha` (5 s), and `isPopupVisible`; the existing 50 ms projection loop applies `min(edgeAlpha, autoAlpha)` and updates a Compose state for the auto alpha so the popup is removed when it reaches 0, even if edge fade already made it transparent.
+  - iOS (`FoodienodMapController.swift`, `FoodienodMapRepresentable.swift`): `popupOpenedAt`, `popupAutoAlpha` (5 s), `refreshPopupState()`, and `isPopupVisible`. A 20 Hz `Timer` in the coordinator refreshes the popup alpha and closes it after the fade, even while the simulation is paused.
+  - Behavior is the same on web, Android, and iOS: tap another car opens its popup with a fresh 5 s fade; tap the selected car during the fade closes it at once; tap the selected car after it fades opens it again; the popup still follows the car and uses the edge fade as well.
+- **Acceptance criteria:**
+  - AC200. An opened popup fades linearly to 0 over about 5 seconds when no car is clicked, on web, Android, and iOS.
+  - AC201. Clicking another car or the same car before the fade ends restarts the full popup; clicking the selected car again closes it immediately; after the fade, clicking the car opens it again.
+  - AC202. Web checks and builds, Android tests and build, and iOS package/UI tests pass; docs are committed and pushed.
+- **Result:** Done. Chrome and Brave (simulation paused): popup opacity 0.976/0.984 at open, 0.779/0.775 after 1 s, 0.374/0.375 after 3 s, closed with 0 popups by 6 s; clicking the same car during the fade closed it at once; reopening gave 0.977/0.982, 0.476/0.477 at 2.5 s, closed by 6 s; clicking the faded car opened it again at 0.981/0.982; 0 console errors. Android emulator: initial popup node present, gone after about 7 s idle; tap on the map center selected `car-0268` with a popup node present at about 2 s and gone by about 6 s with `car-0268` still selected; a new tap opened a popup for `car-0174` and the next tap closed it while keeping `car-0174`. iOS UI test passed 1/1 (18.9 s): popup shown for `car-0340`, second tap closed it, reopened popup closed itself after 6 s idle with `car-0340` still selected; screenshots `driver-popup`, `driver-popup-closed`, `driver-popup-auto-faded` reviewed. `npm run check` 43/43 pass, `npm run build` passes, Android `:map:testDebugUnitTest` and `:sample:assembleDebug` pass, iOS `static-check.mjs` passes. See T-045, D-068, and `doc/verification.md` section 36.

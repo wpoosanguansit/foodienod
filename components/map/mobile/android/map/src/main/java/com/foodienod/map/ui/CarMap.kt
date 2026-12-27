@@ -195,6 +195,7 @@ fun FoodienodCarMap(
     var popupWidth by remember { mutableStateOf(0) }
     var popupHeight by remember { mutableStateOf(0) }
     var popupAlpha by remember { mutableStateOf(0f) }
+    var popupAutoAlpha by remember { mutableStateOf(1f) }
 
     DisposableEffect(lifecycleOwner, mapView) {
         var disposed = false
@@ -228,7 +229,7 @@ fun FoodienodCarMap(
                 ),
             )
             instance.addOnMapClickListener { latLng ->
-                controller.selectNearest(latLng.longitude, latLng.latitude)
+                controller.tapNearest(latLng.longitude, latLng.latitude)
                 true
             }
             instance.setStyle(Style.Builder().fromUri(data.contract.styleUrl)) { style ->
@@ -317,9 +318,12 @@ fun FoodienodCarMap(
             popupY = screen.y.toFloat()
             val width = mapInstance.width.toFloat()
             val height = mapInstance.height.toFloat()
+            val auto = controller.popupAutoAlpha
+            popupAutoAlpha = auto
             if (width > 0f && height > 0f) {
                 val edge = minOf(screen.x.toFloat(), width - screen.x, screen.y.toFloat(), height - screen.y)
-                popupAlpha = ((edge - 40f * density) / (80f * density)).coerceIn(0f, 1f)
+                val edgeAlpha = ((edge - 40f * density) / (80f * density)).coerceIn(0f, 1f)
+                popupAlpha = minOf(edgeAlpha, auto)
             }
             delay(50L)
         }
@@ -353,9 +357,10 @@ fun FoodienodCarMap(
     Box(modifier = modifier.semantics { contentDescription = "Live map of 1,000 cars" }) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         val driver = controller.selectedDriver
-        if (driver != null) {
+        if (driver != null && controller.isPopupOpen && popupAutoAlpha > 0f) {
             Column(
                 modifier = Modifier
+                    .semantics { contentDescription = "Driver popup" }
                     .align(Alignment.TopStart)
                     .offset {
                         IntOffset(

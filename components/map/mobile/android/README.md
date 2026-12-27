@@ -16,9 +16,12 @@ active cars** on a San Francisco street network with visible movement.
   direction, and opposite directions use opposite lanes, so cars do not
   overlap. Selection by tap uses the nearest car; follow mode keeps the camera
   on the selected car. A popup above the selected car shows the driver and
-  their reported destination; it follows the car and fades gradually as the car
-  nears the edge of the map. Floating + and − buttons at the top right zoom the
-  map in and out.
+  their reported destination; it appears at once, follows the car and fades
+  gradually as the car nears the edge of the map. It also fades out over 5
+  seconds after it opens if no car is tapped again. Tapping the selected car
+  again closes the popup; tapping another car shows that car's popup and starts
+  a new 5-second fade. Floating + and − buttons at the top right zoom the map
+  in and out.
 
 ## Files
 

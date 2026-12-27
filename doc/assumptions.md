@@ -130,3 +130,15 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | A-079 | “The other library we use in zerok project” means OpenFreeMap, the free map style/tile provider that ZeroK uses with MapLibre (`https://tiles.openfreemap.org/styles/liberty`). “Mobile apps” means Android with Kotlin/Arrow-KT and iOS with Swift/Bow, because Arrow-KT is Kotlin and Bow is Swift. Cars drive on a deterministic generated street network over downtown San Francisco because no live traffic feed was given. | ZeroK uses MapLibre Android SDK + OpenFreeMap; Bow is a Swift library and Arrow-KT is Kotlin, so the two mobile platforms are Android and iOS. A shared generated road network keeps web and mobile deterministic and offline-testable. | If a live traffic provider or a different library is meant, replace the data source and tile/style URL behind the shared contract. |
 
 | A-080 | pi03 and pi10 wrote their branches on the boards, but the boards had no HTTPS push credential for `foodienod`; the Mac retrieved their commits with `git bundle` over SSH. pi05 started the Android component but the board stopped answering SSH during the run, so the Mac rebuilt the Android module from the shared contract and verified it. | The prompts say to distribute work to the online Pi boards; the boards ran the work, but only the Mac could push and run Android/iOS toolchains. | If pi05 recovers, compare its draft with `components/map/mobile/android` and merge any useful parts; add a deploy key for `foodienod` on the boards to enable direct pushes. |
+
+## Assumption tied to P-057 (car popup toggle)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-081 | Clicking the selected car again closes the popup but keeps the car selected and highlighted; a later click on that car or another car opens a popup again. | The user asked for the popup to disappear on a second click or show another popup on another car, not to clear the selected car. | If the second click should deselect the car, clear the highlight too and fall back to the default selected car. |
+
+## Assumption tied to P-058 (popup auto fade)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-082 | “fade out in 5 secs if nothing else is click” means the popup fades linearly from full opacity to 0 over 5 seconds starting when it opens, and only a click on a car restarts the timer. | The prompt names 5 seconds and a click condition; a linear 5-second fade matches the existing gradual edge fade. | If the popup should stay fully visible for 5 s and then fade, add a 5 s hold before the 5 s fade in the shared popup fade helpers. |

@@ -62,6 +62,7 @@ interface DestinationCollection {
 const FOLLOW_ZOOM = 15.2;
 const DESTINATION_COLOR = "#6a1b9a";
 const CLICK_PAD_PX = 8;
+const POPUP_FADE_MS = 5000;
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number): void {
   const r = Math.min(radius, w / 2, h / 2);
@@ -186,6 +187,37 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     maxWidth: "270px",
   });
   let popupCarId = "";
+  // Clicking the selected car again closes the popup until a car is clicked again.
+  let popupOpen = true;
+  // A popup fades out over 5 s after it opens if no car is clicked again.
+  let popupOpenedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  let popupRaf = 0;
+
+  function popupAutoAlpha(): number {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    return Math.max(0, Math.min(1, 1 - (now - popupOpenedAt) / POPUP_FADE_MS));
+  }
+
+  function stopPopupTicker(): void {
+    if (popupRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(popupRaf);
+    popupRaf = 0;
+  }
+
+  function startPopupTicker(): void {
+    if (popupRaf || typeof requestAnimationFrame !== "function") return;
+    const step = () => {
+      popupRaf = 0;
+      if (destroyed || !popupOpen || !popupCarId) return;
+      fadePopup();
+      if (popupOpen && popupCarId) popupRaf = requestAnimationFrame(step);
+    };
+    popupRaf = requestAnimationFrame(step);
+  }
+
+  function openPopup(): void {
+    popupOpen = true;
+    popupOpenedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  }
 
   function fillPopup(driver: DriverProfile): void {
     popupEl.replaceChildren();
@@ -217,10 +249,12 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
 
   function updatePopup(): void {
     if (destroyed) return;
+    container.dataset.mapPopup = popupOpen ? "open" : "closed";
     const driver = driverForCar(state.selectedCarId);
-    if (!driver) {
+    if (!driver || !popupOpen) {
       popup.remove();
       popupCarId = "";
+      stopPopupTicker();
       return;
     }
     if (popupCarId !== driver.carId) {
@@ -232,21 +266,30 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       const index = carIndexFromId(state.selectedCarId, sim.carCount);
       if (index >= 0) popup.setLngLat([sim.positions[index * 2], sim.positions[index * 2 + 1]]).addTo(map);
       fadePopup();
+      startPopupTicker();
     }
   }
 
   // Fade the popup as the car nears the edge of the map, so it disappears
-  // gradually when the car moves out of focus.
+  // gradually when the car moves out of focus. It also fades out over 5 s
+  // after it opens if no car is clicked again.
   function fadePopup(): void {
-    if (!popupCarId || !loaded || !visible) return;
+    if (!popupCarId || !popupOpen || !loaded || !visible) return;
     const index = carIndexFromId(state.selectedCarId, sim.carCount);
     if (index < 0) return;
+    const auto = popupAutoAlpha();
+    if (auto <= 0) {
+      popupOpen = false;
+      updatePopup();
+      return;
+    }
     const point = map.project([sim.positions[index * 2], sim.positions[index * 2 + 1]]);
     const width = map.getContainer().clientWidth;
     const height = map.getContainer().clientHeight;
     if (width <= 0 || height <= 0) return;
     const edge = Math.min(point.x, width - point.x, point.y, height - point.y);
-    const alpha = Math.max(0, Math.min(1, (edge - 40) / 80));
+    const edgeAlpha = Math.max(0, Math.min(1, (edge - 40) / 80));
+    const alpha = Math.min(edgeAlpha, auto);
     // Fade the MapLibre wrapper so the popup background fades with the text.
     const wrap = popupEl.closest(".maplibregl-popup") as HTMLElement | null;
     const target = wrap ?? popupEl;
@@ -255,7 +298,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
   }
 
   function movePopup(): void {
-    if (!popupCarId || !loaded || !visible) return;
+    if (!popupCarId || !popupOpen || !loaded || !visible) return;
     const index = carIndexFromId(state.selectedCarId, sim.carCount);
     if (index < 0) return;
     popup.setLngLat([sim.positions[index * 2], sim.positions[index * 2 + 1]]);
@@ -419,6 +462,13 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     const hits = map.queryRenderedFeatures(box, { layers: ["cars-symbol"] });
     const id = hits.length ? String((hits[0].properties as { id?: string } | null)?.id ?? "") : "";
     if (!id) return;
+    // Clicking the same car again closes its popup; after it fades out,
+    // clicking the same car opens it again.
+    if (id === state.selectedCarId && popupOpen) {
+      popupOpen = false;
+      updateDestination();
+      return;
+    }
     selectCar(id, { notify: true });
   };
   map.on("click", onClick);
@@ -434,6 +484,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     const index = carIndexFromId(carId, sim.carCount);
     if (index < 0) return;
     state.selectedCarId = sim.ids[index];
+    openPopup();
     updateDestination();
     if (loaded) renderFrame();
     if (selectOptions.notify) options.onSelect?.(state.selectedCarId);
@@ -451,7 +502,10 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       }
       if (typeof partial.selectedCarId === "string") {
         const index = carIndexFromId(partial.selectedCarId, sim.carCount);
-        if (index >= 0) state.selectedCarId = sim.ids[index];
+        if (index >= 0 && sim.ids[index] !== state.selectedCarId) {
+          state.selectedCarId = sim.ids[index];
+          openPopup();
+        }
       }
       if (typeof partial.follow === "boolean") state.follow = partial.follow;
       applyLoopState();
@@ -472,6 +526,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
         updateFollow();
       } else {
         popup.remove();
+        stopPopupTicker();
       }
       applyLoopState();
     },
@@ -482,6 +537,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       if (destroyed) return;
       destroyed = true;
       runtime.stop();
+      stopPopupTicker();
       popup.remove();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       map.off("load", onLoad);

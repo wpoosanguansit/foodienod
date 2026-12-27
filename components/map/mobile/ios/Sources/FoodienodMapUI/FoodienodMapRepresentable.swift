@@ -67,6 +67,7 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
         private var destinationSource: MLNShapeSource?
         private var lastDestinationCarID = ""
         private var popupView: DriverPopupView?
+        private var popupTimer: Timer?
         private var popupDriverID = ""
         var lastZoomCommandID = 0
 
@@ -84,12 +85,20 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
             controller.onFrame = { [weak self] geojson, selected in
                 self?.render(geojson: geojson, selected: selected)
             }
+            // Keep the 5 s auto fade smooth even while the simulation is paused.
+            popupTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20.0, repeats: true) { [weak self] _ in
+                guard let self = self else { return }
+                self.controller.refreshPopupState()
+                self.updatePopup(selected: self.controller.selectedCar)
+            }
         }
 
         func detach() {
             controller.onFrame = nil
             controller.setVisible(false)
             mapView?.delegate = nil
+            popupTimer?.invalidate()
+            popupTimer = nil
             popupView?.removeFromSuperview()
             popupView = nil
             popupDriverID = ""
@@ -190,7 +199,7 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
         /// car approaches the edge of the map.
         private func updatePopup(selected: CarState?) {
             guard let popup = popupView, let mapView = mapView else { return }
-            guard let selected = selected, let driver = controller.selectedDriver else {
+            guard controller.isPopupVisible, let selected = selected, let driver = controller.selectedDriver else {
                 popup.isHidden = true
                 return
             }
@@ -216,7 +225,8 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
                 height: size.height
             )
             let edge = min(point.x, width - point.x, point.y, height - point.y)
-            let alpha = max(0, min(1, (edge - 40) / 80))
+            let edgeAlpha = max(0, min(1, (edge - 40) / 80))
+            let alpha = min(edgeAlpha, CGFloat(controller.popupAutoAlpha))
             popup.alpha = alpha
             popup.isHidden = alpha <= 0.01
         }

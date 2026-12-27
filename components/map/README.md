@@ -20,8 +20,11 @@ combination used in the ZeroK project.
 
 Clicking a car selects it and shows a popup above the car with the driver
 details and, when present, the driver's self-reported destination, marked with
-a purple pin on the map. The popup follows the car and fades gradually as the
-car nears the edge of the map. Cars are drawn as small top-down car icons that
+a purple pin on the map. The popup appears at once, follows the car, and fades
+gradually as the car nears the edge of the map. It also fades out over 5
+seconds after it opens if no car is clicked again. Clicking the selected car
+again closes the popup; clicking another car shows that car's popup and starts
+a new 5-second fade. Cars are drawn as small top-down car icons that
 turn with their heading. The
 simulation keeps a 7 m gap between cars on the same road and direction, and
 opposite directions use opposite lanes, so cars do not overlap. Each map has

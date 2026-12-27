@@ -204,3 +204,11 @@ examples/dish-example.json safe sample record for put-dish/delete-dish
 ## README screenshots (P-056)
 
 - **D-066 (README screenshots are small and cached by GitHub):** The five README screenshots stay 1440 × 1000 JPEG but are saved at quality 70 with metadata stripped (progressive JPEG, about 110–167 kB each). README image links use the absolute jsDelivr GitHub CDN URL `https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/...`, because `raw.githubusercontent.com` returned intermittent 503 errors and GitHub did not proxy raw URLs through its image cache. The running app flows shown in the screenshots must pass before and after the change. No code changed.
+
+## Car popup toggle (P-057)
+
+- **D-067 (popup state is separate from selection):** Clicking a car opens its driver popup immediately. Clicking the selected car again closes the popup and keeps that car selected and highlighted. Clicking another car selects it and opens that car's popup. Programmatic selection opens the popup. The popup still follows the car and fades linearly from opacity 1 to 0 over the last 80 px before the map edge. On web, syncing the same selected car from the server does not reopen a closed popup.
+
+## Popup 5-second auto fade (P-058)
+
+- **D-068 (popup auto-fades in 5 seconds):** A driver popup starts a 5-second linear fade when it opens. Opacity is the smaller of the map-edge fade and the auto-fade (`1 - elapsed / 5000`). Clicking another car, or clicking the selected car again, opens the popup at full opacity and restarts the 5-second timer; clicking the selected car while the popup is visible closes it at once. When the timer ends, the popup is closed (removed/hidden), and clicking the selected car later opens it again. The timer runs independently of simulation pause on web, Android, and iOS.

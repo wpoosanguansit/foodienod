@@ -19,6 +19,29 @@ public final class FoodienodMapController: ObservableObject {
     @Published public private(set) var speedScale: Double
     @Published public private(set) var selectedCarID: String
     @Published public private(set) var selectedCarIndex: Int
+    /// False after the selected car is tapped again to close its popup.
+    @Published public private(set) var isPopupOpen = true
+    /// A popup fades out over 5 s after it opens if no car is tapped again.
+    public static let popupFadeSeconds: CFAbsoluteTime = 5.0
+    private var popupOpenedAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+
+    /// Opacity from the 5 s auto fade after the popup opens.
+    public var popupAutoAlpha: Double {
+        let elapsed = CFAbsoluteTimeGetCurrent() - popupOpenedAt
+        return max(0, min(1, 1 - elapsed / Self.popupFadeSeconds))
+    }
+
+    /// True while the popup is open and has not yet faded out.
+    public var isPopupVisible: Bool {
+        isPopupOpen && popupAutoAlpha > 0.01
+    }
+
+    /// Close the popup once its 5 s auto fade has finished.
+    public func refreshPopupState() {
+        if isPopupOpen && popupAutoAlpha <= 0.01 {
+            isPopupOpen = false
+        }
+    }
     @Published public var isFollowing = false
     /// Incremented on each zoom button press; the map view reads the latest command.
     @Published public private(set) var zoomCommand: MapZoomCommand?
@@ -118,10 +141,16 @@ public final class FoodienodMapController: ObservableObject {
 
     // MARK: - Selection and follow
 
+    private func openPopup() {
+        popupOpenedAt = CFAbsoluteTimeGetCurrent()
+        isPopupOpen = true
+    }
+
     public func selectCar(at index: Int) {
         guard index >= 0, index < simulation.carCount else { return }
         selectedCarIndex = index
         selectedCarID = simulation.cars[index].id
+        openPopup()
         emitFrame()
     }
 
@@ -137,7 +166,18 @@ public final class FoodienodMapController: ObservableObject {
         simulation.nearestCar(toLongitude: longitude, latitude: latitude).fold({ () -> Void in
             // No car near the tap: keep the current selection.
         }, { index in
-            self.selectCar(at: index)
+            // Tapping the selected car again closes its popup; after it has
+            // faded out, tapping the same car opens it again.
+            if index == self.selectedCarIndex {
+                if self.isPopupVisible {
+                    self.isPopupOpen = false
+                } else {
+                    self.openPopup()
+                }
+                self.emitFrame()
+            } else {
+                self.selectCar(at: index)
+            }
         })
     }
 
