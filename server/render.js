@@ -23,6 +23,7 @@ import {
   highlights,
   seedDishes,
   getMatchState,
+  MAP_SPEED_SCALES,
 } from "../src/state.js";
 import {
   ariaBool,
@@ -38,6 +39,7 @@ export const SECTION_TABS = [
   { id: "3d", label: "3D graph" },
   { id: "community", label: "Community" },
   { id: "local", label: "Local offers" },
+  { id: "map", label: "Live map" },
 ];
 
 const cls = (...parts) => parts.filter(Boolean).join(" ");
@@ -677,6 +679,72 @@ function studioSection(m, layout) {
 </section>`;
 }
 
+function mapControlsHtml(m) {
+  const paused = Boolean(m.mapPaused);
+  const speed = MAP_SPEED_SCALES.includes(Number(m.mapSpeedScale)) ? Number(m.mapSpeedScale) : 1;
+  const selected = /^car-\d{4}$/.test(String(m.mapSelectedCar ?? "")) ? m.mapSelectedCar : "car-0001";
+  const follow = Boolean(m.mapFollow);
+  return `<div class="map-controls" id="map-controls" data-paused="${ariaBool(paused)}" data-speed="${speed}" data-selected="${esc(selected)}" data-follow="${ariaBool(follow)}">
+    <div class="map-controls-head">
+      <h3 class="map-controls-title">Live cars</h3>
+      <span class="${cls("map-status", !paused && "is-live")}" id="map-status">${paused ? "Paused" : "Live 20 Hz"}</span>
+    </div>
+    <div class="map-control-group">
+      <p class="map-control-label">Motion</p>
+      <div class="map-btn-row">
+        <button class="${cls("map-control-btn map-control-btn--primary")}" type="button" data-map-pause hx-post="/htmx/map-pause" hx-target="#map-controls" hx-swap="outerHTML" aria-pressed="${ariaBool(paused)}">${paused ? "Resume" : "Pause"}</button>
+        <button class="${cls("map-control-btn", follow && "is-active")}" type="button" data-map-follow hx-post="/htmx/map-follow" hx-target="#map-controls" hx-swap="outerHTML" aria-pressed="${ariaBool(follow)}">${follow ? "Following" : "Follow car"}</button>
+      </div>
+    </div>
+    <div class="map-control-group">
+      <p class="map-control-label">Speed</p>
+      <div class="map-btn-row" role="group" aria-label="Map speed">
+        ${MAP_SPEED_SCALES.map((scale) => {
+          const active = scale === speed;
+          const vals = esc(JSON.stringify({ scale }));
+          return `<button class="${cls("map-control-btn", active && "is-active")}" type="button" data-map-speed="${scale}" aria-pressed="${ariaBool(active)}" hx-post="/htmx/map-speed" hx-vals='${vals}' hx-target="#map-controls" hx-swap="outerHTML">${scale}×</button>`;
+        }).join("\n        ")}
+      </div>
+    </div>
+    <div class="map-control-group">
+      <p class="map-control-label">Select car</p>
+      <form class="map-select-form" hx-post="/htmx/map-select" hx-target="#map-controls" hx-swap="outerHTML">
+        <label class="sr-only" for="map-car-input">Car id</label>
+        <input id="map-car-input" name="id" type="text" value="${esc(selected)}" list="map-car-ids" autocomplete="off" spellcheck="false">
+        <datalist id="map-car-ids"><option value="car-0001"></option><option value="car-0500"></option><option value="car-1000"></option></datalist>
+        <button class="map-control-btn" type="submit">Select</button>
+      </form>
+      <p class="map-selected-line">Selected: <strong id="map-selected-car">${esc(selected)}</strong></p>
+    </div>
+    <ul class="map-legend" aria-label="Car speed colors">
+      <li><span class="map-dot map-dot--fast" aria-hidden="true"></span>Fast · 12 m/s and up</li>
+      <li><span class="map-dot map-dot--medium" aria-hidden="true"></span>Medium · 8 to 12 m/s</li>
+      <li><span class="map-dot map-dot--slow" aria-hidden="true"></span>Slow · under 8 m/s</li>
+      <li><span class="map-dot map-dot--selected" aria-hidden="true"></span>Selected car</li>
+    </ul>
+  </div>`;
+}
+
+function mapSection(m) {
+  return `<section class="section map-section section-panel" id="map" role="tabpanel" aria-labelledby="tab-map" data-section-panel hidden>
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Live car map</p>
+        <h2 id="map-title">1,000 cars on San Francisco streets.</h2>
+        <p>OpenFreeMap tiles and MapLibre draw the city. A deterministic simulation moves 1,000 cars at 20 Hz. Select a car, follow it, pause the motion, or change the speed.</p>
+      </div>
+      <span class="section-count"><strong>1,000</strong> cars · 20 Hz</span>
+    </div>
+    <div class="map-shell">
+      <div class="map-canvas" id="map-canvas" aria-label="Live map of 1,000 cars in San Francisco"></div>
+      ${mapControlsHtml(m)}
+    </div>
+    <p class="map-help">Click any car on the map to select it. Use Follow car to keep the camera on the selected car. The map pauses while this tab is hidden or the browser tab is in the background.</p>
+  </div>
+</section>`;
+}
+
 function spatialData(m) {
   const scene = spatialScene(m);
   return {
@@ -1101,7 +1169,7 @@ export function renderApp(m, opts = {}) {
   ]
     .filter(Boolean)
     .join(" ");
-  return `<div ${attrs}>${skipLink()}${header(m)}<main id="main">${studioSection(m, m.layout)}${spatialSection(m)}${communitySection(m)}${localSection(m)}</main>${footer()}${submitDialog(m)}${liveRegion(m)}${persistData(m)}<script type="application/json" id="node-summaries">${jsonForScript(nodeSummaries(m))}</script></div>`;
+  return `<div ${attrs}>${skipLink()}${header(m)}<main id="main">${studioSection(m, m.layout)}${spatialSection(m)}${communitySection(m)}${localSection(m)}${mapSection(m)}</main>${footer()}${submitDialog(m)}${liveRegion(m)}${persistData(m)}<script type="application/json" id="node-summaries">${jsonForScript(nodeSummaries(m))}</script></div>`;
 }
 
 export function renderPage(m, opts = {}, entry = "assets/main.js") {
@@ -1121,6 +1189,8 @@ export function renderPage(m, opts = {}, entry = "assets/main.js") {
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./assets/styles.css">
   <link rel="stylesheet" href="./assets/sections.css">
+  <link rel="stylesheet" href="./assets/maplibre-gl.css">
+  <link rel="stylesheet" href="./assets/map.css">
 </head>
 <body id="top">
   <div id="app">${renderApp(m, opts)}</div>
@@ -1130,4 +1200,4 @@ export function renderPage(m, opts = {}, entry = "assets/main.js") {
 </html>`;
 }
 
-export { SECTION_IDS };
+export { SECTION_IDS, mapControlsHtml, mapSection };

@@ -150,7 +150,11 @@ export function dishIngredientKeys(dish) {
 }
 
 // Section tabs shown on the front page. The first id is the default view.
+// SECTION_IDS keeps the classic order for callers and tests; the app adds the
+// live car map tab through APP_SECTION_IDS.
 export const SECTION_IDS = ['studio', '3d', 'community', 'local'];
+export const MAP_SECTION_ID = 'map';
+export const APP_SECTION_IDS = ['studio', '3d', 'community', 'local', 'map'];
 
 // Map a URL hash such as "#community" to a known section id.
 // Unknown or empty hashes fall back to the first section.

@@ -1,0 +1,210 @@
+/* Foodienod — live car map section (components/map/web). */
+
+.map-section {
+  background: linear-gradient(180deg, #fffdf7 0%, #f6f1e6 100%);
+}
+
+.map-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.map-canvas {
+  position: relative;
+  min-height: 520px;
+  height: clamp(460px, 66vh, 680px);
+  height: clamp(460px, 66dvh, 680px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #f3efe6;
+  box-shadow: var(--shadow);
+}
+
+.map-canvas .maplibregl-map {
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-body);
+}
+
+.map-canvas .maplibregl-ctrl-group {
+  border-radius: 12px;
+  box-shadow: 0 10px 24px -18px rgba(28, 40, 34, 0.55);
+}
+
+.map-canvas .maplibregl-ctrl-attrib {
+  border-radius: 10px 0 0 0;
+  font-size: 0.68rem;
+}
+
+.map-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.map-controls-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-controls-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.map-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(28, 40, 34, 0.08);
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.map-status.is-live { background: rgba(15, 157, 88, 0.14); color: #0b6b3d; }
+
+.map-control-group {
+  display: grid;
+  gap: 8px;
+}
+
+.map-control-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.map-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-control-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.map-control-btn:hover { background: rgba(28, 40, 34, 0.06); }
+.map-control-btn.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff8ec;
+}
+.map-control-btn--primary {
+  border-color: var(--terracotta);
+  background: var(--terracotta);
+  color: #fff9ef;
+}
+.map-control-btn--primary:hover { background: var(--terracotta-deep); }
+
+.map-select-form {
+  display: flex;
+  gap: 6px;
+}
+
+.map-select-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.map-legend {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px dashed var(--line);
+  list-style: none;
+  color: var(--ink-soft);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.map-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.map-dot--fast { background: #0f9d58; }
+.map-dot--medium { background: #e08a00; }
+.map-dot--slow { background: #c62828; }
+.map-dot--selected { background: #0057ff; transform: scale(1.25); }
+
+.map-selected-line {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.map-selected-line strong { color: var(--ink); }
+
+.map-help {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .map-shell { grid-template-columns: 1fr; }
+  .map-canvas {
+    min-height: 400px;
+    height: clamp(360px, 58vh, 520px);
+    height: clamp(360px, 58dvh, 520px);
+  }
+  .map-controls { order: 2; }
+}
+
+@media (max-width: 560px) {
+  .map-canvas { border-radius: 16px; }
+  .map-controls { padding: 12px; border-radius: 16px; gap: 12px; }
+  .map-control-btn { padding: 8px 11px; font-size: 0.76rem; }
+}

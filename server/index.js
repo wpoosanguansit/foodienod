@@ -9,6 +9,10 @@ import { cleanText } from "../src/logic.js";
 import {
   applyCustomIngredient,
   applyDishToggle,
+  applyMapFollow,
+  applyMapPause,
+  applyMapSelect,
+  applyMapSpeed,
   applyLoadedGraph,
   applyMatchesLoaded,
   applyPairing,
@@ -25,7 +29,7 @@ import {
   EMPTY_SUBMIT,
 } from "../src/state.js";
 import { loadGraphFromApi, loadMatchesFromApi, searchFromApi } from "./api.js";
-import { pickerChipsHtml, renderApp, renderPage, searchResultsHtml } from "./render.js";
+import { mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml } from "./render.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DIST = join(ROOT, "dist");
@@ -292,6 +296,18 @@ async function applyAction(state, path, params) {
       break;
     case "/htmx/stage":
       break;
+    case "/htmx/map-pause":
+      applyMapPause(state);
+      break;
+    case "/htmx/map-speed":
+      applyMapSpeed(state, params.get("scale"));
+      break;
+    case "/htmx/map-select":
+      applyMapSelect(state, params.get("id"));
+      break;
+    case "/htmx/map-follow":
+      applyMapFollow(state);
+      break;
     default:
       return null;
   }
@@ -358,6 +374,11 @@ const server = createServer(async (req, res) => {
       const opts = await applyAction(session.state, pathname, params);
       if (!opts) {
         send(res, 404, "text/plain; charset=utf-8", "Unknown action");
+        return;
+      }
+      if (pathname.startsWith("/htmx/map-")) {
+        // Map controls swap only the control fragment.
+        send(res, 200, MIME[".html"], mapControlsHtml(session.state));
         return;
       }
       send(res, 200, MIME[".html"], renderApp(session.state, opts));
