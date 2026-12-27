@@ -400,3 +400,11 @@ Each entry links to its prompt in `doc/requirements.md` and names the assumption
 - **Choice:** magnify the hovered 3D model itself: wrap its shapes in `.spatial-shape`, scale it 1.5× on `.is-hovered`, bring the node and its label to the front of their SVG groups, show the label at 14 px bold for dishes and ingredients, and push it away from the enlarged shape. Keep the summary card; skip hover while dragging; clear on leave, focus loss, pointer down, tab change, swap, and resize.
 - **Distribution:** SPA-05 (3D hover magnify) and SPA-06 (verification, records, commit) in `doc/board-tasks.csv` (75 data rows) and steps 76–77 in `doc/task-plan.md`; no task board connected, so plan and CSV only (A-078).
 - **Verification:** 29/29 tests, build, headless Chrome 3D hover checks (dish, ingredient, leave, drag), and the full htmx flow check all pass with 0 console errors. See verification section 26.
+
+## T-037 — Restore node selection and use double-click (P-050)
+
+- **Prompts:** “the graph loses the selecting node function now. restore that.” and “make double click to select the node”.
+- **Cause:** 3D hover magnify reorders the hovered node to the front of `.spatial-nodes`. On a pointer press, `pointerdown` clears the hover state, then `focusin` re-runs `markSpatialHover` and moves the mousedown target in the DOM; the browser then fires no `click` on the node, so a 3D node could not be selected. The 2D nodes were not moved and still worked. The earlier synthetic click test missed this because it dispatched `click` directly.
+- **Choice:** skip the DOM reorder when focus comes from a pointer press (`raise: false` while a drag is active), and switch node selection to `dblclick` in both graphs. Single click only focuses or hovers; drag and Enter/Space still work. Hover hints, help text, and ARIA labels say double-click.
+- **Distribution:** SPA-07 and SPA-08 in `doc/board-tasks.csv` (77 data rows) and steps 78–79 in `doc/task-plan.md`; no task board connected (A-078).
+- **Verification:** 29/29 tests and build pass; real-mouse headless Chrome checks cover 2D/3D single click (no change), double-click dish and ingredient selection, 3D hover magnify, drag (no selection), and Enter key, with 0 console errors. See verification section 27.

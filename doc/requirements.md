@@ -934,3 +934,23 @@ This file records every user prompt in order, with the requirements taken from i
   - AC174. Leaving, dragging, scrolling, or switching tabs clears the hover state.
   - AC175. `npm run check` and `npm run build` pass; the full browser flow check passes with 0 console errors.
 - **Result:** Done. Headless Chrome with real mouse moves on the Pi database graph: hovering Shakshuka gave `matrix(1.5, 0, 0, 1.5, 0, 0)` on the plate, the node and its 14 px “Shakshuka” label last in draw order, and the summary card visible; hovering Sugar gave the same growth with its label and card; moving away cleared everything; hovering then dragging moved the node and left no hover state; 0 console errors. 29/29 tests pass; build passes (91.29 kB / 27.35 kB gzip); full htmx flow check passes. Screenshots reviewed: `/tmp/mag-dish.png`, `/tmp/mag-ing.png`. Not checked: Firefox, Safari, a real phone.
+
+## P-050 — Restore node selection and make double-click select a node
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > the graph loses the selecting node function now. restore that.
+  >
+  > make double click to select the node
+- **Requirements taken from these prompts:**
+  - R68. Restore selecting graph nodes in the Graph tab and the 3D graph tab.
+  - R69. A double-click on a node selects it; a single click does not change the selection.
+- **What changed:**
+  - Root cause of the missing 3D selection: hover magnify moves the hovered node to the front of its SVG group. During a pointer press, `focusin` re-ran that move, so the browser cancelled the `click` on the node. `markSpatialHover` now skips the reorder when focus comes from a pointer press; keyboard focus still raises the node.
+  - Node selection now uses a `dblclick` handler for `.gnode` and `.spatial-node` in `src/client/main.js`. Single click only focuses or hovers. Enter/Space on a focused node stays as a keyboard shortcut. A drag still does not select.
+  - Hover hints (`nodeSummaries`), graph and 3D help text, and node ARIA labels now say double-click.
+- **Acceptance criteria:**
+  - AC176. A single click on a node selects nothing.
+  - AC177. A double-click on a 2D or 3D dish node selects or removes it; a double-click on an ingredient adds a pick in the Graph tab and focuses it in the 3D graph.
+  - AC178. Drag, hover magnify, and keyboard selection still work; `npm run check` and `npm run build` pass.
+- **Result:** Done. Headless Chrome with real mouse input: single click on a 2D dish or a 3D dish changed nothing; double-click on a 2D dish (`avocado-toast`) selected it; double-click on a 2D ingredient (`pasta`) added a pick; double-click on a 3D dish (`themealdb-52774`) selected it; double-click on an unobstructed 3D ingredient (`mozzarella ball`) focused it; 3D hover still gave `matrix(1.5, 0, 0, 1.5, 0, 0)`; dragging a 3D node did not change the selection; Enter on a focused 3D dish toggled it; 0 console errors. 29/29 tests pass; build passes (`main-CrtmukHD.js`, 91.38 kB / 27.37 kB gzip). Not checked: Firefox, Safari, a real phone or touch double-tap.

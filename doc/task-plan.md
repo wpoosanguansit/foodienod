@@ -151,16 +151,18 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 75 | Add a hover summary card for graph and 3D nodes: embedded node summaries, floating card on hover and keyboard focus, hide on leave/drag/scroll/swap, tests (UX-16) | Frontend / design | Step 74 | 2D and 3D dish/ingredient hovers show the right summary; nothing is selected by hover; keyboard focus shows the card; 29/29 tests pass; build passes; 0 console errors | Done |
 | 76 | Magnify 3D nodes on hover: wrap shapes in `.spatial-shape`, scale 1.5×, raise node and label to the front, show bold 14 px labels for dishes and ingredients, ignore hover during drag, clear on leave/focus out/tab change/swap (SPA-05) | Frontend / design | Step 75 | Hovered 3D dish/ingredient scales to matrix 1.5, node and label move to the front, label visible at 14 px, summary card visible; leave and drag clear the state; 0 console errors | Done |
 | 77 | Verify 3D hover and full htmx flow in headless Chrome, review screenshots, check cache headers, record P-049/T-036/D-059 and section 26, commit the pending work (SPA-06) | QA / technical writer | Step 76 | 29/29 tests pass; build passes; `GET /` is `Cache-Control: no-store`; hover and full flow checks pass with 0 console errors; docs updated; commit made | Done |
+| 78 | Restore node selection: stop reordering a 3D node on focus from a pointer press (this cancelled the browser click), and make double-click select a node in both graphs while single click only focuses or hovers (SPA-07) | Frontend / design | Step 77 | Single click selects nothing; double-click selects a 2D or 3D dish and adds or focuses a 2D or 3D ingredient; drag and Enter-key behavior still work; hover magnify still works; 0 console errors | Done |
+| 79 | Verify double-click selection with real mouse input in headless Chrome, update hover hints, help text, and records (P-050/T-037/D-060, section 27) (SPA-08) | QA / technical writer | Step 78 | 29/29 tests pass; build passes (`main-CrtmukHD.js`); real-mouse checks pass for 2D/3D dish and ingredient selection, drag, and Enter; 0 console errors | Done |
 
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (52) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
+| Done (54) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, SPA-07, SPA-08, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
 | Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-08, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 75 data rows in `doc/board-tasks.csv`.
+Total: 77 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
@@ -168,7 +170,7 @@ Suggested owners:
 - **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, DB-10, DB-11, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
 - **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
-- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), SPA-01 to SPA-04 (3D dish models tab, tests, and spacing pass), UX-16 (node hover card), SPA-05 and SPA-06 (3D hover magnify and verification/commit), HTM-01 to HTM-03 (htmx server, client, verification), UX follow-ups, web and PWA items, accessory states.
+- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), SPA-01 to SPA-04 (3D dish models tab, tests, and spacing pass), UX-16 (node hover card), SPA-05 and SPA-06 (3D hover magnify and verification/commit), SPA-07 and SPA-08 (double-click node selection fix and verification), HTM-01 to HTM-03 (htmx server, client, verification), UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.
 - **Trust, safety, and legal:** MOD-01, SEC-01, DB-09, image license review.

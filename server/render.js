@@ -161,7 +161,7 @@ export function nodeSummaries(m) {
         meta,
         detail,
         description: summaryText(dish?.description || dish?.story || "", 128),
-        hint: "Click to select this dish",
+        hint: "Double-click to select this dish",
       };
     } else {
       const key = node.key ?? "";
@@ -176,7 +176,7 @@ export function nodeSummaries(m) {
         meta: used.length ? `Used by ${pluralize(used.length, "dish", "dishes")} in this view` : "No linked dishes in this view",
         detail: names.length ? `${names.slice(0, 3).join(", ")}${more}` : "",
         description: summaryText(item?.description ?? "", 110),
-        hint: "Click to add to your picks",
+        hint: "Double-click to add to your picks",
       };
     }
   }
@@ -318,8 +318,8 @@ function graphSvg(m, layout) {
     const isActive = isDish ? activeDishes.has(dishId) : activeIngredients.has(key);
     const isPopular = !hasFocus && (isDish ? popularDishIds.has(dishId) : popularIngredientKeys.has(key));
     const aria = isDish
-      ? `${node.label}. Dish. ${isSelected ? "Selected. Activate to remove from selected dishes." : "Activate to select."} Drag or use arrow keys to move.`
-      : `${node.label}. Ingredient. ${isSelected ? "Selected. Activate to remove." : "Activate to add."} Drag or use arrow keys to move.`;
+      ? `${node.label}. Dish. ${isSelected ? "Selected. Double-click or press Enter to remove from selected dishes." : "Double-click or press Enter to select."} Drag or use arrow keys to move.`
+      : `${node.label}. Ingredient. ${isSelected ? "Selected. Double-click or press Enter to remove." : "Double-click or press Enter to add."} Drag or use arrow keys to move.`;
     const emojiSize = layout.dense ? (isDish ? 30 : 17) : layout.compact ? (isDish ? 19 : 13) : isDish ? 28 : 17;
     nodeParts.push(`<g class="${cls(
       "gnode",
@@ -395,7 +395,7 @@ function graphFrame(m, layout) {
     </div>
     ${selectedDishesPanel(m)}
   </div>
-  <p class="graph-help">The graph opens with 30 popular recipes from the Rust database and their ingredients. Click a dish node or a dish in search, the feed, or the match panel to select it: the dish and its ingredients highlight while the rest of the graph dims in place. Selected dishes appear in the window over the graph; drag that window by its header to move it, and select Show details to view the recipe and Hide details to close it. Pick ingredients to find dishes you can cook from the full database (8,771 dishes, 1,003 ingredients). Drag a node to move it, or drag empty space to pan. Use + and − to zoom and Fit to reset. Press / to search.</p>
+  <p class="graph-help">The graph opens with 30 popular recipes from the Rust database and their ingredients. Double-click a dish node, or click a dish in search, the feed, or the match panel, to select it: the dish and its ingredients highlight while the rest of the graph dims in place. Selected dishes appear in the window over the graph; drag that window by its header to move it, and select Show details to view the recipe and Hide details to close it. Pick ingredients to find dishes you can cook from the full database (8,771 dishes, 1,003 ingredients). Drag a node to move it, or drag empty space to pan. Use + and − to zoom and Fit to reset. Press / to search.</p>
 </div>`;
 }
 
@@ -661,7 +661,7 @@ function studioSection(m, layout) {
     <div class="studio-head">
       <div class="studio-intro">
         <p class="eyebrow">Ingredient studio</p>
-        <p class="studio-lede">Pick 2 or more ingredients on the graph or below to find dishes you can cook. Click a dish to select it. Selected dishes show up in a window with their recipe; open or hide the details there.</p>
+        <p class="studio-lede">Pick 2 or more ingredients on the graph or below to find dishes you can cook. Double-click a dish node to select it. Selected dishes show up in a window with their recipe; open or hide the details there.</p>
       </div>
       <dl class="graph-stats" aria-label="Visible graph data">
         <div><dt>Dishes</dt><dd id="graph-dish-count">${dishCount}</dd></div>
@@ -760,7 +760,7 @@ function spatialPanel(m) {
     <div>
       <p class="eyebrow">Explore</p>
       <h3 class="spatial-panel-title">Turn the dish cloud.</h3>
-      <p class="spatial-panel-copy">Dishes sit on the inner shell as plate models, and ingredients sit on the outer shell as spheres. Drag the scene to rotate it, or use the view pad. Drag a model to move it freely anywhere in the view. Select a dish model to add it to Selected dishes and read its recipe in the window over the graph. Select an ingredient sphere to see which dishes use it.</p>
+      <p class="spatial-panel-copy">Dishes sit on the inner shell as plate models, and ingredients sit on the outer shell as spheres. Drag the scene to rotate it, or use the view pad. Drag a model to move it freely anywhere in the view. Double-click a dish model to add it to Selected dishes and read its recipe in the window over the graph. Double-click an ingredient sphere to see which dishes use it.</p>
     </div>
     <span class="spatial-view-note">${esc(viewNoteText(SPATIAL_VIEW))}</span>
   </div>
@@ -778,7 +778,7 @@ function spatialPanel(m) {
       <ul class="spatial-tips">
         <li>Drag a model to move it freely, or drag empty space to turn the cloud.</li>
         <li>Use the pad to rotate, tilt, zoom, and reset the view. Arrow keys on a model turn the view.</li>
-        <li>Select a dish again, or select Clear all in the window, to see the whole cloud.</li>
+        <li>Double-click a dish again, or select Clear all in the window, to see the whole cloud.</li>
       </ul>
     </div>
   </div>`;

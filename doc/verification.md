@@ -856,3 +856,28 @@ Prompts: “there is no security around the database at all.” and “distribut
 
 - Firefox and Safari, a real phone, and touch devices (touch is ignored on purpose; a tap still selects).
 - Visual smoothness of the 0.14 s scale transition on a low-end device.
+
+## 27. Double-click node selection and 3D click fix (P-050)
+
+### 27.1 Checked
+
+| Check | Result |
+| --- | --- |
+| Tests and build | `npm run check` 29/29 pass; `npm run build` pass (`assets/main-CrtmukHD.js`, 91.38 kB, gzip 27.37 kB) |
+| Bundle served | `GET /` served `assets/main-CrtmukHD.js` after server restart |
+| 2D single click | Real mouse click on `.gnode--dish` (`avocado-toast`): no selection, panel stays hidden; hover card hint says “Double-click to select this dish” |
+| 2D double-click dish | Selected `avocado-toast`; Selected dishes panel opened |
+| 2D double-click ingredient | Picked `Pasta` (`aria-pressed="true"` on the picker chip) |
+| 3D hover magnify | Hovered `.spatial-node--dish` still gave `.spatial-shape` transform `matrix(1.5, 0, 0, 1.5, 0, 0)` and the summary card |
+| 3D single click | Real mouse click on `.spatial-node--dish`: no selection change |
+| 3D double-click dish | Added `themealdb-52774` to the selection |
+| 3D double-click ingredient | On an unobstructed node (`mozzarella ball`): focus set to `{ kind: 'ingredient', id: 'mozzarella ball' }`; panel title “Mozzarella Balls” |
+| Drag | Drag of a 3D node left the selection unchanged |
+| Keyboard | Enter on a focused 3D dish toggled it out of the selection |
+| Console | 0 errors during all checks |
+
+Scripts: `/tmp/dblcheck.mjs` (single click, double-click 2D dish/ingredient, 3D dish, hover, drag, Enter) and `/tmp/dbling2.mjs` (unobstructed 3D ingredient double-click).
+
+### 27.2 Not checked
+
+- Firefox, Safari, a real phone, and touch double-tap.

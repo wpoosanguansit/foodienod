@@ -85,12 +85,14 @@ function clearSpatialHover() {
   }
 }
 
-function markSpatialHover(nodeEl) {
+function markSpatialHover(nodeEl, { raise = true } = {}) {
   if (!nodeEl.classList.contains("spatial-node") || nodeEl.classList.contains("is-hovered")) return;
   clearSpatialHover();
   nodeEl.classList.add("is-hovered");
+  // Moving the node during a press cancels the browser click, so a focus
+  // that comes from a pointer press does not reorder the SVG groups.
   const nodesGroup = nodeEl.parentElement;
-  if (nodesGroup) nodesGroup.appendChild(nodeEl);
+  if (raise && nodesGroup) nodesGroup.appendChild(nodeEl);
   const id = nodeEl.dataset.nodeId || "";
   const label = document.querySelector(`.spatial-label-wrap[data-label-node-id="${CSS.escape(id)}"]`);
   if (!label) return;
@@ -392,8 +394,8 @@ function renderSpatial() {
     const isActive = isDish ? activeDishes.has(dishId) : activeIngredients.has(key);
     const dim = hasFocus && !isActive && !isSelected;
     const aria = isDish
-      ? `${node.label}. Dish model. ${isSelected ? "Selected. Activate to remove from selected dishes." : "Activate to select."} Drag to move it.`
-      : `${node.label}. Ingredient. ${isSelected ? "Focused. Activate to clear focus." : "Activate to see dishes that use it."} Drag to move it.`;
+      ? `${node.label}. Dish model. ${isSelected ? "Selected. Double-click or press Enter to remove from selected dishes." : "Double-click or press Enter to select."} Drag to move it.`
+      : `${node.label}. Ingredient. ${isSelected ? "Focused. Double-click or press Enter to clear focus." : "Double-click or press Enter to see dishes that use it."} Drag to move it.`;
     const classes = [
       "spatial-node",
       isDish ? "spatial-node--dish" : "spatial-node--ingredient",
@@ -932,26 +934,15 @@ async function copyText(text) {
   return copied;
 }
 
-document.addEventListener("click", (event) => {
+// Double-click selects a graph node; a single click only focuses or hovers it,
+// so a click at the end of a drag cannot change the selection.
+document.addEventListener("dblclick", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
-
-  const tab = target.closest("[data-section-tab]");
-  if (tab) {
-    event.preventDefault();
-    const id = tab.dataset.sectionTab;
-    applySection(id, { push: true, scroll: true });
-    if (id === "3d") renderSpatial();
-    return;
-  }
+  if (performance.now() < client.suppressClickUntil) return;
 
   const gnode = target.closest(".gnode");
   if (gnode) {
-    if (performance.now() < client.suppressClickUntil) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     event.preventDefault();
     const kind = gnode.dataset.graphNode;
     postAction("/htmx/graph-node", {
@@ -963,17 +954,25 @@ document.addEventListener("click", (event) => {
 
   const snode = target.closest(".spatial-node");
   if (snode) {
-    if (performance.now() < client.suppressClickUntil) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     event.preventDefault();
     const kind = snode.dataset.spatialNode;
     postAction("/htmx/spatial-node", {
       kind,
       id: kind === "dish" ? snode.dataset.selectDish : snode.dataset.ingredient,
     });
+  }
+});
+
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+
+  const tab = target.closest("[data-section-tab]");
+  if (tab) {
+    event.preventDefault();
+    const id = tab.dataset.sectionTab;
+    applySection(id, { push: true, scroll: true });
+    if (id === "3d") renderSpatial();
     return;
   }
 
@@ -1191,7 +1190,7 @@ document.addEventListener("focusin", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const nodeEl = target?.closest(".gnode, .spatial-node");
   if (!nodeEl) return;
-  markSpatialHover(nodeEl);
+  markSpatialHover(nodeEl, { raise: !(client.drag || client.drag3d) });
   showNodeTip(nodeEl, "focus");
 });
 document.addEventListener("focusout", (event) => {
