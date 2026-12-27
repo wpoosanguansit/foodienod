@@ -6,10 +6,6 @@
   <title>Foodienod — Cook, share, and discover</title>
   <meta name="description" content="Foodienod links two or more ingredients into a dish, shares recipes with clear steps, and connects foodies, chefs, and local kitchens.">
   <meta name="theme-color" content="#ffffff">
-  <meta name="foodienod-db-api" content="https://100.65.202.98:7104,https://100.119.254.28:7104,https://100.68.167.38:7104">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Foodienod">
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -17,8 +13,9 @@
   <link rel="stylesheet" href="./assets/sections.css">
 </head>
 <body id="top">
+  <!-- The Node server (server/index.js) renders the page shell and htmx fragments. -->
   <div id="app"></div>
   <noscript>Foodienod needs JavaScript to show the ingredient graph and recipes.</noscript>
-  <script type="module" src="/src/ui/main.ts"></script>
+  <script type="module" src="/src/client/main.js"></script>
 </body>
 </html>

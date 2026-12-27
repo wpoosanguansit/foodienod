@@ -12,7 +12,9 @@
 
 ### Browser app (PWA)
 
-- **Graph-first front page:** the Graph tab is the default view on a white full-page background. It starts with 30 dishes and their 170 ingredients (276 links) from the running Rust database, so the graph stays readable (force layout). From there you can reach all 8,771 dishes through the dish finder and all 1,003 ingredients through the picker and graph. The source note reads “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. If the database is offline it falls back to the built-in sample and says so. Tabs: **Graph**, **Community**, and **Local offers** (`#studio`, `#community`, `#local`).
+- **htmx server-rendered UI:** the page is HTML rendered by a small Node server (`server/index.js`) and updated with htmx 2.0.11 fragments (`hx-post` / `hx-get` endpoints under `/htmx/`). Per-browser state lives in an in-memory session (cookie `foodienod_sid`). The browser bundle (`src/client/main.js`) only adds what must be instant: tab switching, graph/3D drag and pan/zoom, the movable Selected dishes window, the dialog, copy code, and keyboard shortcuts. Notes, recipes, likes, and saves still mirror to the same `localStorage` keys.
+- **Graph-first front page:** the Graph tab is the default view on a white full-page background. It starts with 30 dishes and their 170 ingredients (276 links) from the running Rust database, so the graph stays readable (force layout). From there you can reach all 8,771 dishes through the dish finder and all 1,003 ingredients through the picker and graph. The source note reads “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. If the database is offline it falls back to the built-in sample and says so. Tabs: **Graph**, **3D graph**, **Community**, and **Local offers** (`#studio`, `#3d`, `#community`, `#local`).
+- **3D graph tab:** a test view of dish models as 3D plates linked to ingredient spheres as a 3D graph. It uses the same graph data as the Graph tab (database when online, built-in sample when offline), drawn with a small SVG pinhole projection (no WebGL or new package). Drag the scene or use the view pad to rotate, tilt, zoom, and reset. Select a dish model to focus its links and read its ingredients and steps; select an ingredient sphere to see the dishes that use it. Planned and tracked as P-045 (steps 67–69, SPA-01 to SPA-03).
 - **Popular now at display time:** when the graph opens with no picks, the top 3 dishes by current feed likes and chef backs are highlighted in gold and listed under “Popular right now”.
 - **Ingredient studio:** click ingredient nodes, pick chips, or add your own. Pick 2 or more ingredients; the graph highlights the best dish that uses every pick (matched across the full database through `/api/match`) and lists what else it needs. Drag any node to move it (its label and edges follow), or drag empty space to pan; arrow keys move a focused node. A floating **+ / − / Fit** pad zooms and resets.
 - **Selected dishes window, no popup:** click a dish node, a finder result, a feed card, a highlight, a popular item, or a match result to add or remove it from your selection. The selected dish and its ingredients highlight in place while the rest of the graph dims; the view is not zoomed. Selected dish nodes can be dragged like any other node. The **Selected dishes** window overlays the graph (below it on phones) with each dish’s **Show details** / **Hide details** recipe, **Remove**, and **Clear all**; drag the window by its header (or arrow keys on the focused header) to move it out of the way.
@@ -34,7 +36,7 @@ The full database guide, keyspace, complexity table, operational commands, backu
 
 ## Run the web app with the database graph
 
-Requirements: Node.js 20.19+ for Vite 8 (tested on Node 26), Rust/Cargo for the database, and a modern browser. The web UI is written with Effect 4.2.2 (`effect/ui`), TypeScript, and Vite. Run `npm install` once after a clone. Keep the database cluster running while you use the page.
+Requirements: Node.js 20.19+ for Vite 8 (tested on Node 26), Rust/Cargo for the database, and a modern browser. The web UI is server-rendered HTML with htmx 2.0.11 fragments from a small Node server (`server/index.js`), built with Vite (plain JavaScript, no UI framework). Run `npm install` once after a clone. Keep the database cluster running while you use the page.
 
 ```bash
 # 1. Build and start the local three-node database cluster.
@@ -44,15 +46,15 @@ npm run db:up        # leader 7101, followers 7102/7103; read APIs 7104/7105/710
 # 2. Load the catalog once if this is a fresh data directory.
 npm run db:import -- --endpoint 127.0.0.1:7101
 
-# 3. Build the Effect UI and serve it in another terminal.
-npm start            # vite build, then preview on http://127.0.0.1:4173/
+# 3. Build the browser bundle and start the htmx server in another terminal.
+npm start            # vite build, then node server/index.js on http://127.0.0.1:4173/
 ```
 
-Web UI scripts: `npm run dev` (Vite dev server), `npm run build` (writes `dist/`), `npm run preview` (serves the last build on `127.0.0.1:4173`), `npm start` (build + preview), `npm run check` (`tsc --noEmit` + JS unit tests). The built page is in `dist/` (gitignored); any static file server can serve it because all paths are relative.
+Web UI scripts: `npm start` (Vite build, then the htmx server on `127.0.0.1:4173`), `npm run dev` (same build + server), `npm run build` (writes `dist/`), `npm run preview` (runs the server against the last build), `npm run check` (`node --test` for `tests/logic.test.js` and `tests/state.test.js`). `dist/` is gitignored. The page needs the Node server because it renders the HTML fragments; a plain static file server only serves the old shell. Set `HOST=0.0.0.0` to open it from another device, `PORT` to change the port, and `FOODIENOD_DB_API` (comma-separated URLs) to override the database API list.
 
 The graph should say “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. In this workspace the cluster is left running in the background; `npm run db:down` stops it and keeps the data. If the cluster is stopped, reload and the page shows “Database offline · showing built-in sample”.
 
-**Deployed on Raspberry Pi boards:** the database cluster runs on three Raspberry Pi boards over Tailscale: leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`). Each board runs the `foodienod-db-node` systemd service (user `infra`, key `~/.ssh/id_ecdsa`). All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 93` (after the P-042 test write and delete); each HTTPS read API returns the 30-dish start graph and search. The nodes run with TLS (cluster CA + per-node certificates), a token on every TCP command, and an audit log (`~/foodienod/audit.log`). `index.html` lists the three HTTPS Pi APIs in `foodienod-db-api` and `sw.js` is `foodienod-shell-v14`. Serve the built page on the Mac with `npm start` (`http://127.0.0.1:4173/`; to open it from another device, use `python3 -m http.server 4173 --bind 0.0.0.0 --directory dist` or `npx vite preview --host 0.0.0.0 --port 4173 --strictPort`). Reload the page once, and trust the cluster CA once on this Mac: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.foodienod/tls/ca.crt` (or open `https://<board-ip>:7104/api/health` and accept the warning for that board). The board firewall allows only SSH and Tailscale, so the API URLs are Tailscale IPs; the Mac still serves the page on port 4173.
+**Deployed on Raspberry Pi boards:** the database cluster runs on three Raspberry Pi boards over Tailscale: leader `pi03` (`100.65.202.98`), followers `pi05` (`100.119.254.28`) and `pi10` (`100.68.167.38`). Each board runs the `foodienod-db-node` systemd service (user `infra`, key `~/.ssh/id_ecdsa`). All three nodes hold 8,771 dishes, 1,003 ingredients, 7,932 links and `seq 93` (after the P-042 test write and delete); each HTTPS read API returns the 30-dish start graph and search. The nodes run with TLS (cluster CA + per-node certificates), a token on every TCP command, and an audit log (`~/foodienod/audit.log`). The Node server tries the three HTTPS Pi APIs first and trusts the cluster CA from `~/.foodienod/tls/ca.crt` when it exists (`FOODIENOD_CA_FILE` overrides the path); it then falls back to the loopback nodes `127.0.0.1:7104–7106` and finally the built-in sample. `sw.js` is `foodienod-shell-v18`. Serve the page on the Mac with `npm start` (`http://127.0.0.1:4173/`; use `HOST=0.0.0.0 npm start` to open it from another device). The board firewall allows only SSH and Tailscale, so the server reads the boards over the Tailscale IPs while the Mac serves the page on port 4173. Serving the page from a Pi stays OPS-08 (Backlog).
 
 To rebuild and redeploy:
 
@@ -66,7 +68,7 @@ The boards run Arch Linux ARM (aarch64) with key-only SSH, passwordless sudo, an
 
 `npm run db:build:pi` uses `cargo zigbuild` (rustls/ring), so `cargo-zigbuild` and `zig` must be on the PATH. The deploy makes `~/.foodienod/tls` (cluster CA and node certificates) and `~/.foodienod/token` (mode 600, outside the repo) on the first run, reuses them later, and prints the CA trust command. Commands on a secured node need the token and CA, for example `database/target/release/foodienod-db stats --endpoint 100.65.202.98:7101 --token-file ~/.foodienod/token --tls-ca ~/.foodienod/tls/ca.crt` or `curl --cacert ~/.foodienod/tls/ca.crt https://100.65.202.98:7104/api/health`.
 
-The page is a Vite build (`npm run build` → `dist/`); `dist/` is not committed, so run `npm install` and `npm run build` after a clone. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v14` (it caches the shell and assets only; the hashed bundle is cached at runtime).
+The page is a Vite build (`npm run build` → `dist/`); `dist/` is not committed, so run `npm install` and `npm run build` after a clone. If an older cached page is shown, reload once so the service worker moves to `foodienod-shell-v18` (it caches the shell and assets only; the hashed bundle is cached at runtime).
 
 ## Run the database
 
@@ -108,13 +110,13 @@ Refresh the open catalog with `npm run catalog:fetch`. It calls TheMealDB and Wi
 ## Checks
 
 ```bash
-npm run check       # tsc --noEmit (Effect UI TypeScript) + 15 node:test unit tests
+npm run check       # node:test unit tests (logic + state/render helpers)
 npm run proof       # Lean 4 model proofs (proofs/Foodienod.lean)
 npm run db:test     # 20 Rust unit tests for the custom B-tree, store, HTTP API, and security modules
 npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 15/15 JS tests, Lean exit 0, 20/20 Rust tests, the database cluster run with failure and recovery checks, the database security checks (TLS, token, audit log, rate limits; section 20), the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks, and the Effect UI port (section 21).
+Latest results are recorded in `doc/verification.md`: 29/29 JS tests, Lean exit 0, 20/20 Rust tests, the database cluster run with failure and recovery checks, the database security checks (TLS, token, audit log, rate limits; section 20), the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks, the Effect UI port (section 21), the 3D graph tab check (section 22), the htmx server-rendered rewrite with headless Chrome checks on the offline sample and the 30-dish Pi database graph (section 23), and the 3D graph spread/presentation pass (section 24), the node hover summary card (section 25), and 3D hover magnification (section 26).
 
 ## Project structure
 
@@ -127,10 +129,14 @@ src/
   dishes.js                11 seed recipes with country/origin/story + chef highlights
   community.js             feed seeds + local offers
   logic.js                 pure helpers + graph build/layout + section map + popular ranking
-  ui/                      Effect UI app (TypeScript): main.ts, App.ts, model.ts, derive.ts,
-                           data.ts, api.ts, view.ts, sections.ts
-vite.config.ts             Vite build (base ./, dist/ output, copies assets/manifest/sw.js)
-tsconfig.json              TypeScript config for src/ui and vite.config.ts
+  state.js                 app state, derived view data, and pure transitions (used by the server and tests)
+  view-helpers.js          escaping and label/edge display helpers shared by server and client
+  client/main.js           browser script: tabs, graph/3D drag and view, panel drag, dialog, copy, focus
+server/
+  index.js                 Node HTTP server: page shell, static files, /htmx/ action and fragment routes, sessions
+  render.js                server HTML templates: page shell, all sections, graph SVG, selected dishes, dialog
+  api.js                   database read API client with board failover and cluster CA trust
+vite.config.ts             Vite build (builds src/client/main.js, copies assets/manifest/sw.js into dist)
 dist/                      generated build output (gitignored)
 database/                  Rust crate `foodienod-db`
   Cargo.toml, Cargo.lock
@@ -150,8 +156,9 @@ scripts/
 data/catalog/catalog.json  committed open catalog snapshot
 examples/dish-example.json safe sample record for put-dish/delete-dish
 manifest.webmanifest       PWA metadata
-sw.js                      app-shell cache (v14; shell + assets only)
-tests/logic.test.js        JS unit tests
+sw.js                      app-shell cache (v18; shell + assets only)
+tests/logic.test.js        JS unit tests for pure helpers
+src/state.js, server/render.js tested by tests/state.test.js
 proofs/                    Lean 4 proofs and proof-to-code map
 doc/                       requirements, thinking log, assumptions, decisions,
                            database-guide, task plan, verification, submission spec, screenshots
@@ -159,7 +166,7 @@ doc/                       requirements, thinking log, assumptions, decisions,
 
 ## Data and storage
 
-**Browser:** all seed people, chefs, kitchens, dishes, stories, and offers are fictional. Browser state uses versioned `localStorage` keys: `foodienod:local-recipes:v1`, `foodienod:local-feed:v1`, `foodienod:feed-support:v1`, `foodienod:saved-offers:v1`.
+**Browser:** all seed people, chefs, kitchens, dishes, stories, and offers are fictional. Selection, paging, and form state live in the server session for the browser cookie (memory only, so a server restart clears them). Local recipes, local feed notes, likes/backs, and saved offers also mirror to the versioned `localStorage` keys `foodienod:local-recipes:v1`, `foodienod:local-feed:v1`, `foodienod:feed-support:v1`, `foodienod:saved-offers:v1`, and are restored into a new session on the first page load.
 
 **Database:** `.data/cluster/node{1,2,3}/` holds `wal.log` and, after a snapshot, `snapshot.json`; logs are in `.data/cluster/logs/`. The catalog combines real open data with fictional seed dishes. Source, license, source URL, and per-source metadata are kept on every record. Missing origin/story fields say “Not stated by source”.
 
@@ -171,21 +178,22 @@ doc/                       requirements, thinking log, assumptions, decisions,
 - **Only the graph view and recipe finder are wired to the database.** The Graph tab starts from 30 dishes and 170 ingredients (`/api/graph?limit=30`), the picker lists all 1,003 ingredients (`/api/ingredients`), the selected dishes window and match panel use database dish rows (full-database matching through `/api/match`), and the recipe finder searches all 8,771 dishes (`/api/search`). Dishes without ingredient links (7,970 Wikidata rows) are searchable but not graph nodes; selected searched or matched dishes join the graph on demand. The Community feed, highlights, local offers, voting, and recipe submissions still use the built-in data and `localStorage`; they do not read or write the database yet.
 - **Raspberry Pi cluster, not internet hosting.** Task boards track work but cannot host or run the database (P-033). The database now runs on three Raspberry Pi boards (`pi03` leader, `pi05` and `pi10` followers) over Tailscale: the enabled `foodienod-db-node` service on each, 8,771 dishes / 1,003 ingredients / 7,932 links and `seq 93` on every node (OPS-06 and OPS-07 Done, P-041 and P-042). The nodes use TLS with a self-made cluster CA, a token on TCP, an audit log, and rate limits. The page's API list uses the HTTPS Tailscale URLs because the board firewall allows only SSH and Tailscale. Each device that opens the page must trust the cluster CA once (or accept the warning per board). Not checked: page on a phone or another tailnet device; the CA trust command was not run on this Mac (the test browser used Chrome's SPKI allowlist). Internet hosting is Backlog task OPS-05 and the rest of DB-08.
 - **No accounts, photo uploads, payments, moderation, or real offer redemption yet.** User pictures and server-backed submissions remain a spec in `doc/recipe-submission-spec.md`.
-- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 15 JS tests cover browser helpers; `tsc --noEmit` typechecks the Effect UI; 20 Rust tests and cluster runs cover the database and its security layer; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
-- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 65-row CSV are ready (UX-12 to UX-15 and OPS-08 added for P-043 and P-044); posting is blocked (OPS-01, OPS-04).
+- **Proof coverage is layered.** Lean 4 covers the pure selection/search/toggle rules; 29 JS tests cover helpers (including the 3D layout and projection), state transitions, and server HTML rendering; 20 Rust tests and cluster runs cover the database and its security layer; headless browser checks cover the UI. The Rust engine and browser DOM/CSS are not formally proved in Lean (A-014, A-025, A-046).
+- **Task boards are not connected.** No task-board service is running; no board CLI is installed; `gh` is logged in but the token lacks `project` scope. The plan and 75-row CSV are ready (UX-12 to UX-16, SPA-01 to SPA-06, HTM-01 to HTM-03, and OPS-08 added for P-043 to P-049); posting is blocked (OPS-01, OPS-04). The online Pi boards run only the database; the 3D tab and htmx work is distributed in the plan and CSV only (A-076, A-078).
+- **htmx server state is in memory.** The Node server keeps one state object per browser session; restarting it resets sessions to the start graph. The graph layout cache and search matches are per session. The browser bundle includes htmx from `node_modules` (86.72 kB, 26.14 kB gzip).
 
 ## Documentation
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-044, requirements R1–R60, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-029, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, the Raspberry Pi boards answer, the database security work (T-029), the Effect UI port (T-030), and backdrop-click close (T-031).
-- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-074.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-052 and architecture.
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-049, requirements R1–R67, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-036, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, the Raspberry Pi boards answer, the database security work (T-029), the Effect UI port (T-030), backdrop-click close (T-031), the 3D tab (T-032), the htmx rewrite (T-033), the 3D graph spacing pass (T-034), the node hover card (T-035), and 3D hover magnification (T-036).
+- [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-078.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-059 and architecture.
 - [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), TLS/token/audit/rate-limit security, operation commands, backup/restore, scale plan.
 - [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (65 data rows, including DB-01 to DB-11, UX-06 to UX-15, API-01 to API-05, OPS-04 to OPS-08, SEC-01).
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (75 data rows, including DB-01 to DB-11, UX-06 to UX-16, SPA-01 to SPA-06, HTM-01 to HTM-03, API-01 to API-05, OPS-04 to OPS-08, SEC-01).
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
 
 The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

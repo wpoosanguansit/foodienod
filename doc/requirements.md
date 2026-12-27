@@ -64,6 +64,7 @@ This file records every user prompt in order, with the requirements taken from i
 | R50 | Continue using the database for dish search and open any found recipe | P-034 | Done | `GET /api/search` searches all 8,771 dishes through the prefix index and returns scored full rows. The recipe finder shows up to 6 results (database + local recipes), opens seed/TheMealDB recipes, gives no-recipe notes for Wikidata rows, and adds a searched recipe to the graph on “Show on the graph”. Checked in headless Chrome; 15 Rust tests; cache v9 |
 | R51 | Graph nodes respond to normal mouse clicks | P-035 | Done | Removed pointer capture on node press so a plain click stays on the node. Headless Chrome with real mouse events: ingredient node click selects and deselects it, dish node click opens its recipe, drag and pan still work, zero console errors |
 | R52 | Show all ingredients, not a 16-dish slice | P-036 | Done | `/api/graph?limit=all` returns all 1,003 ingredients and all 801 dishes that have recipes (7,932 links). The graph shows all 1,804 nodes with a dense layout and zoom up to 6×; the picker lists all 1,003 ingredients with a filter box; headless Chrome checks pass with zero console errors |
+| R61 | Test 3D dish models linked to ingredients as a 3D graph, plan and distribute the work, and show it in another tab on the main page | P-045 | Done (this test) | New **3D graph** tab (`#3d`) between Graph and Community: dish plate models on an inner 3D shell, ingredient spheres on an outer shell, links as 3D edges, drag/pad rotation, zoom/Fit, focus panel with ingredients and recipe steps or linked dishes; pure layout/projection helpers in `src/logic.js` with 2 new JS tests; plan steps 67–69 and board rows SPA-01 to SPA-03 Done (68 CSV rows); verification section 22. Not checked: interactive drag/click in a browser, the database graph in the 3D tab, mobile, other browsers |
 
 ## Gaps and interpretations
 
@@ -808,6 +809,33 @@ This file records every user prompt in order, with the requirements taken from i
   - AC157. The items left open after P-043 are checked and recorded; the code and documents are committed when the user asks.
 - **Result:** Done. Desktop: clicks on the heading, dish-name input, story textarea, and an empty part of the form kept the dialog open; backdrop clicks left (40, 500), right (1400, 120), and below (720, 985) closed it; Escape, Cancel, and the X button closed it. Phone 390 × 844: touch inside the form kept it open; touch on the backdrop at (4, 833) closed it. 0 console errors. `npm run check` passes (`tsc --noEmit` 0 errors, 15/15 JS tests) and `npm run build` passes. Not checked: Firefox (not installed), Safari (`safaridriver` needs the admin password), Brave separately, a real phone, and serving `dist/` from a Pi (OPS-08). See T-031, D-052, and `doc/verification.md` sections 21.3 to 21.5.
 
+## P-045 — 3D dish models and ingredients as a 3D graph tab
+
+- **Date:** 2026-12-27
+- **Prompts (in order):**
+  > i want to test out another idea of 3d models of dishes that are connected to their ingredients as a 3d graphs.  can you plan step by step and distribute the work? show this in another tab on the main page.
+  > distribute the work to pi boards that are online.
+- **Requirements taken from these prompts:**
+  - R61. Test 3D models of dishes connected to their ingredients as a 3D graph.
+  - R61a. Plan the work step by step and distribute it.
+  - R61b. Show the 3D graph in another tab on the main page.
+  - R61c. Distribute the work to the Pi boards that are online.
+- **What changed:**
+  - New **3D graph** tab in the main tab bar (`#studio`, `#3d`, `#community`, `#local`). It sits between Graph and Community, works with the URL hash, back/forward, reload, and tab arrow keys.
+  - 3D scene: dishes are drawn as plate models (rim, inner well, shadow, food emoji) on an inner shell, and ingredients as spheres on an outer shell. Links from the current graph are drawn as depth-sorted 3D edges. The scene uses the same graph data as the Graph tab (database 30 dishes / 170 ingredients when online, built-in sample when offline).
+  - Rendering: a small custom 3D projection in `src/logic.js` (`layoutSpatialGraph`, `projectSpatialNode`) and SVG in `src/ui/spatial.ts`. No WebGL or new package is added. Nodes scale with depth and are drawn far to near.
+  - Controls: drag the scene to rotate (yaw and pitch); view pad buttons rotate left/right, tilt up/down, zoom in/out, and reset; arrow keys on a focused model rotate the scene, Enter/Space focus it.
+  - Focus panel: select a dish model to focus its links and show its ingredients (amounts) and numbered steps; select an ingredient button or sphere to see the dishes that use it; select Clear focus or select the model again to return to the whole cloud.
+  - State: `view3d {yaw, pitch, zoom}`, `drag3d`, and `spatialFocus` in the Effect UI model; messages `SpatialPointerDown`, `SpatialNodeActivated`, `SpatialNodeKey`, `RotateSpatial`, `ZoomSpatial`, `ResetSpatialView`. Styles are in `assets/sections.css`; `sw.js` moves to `foodienod-shell-v15`.
+  - Work distribution: Phase 8 in `doc/task-plan.md` (steps 67–69) and board rows SPA-01 (3D helpers + tests), SPA-02 (3D tab UI + styles), SPA-03 (verification + records), all Done in `doc/board-tasks.csv` (68 data rows). No task board is connected (OPS-04 Blocked); the online Pi boards run only the database, so nothing was posted to them (A-076, same rule as A-073).
+- **Acceptance criteria:**
+  - AC158. The main page has a 3D graph tab (`#3d`) that shows dish models linked to ingredient models as a 3D graph.
+  - AC159. The 3D scene rotates, tilts, zooms, and resets, and dish and ingredient models can be focused.
+  - AC160. Selecting a dish model shows its ingredient list and recipe steps in the tab.
+  - AC161. The pure 3D layout and projection helpers are covered by JS tests; `npm run check` and `npm run build` pass.
+  - AC162. The step-by-step plan and board rows are recorded in the docs and CSV; the Pi board distribution is recorded truthfully.
+- **Result:** Done for the test tab and records. `npm run check` passes (`tsc --noEmit` 0 errors, 17/17 JS tests) and `npm run build` passes. Headless Chrome on the built page at `#3d` (Pi HTTPS not trusted in that run, so the built-in sample shows): the 3D graph tab is active, the section has 11 dish models, 46 ingredient spheres, and 81 links, the source note reads “Database offline · showing built-in sample”, and the screenshot shows the tab, intro, legend, view pad, and the 3D cloud. Not checked: interactive drag, rotate buttons, node clicks, focus panel, and zoom in a browser; the database-backed 30 / 170 / 276 graph in the 3D tab; phone/touch layout; other browsers. See T-032, D-053, D-054, A-075, A-076, and `doc/verification.md` section 22.
+
 ## Coverage and gaps
 
 | Area | In this prototype | Needed for the real online service |
@@ -820,8 +848,89 @@ This file records every user prompt in order, with the requirements taken from i
 | Community feed | Popular/New tabs, likes, chef backing, local tasting notes | Accounts, shared feed, comments, follows, reporting and moderation |
 | Chef tools | Chef test posts, backs, chef highlights, recipe submission for all users | Verified chef profiles, authoring studio, structured feedback, scheduling for highlights |
 | Local offers | Area filter, save, copy code, demo labels | Restaurant accounts, real offer rules, expiry, redemption, billing, anti-fraud |
-| Web and mobile | Responsive web app built with Effect 4.2.2 (`effect/ui`) + Vite + TypeScript (P-043), PWA manifest, icons, service worker v14 | HTTPS hosting, install testing on real devices, native packaging if needed |
-| Proofs and tests | Lean model proofs, TypeScript typecheck (`tsc --noEmit`), 15 JS unit tests, 20 Rust unit tests, headless browser runs | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout and ranking |
+| Web and mobile | Responsive web app built with Effect 4.2.2 (`effect/ui`) + Vite + TypeScript (P-043), PWA manifest, icons, service worker v15, plus the 3D graph tab (P-045) | HTTPS hosting, install testing on real devices, native packaging if needed |
+| Proofs and tests | Lean model proofs, TypeScript typecheck (`tsc --noEmit`), 17 JS unit tests, 20 Rust unit tests, headless browser runs | Backend/API property proofs, CI, accessibility audit, broader browser matrix, formally verified graph layout and ranking |
 | Accounts and safety | Database: TLS, TCP token, audit log, rate limits (P-042). Browser app: no user accounts | User accounts and roles, privacy policy, content rules, data deletion, legal review |
 | User pictures and database submissions | Spec only (`doc/recipe-submission-spec.md`); browser prototype saves text recipes in `localStorage`; Rust database stores catalog metadata and picture URLs | Implement REC-01 to REC-04 and connect the Rust engine to the submission API and image pipeline |
 | Delivery | GitHub repository at https://github.com/wpoosanguansit/foodienod | CI pipeline, hosting, monitoring |
+
+## P-046 — Upgrade the web UI to htmx (server-rendered fragments)
+
+- **Date:** 2026-12-27
+- **Prompts (in order):**
+  > can you upgrade to use htmx?
+  > plan and distribute the work to online pi boards.
+- **Requirements taken from these prompts:**
+  - R62. Upgrade the web UI to use htmx.
+  - R63. Plan the work step by step and distribute it to the online Pi boards.
+- **What changed:**
+  - Full rewrite of the browser UI from the Effect UI single-page app to server-rendered HTML with htmx 2.0.11 fragments. The user chose the full rewrite when asked to pick the scope.
+  - New Node HTTP server `server/index.js`: serves the page shell and static files, keeps per-browser session state (cookie `foodienod_sid`, memory only), and handles `/htmx/` actions: pick, custom-ingredient, pairing, graph-node, spatial-node, dish-toggle, dish-details, clear-dishes, search-submit, search-suggestion, search-close, feed-tab, support, post, area, offer-save, copy-result, copy-reset, submit-open, submit-close, submit-recipe, hydrate, stage. Live fragments: `GET /htmx/search` (outer swap of `#search-results`) and `GET /htmx/picker` (outer swap of `#ingredient-picker`).
+  - `server/render.js` renders all sections, the 2D graph SVG, the Selected dishes window, the submit dialog, and the 3D scene data. `src/state.js` holds the data helpers, derived view data, and transitions (tested). `src/client/main.js` is the small browser bundle: htmx config (sync unsent form text, stage size, focus), tabs/hash, 2D graph pan/zoom and node drags, 3D rendering/rotation/free drag, Selected dishes window drag, dialog open/close, copy code, keyboard shortcuts, and focus restoration.
+  - `server/api.js` reads the Rust database from Node (graph, ingredients, match, search) with board failover: the three HTTPS Pi APIs first with the cluster CA from `~/.foodienod/tls/ca.crt` (`FOODIENOD_CA_FILE` overrides), then loopback `127.0.0.1:7104–7106`, then the built-in sample.
+  - The four `localStorage` keys are still written and are restored into a new session by `POST /htmx/hydrate` when they hold data.
+  - Removed `src/ui/*` (Effect UI TypeScript), `tsconfig.json`, and the `effect`, `typescript`, and `@types/node` dependencies; added dependency `htmx.org` 2.0.11. Scripts: `npm start` / `npm run dev` (Vite build, then `node server/index.js`), `npm run preview` (server only), `npm run build` (Vite), `npm run check` (`node --test tests/logic.test.js tests/state.test.js`, 28 tests). `sw.js` moves to `foodienod-shell-v18`.
+  - Work distribution: Phase 9 in `doc/task-plan.md` (steps 70–73) and CSV rows HTM-01 (server + fragments + state), HTM-02 (client bundle + cleanup), HTM-03 (verification + records + distribution), all Done in `doc/board-tasks.csv` (71 data rows). The online Pi boards (`pi03`, `pi05`, `pi10`) run only the database cluster and no task board is connected (OPS-04 Blocked), so nothing was posted to them (A-078, same rule as A-073 and A-076).
+- **Acceptance criteria:**
+  - AC163. The page HTML is rendered by the server and interactions use htmx requests and fragments; htmx is the only new dependency.
+  - AC164. Graph, 3D graph, Community, Local offers, search, picker, match, Selected dishes window, recipe submit dialog, and copy code work on the htmx version at desktop and phone widths.
+  - AC165. `npm run check` (28/28) and `npm run build` pass.
+  - AC166. The plan steps and board rows are recorded; the Pi board distribution is recorded truthfully.
+- **Result:** Done. `npm run check` passes 28/28 JS tests; `npm run build` passes (86.72 kB JS, 26.14 kB gzip). Headless Chrome checked the built page with the Pi HTTPS database graph (30 dishes / 170 ingredients / 276 links) and the offline sample (11 / 46 / 80): real-mouse picks, live search results, picker filter, best match, dish selection window + details, 2D node drag, 3D rotate/drag/dish click/ingredient focus, feed support, tasting note, recipe submit, offer filter/save, copy code + reset, dialog open/focus/close, reload restore from `localStorage`, and mobile 390 × 844 with no horizontal overflow. Zero console errors. Not checked: Firefox, Safari, a real phone, a task-board post (none connected), and serving the page from a Pi (OPS-08). See T-033, D-055, D-056, A-077, A-078, and `doc/verification.md` section 23.
+
+## P-047 — Spread out and present the 3D graph
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > make the 3d graph spread out and present to look at
+- **Requirement:** R64. Make the 3D graph tab wider-spread and easier to look at.
+- **What changed:**
+  - `layoutSpatialGraph`: dish shell radius 62 → 96 (plate model radius 22 → 19) and ingredient shell radius 112 → 132 (sphere radius 11 → 7.5), so dish models spread over most of the stage instead of the center and less bubble pile-up happens.
+  - `projectSpatialNode`: camera distance 560 → 440 for stronger near/far size difference; `projectSpatialScene`: node size cap 1.35 → 1.12 so fitted nodes stay apart.
+  - `guessDishEmoji` in `src/logic.js`: database dishes without a picture icon get a food emoji from name keywords (pasta, stew, tart, salmon, kapsalon, etc.) instead of the generic plate icon. Used by `mergeDatabaseDish` and `currentGraph`.
+  - `src/client/main.js` 3D drawing: smaller plate and sphere shapes, depth opacity (far nodes, labels, and edges fade), dish labels alternate above/below to reduce overlap; mobile (≤760 px) hides dish labels except the active/selected ones.
+  - `assets/sections.css`: soft radial backdrop behind the 3D scene, lighter sphere and edge colors, depth opacity variables.
+  - Work record: step 74 in `doc/task-plan.md`, CSV row SPA-04 (Done, 72 data rows), T-034, D-057, verification section 24.
+- **Acceptance criteria:**
+  - AC167. Dish models spread across most of the 3D view, with fewer node and label overlaps than before.
+  - AC168. The 3D scene has depth cues and a clean backdrop; database dishes show food emojis when no icon is stored.
+  - AC169. `npm run check` and `npm run build` pass; existing 3D interactions still work; mobile view stays clean and inside the screen.
+- **Result:** Done. Desktop 1440 × 1100: dish bounds grew from 634 × 382 px to 881 × 515 px, average dish width 135 → 107 px, node overlaps 271 → 124, dish–dish overlaps 28 → 10, dish–ingredient overlaps 90 → 58, label–label overlaps 3 → 1, label–shape hits 71 → 44. Mobile 390 × 844: labels hidden until a dish or ingredient is active (0 visible label overlaps). `npm run check` 28/28, `npm run build` passes (main-DxT6ZNkv.js, 87.14 kB / 26.32 kB gzip), full headless Chrome flow check passed with 0 console errors. Screenshots reviewed: default 3D desktop and mobile. Not checked: Firefox, Safari, a real phone, touch rotation.
+
+## P-048 — Hover summary card for graph nodes
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > when we hover over a node in the graph, it should somehow shows a neat summary of the node. it might zoom in to show the name clearly or show popup the detail of the node without select it first.
+- **Requirement:** R65. Show a neat summary of a node on hover, before selecting it.
+- **What changed:**
+  - Server: `nodeSummaries(m)` in `server/render.js` builds a summary for every node in the current graph (2D and 3D) and embeds it as JSON (`#node-summaries`) inside the app fragment. Dish summaries show emoji, name, place (cuisine/country, de-duplicated), time/difficulty, ingredient and step counts, and a short description. Ingredient summaries show name, “Used by N dishes in this view”, up to three dish names plus “+N more”, and the catalog description when present.
+  - Client: `src/client/main.js` shows one floating card (`#node-tip`) anchored above the hovered `.gnode` or `.spatial-node`, flipping below when there is no room and clamping to the viewport. It works on mouse hover in both the Graph and 3D graph tabs and on keyboard focus. It hides on pointer leave, pointer down, drag, scroll, tab change, swap, and resize. Touch does not trigger it, so a tap still selects as before. Nothing is selected by hovering.
+  - `assets/sections.css`: `.node-tip` card styles (cream card, emoji badge, kind label, title, meta, description, hint line) and a small-screen size.
+  - Tests: `tests/state.test.js` checks the embedded JSON and the dish/ingredient summary content (29 tests total).
+  - Work record: step 75 in `doc/task-plan.md`, CSV row UX-16 (Done, 73 data rows), T-035, D-058, verification section 25.
+- **Acceptance criteria:**
+  - AC170. Hovering a dish or ingredient node shows its name and a short summary without selecting it.
+  - AC171. The card follows the node, stays inside the screen, and hides when the pointer leaves or a drag/scroll/swap starts.
+  - AC172. Keyboard focus shows the same card; existing click, drag, and touch behavior is unchanged; `npm run check` and `npm run build` pass.
+- **Result:** Done. 29/29 tests pass; build passes (`main-Cs7euYWB.js`, 89.89 kB / 27.06 kB gzip). Headless Chrome with real mouse moves on the Pi database graph: dish hover showed “Margherita Pizza · DISH · Italian · Italy · 30 min · Easy · 6 ingredients · 5 steps” plus description and “Click to select this dish”; moving away hid it; selection stayed hidden; ingredient hover showed “Tomato · Used by 7 dishes in this view” with dish names; 3D dish and ingredient hovers showed their summaries; keyboard focus on Miso Ramen showed its card; 0 console errors. Screenshots reviewed: `/tmp/tip-dish.png`, `/tmp/tip-3d.png` (tooltip visible on both). Not checked: Firefox, Safari, a real phone, touch devices (no hover event).
+
+## P-049 — Make hover and magnification work on the 3D graph
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > i still don't see hover and maginifying on the 3d graph at all. please distribute the work, get it done and commit
+- **Requirements taken from these prompts:**
+  - R66. Make hover and magnification work clearly on the 3D graph.
+  - R67. Distribute the work and commit the changes.
+- **What changed:**
+  - 3D hover magnify: every 3D node now has a label and an inner `.spatial-shape` group. On mouse hover (or keyboard focus) the node grows to 1.5× around its center, gets a stronger outline, is moved to the front of the node draw order, and its label moves to the front, grows to 14 px bold, and is pushed slightly away from the enlarged model. Ingredient labels stay hidden until the node is active, selected, or hovered. Hover during a drag is ignored.
+  - The hover summary card from P-048 works with the magnified node; both are driven by `pointerover`/`pointerout`/`focusin`/`focusout` in `src/client/main.js`.
+  - Why the user saw nothing: an open tab keeps the old bundle until it is reloaded, and the earlier pass had only the summary card, not a zoom effect. `GET /` sends `Cache-Control: no-store`, so a normal reload gets the current page (`main-C5d4qE4w.js`). The service worker is network-first.
+  - Work distribution: Phase 9 steps 76–77 and CSV rows SPA-05 (3D hover magnify) and SPA-06 (verification, records, commit), both Done; CSV now has 75 data rows. No task board is connected (OPS-04 Blocked); work is recorded in the plan and CSV only (A-078).
+  - Commit: all pending work from P-046 to P-049 is committed.
+- **Acceptance criteria:**
+  - AC173. Hovering a dish or ingredient in the 3D graph visibly enlarges it, brings it to the front with its name label on top, and shows the summary card without selecting it.
+  - AC174. Leaving, dragging, scrolling, or switching tabs clears the hover state.
+  - AC175. `npm run check` and `npm run build` pass; the full browser flow check passes with 0 console errors.
+- **Result:** Done. Headless Chrome with real mouse moves on the Pi database graph: hovering Shakshuka gave `matrix(1.5, 0, 0, 1.5, 0, 0)` on the plate, the node and its 14 px “Shakshuka” label last in draw order, and the summary card visible; hovering Sugar gave the same growth with its label and card; moving away cleared everything; hovering then dragging moved the node and left no hover state; 0 console errors. 29/29 tests pass; build passes (91.29 kB / 27.35 kB gzip); full htmx flow check passes. Screenshots reviewed: `/tmp/mag-dish.png`, `/tmp/mag-ing.png`. Not checked: Firefox, Safari, a real phone.

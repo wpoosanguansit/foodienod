@@ -7,10 +7,14 @@ import {
   dishIngredientKeys,
   findDishMatches,
   layoutFlavourGraph,
+  layoutSpatialGraph,
+  moveSpatialNode,
   normalizeIngredient,
+  projectSpatialScene,
   parseIngredientLines,
   parseStepLines,
   pluralize,
+  projectSpatialNode,
   rankPopularDishes,
   resolveSection,
   SECTION_IDS,
@@ -133,7 +137,8 @@ test('dishIngredientKeys returns normalized unique keys for a dish', () => {
 });
 
 test('resolveSection maps hashes to a known section and falls back to the graph', () => {
-  assert.deepEqual(SECTION_IDS, ['studio', 'community', 'local']);
+  assert.deepEqual(SECTION_IDS, ['studio', '3d', 'community', 'local']);
+  assert.equal(resolveSection('#3d'), '3d');
   assert.equal(resolveSection('#community'), 'community');
   assert.equal(resolveSection('#local'), 'local');
   assert.equal(resolveSection(' #STUDIO '), 'studio');
@@ -183,6 +188,104 @@ test('layoutFlavourGraph is deterministic and keeps nodes inside the stage', () 
   assert.equal(compact.width, 390);
   assert.equal(compact.height, 560);
   assert.ok(compact.nodes.every((node) => node.x >= 0 && node.x <= 390 && node.y >= 0 && node.y <= 560));
+});
+
+test('layoutSpatialGraph places dishes inside ingredients in 3D and is deterministic', () => {
+  const graph = buildFlavourGraph(dishes, ingredientCatalog);
+  const scene = layoutSpatialGraph(graph);
+  assert.equal(scene.nodes.length, graph.nodes.length);
+  assert.equal(scene.edges.length, graph.edges.length);
+  const dishNodes = scene.nodes.filter((node) => node.type === 'dish');
+  const ingredientNodes = scene.nodes.filter((node) => node.type !== 'dish');
+  assert.equal(dishNodes.length, graph.nodes.filter((node) => node.type === 'dish').length);
+  assert.equal(ingredientNodes.length, graph.nodes.filter((node) => node.type !== 'dish').length);
+  for (const node of scene.nodes) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z));
+  }
+  const maxDishRadius = Math.max(...dishNodes.map((node) => Math.hypot(node.x, node.y, node.z)));
+  const minIngredientRadius = Math.min(...ingredientNodes.map((node) => Math.hypot(node.x, node.y, node.z)));
+  assert.ok(maxDishRadius <= 96.1, 'dish models stay on the inner shell');
+  assert.ok(maxDishRadius >= 80, 'dish models spread over the wide inner shell, not the center');
+  assert.ok(minIngredientRadius >= 131, 'ingredient spheres stay on the outer shell');
+  const again = layoutSpatialGraph(graph);
+  assert.deepEqual(
+    again.nodes.map((node) => [node.x, node.y, node.z]),
+    scene.nodes.map((node) => [node.x, node.y, node.z]),
+  );
+});
+
+test('projectSpatialNode projects depth, scale, and screen points', () => {
+  const view = { yaw: 0, pitch: 0, zoom: 1 };
+  const near = projectSpatialNode({ x: 0, y: 0, z: 60 }, view, 1200, 720);
+  const far = projectSpatialNode({ x: 0, y: 0, z: -60 }, view, 1200, 720);
+  assert.ok(near.scale > far.scale, 'closer nodes project larger');
+  assert.ok(near.depth > far.depth);
+  assert.equal(near.x, 600);
+  assert.equal(near.y, 360);
+  const wider = projectSpatialNode({ x: 0, y: 0, z: 0 }, { ...view, zoom: 1.5 }, 1200, 720);
+  const base = projectSpatialNode({ x: 0, y: 0, z: 0 }, view, 1200, 720);
+  assert.ok(wider.scale > base.scale, 'zoom changes the projection scale');
+  const side = projectSpatialNode({ x: 60, y: 0, z: 0 }, { yaw: Math.PI / 2, pitch: 0, zoom: 1 }, 1200, 720);
+  assert.ok(Math.abs(side.x - 600) < 1 && side.depth < 0, 'yaw turns x toward depth');
+  const empty = projectSpatialNode({}, undefined, 1200, 720);
+  assert.ok(Number.isFinite(empty.x) && Number.isFinite(empty.y) && empty.scale > 0);
+});
+
+test('projectSpatialScene spreads the 3D graph over the whole view box', () => {
+  const graph = buildFlavourGraph(dishes, ingredientCatalog);
+  const scene = layoutSpatialGraph(graph);
+  const view = { yaw: -0.55, pitch: 0.32, zoom: 1 };
+  const width = 1440;
+  const height = 740;
+  const { points, fit } = projectSpatialScene(scene.nodes, view, width, height);
+  assert.equal(points.size, scene.nodes.length);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of points.values()) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  assert.ok(minX >= 0 && maxX <= width && minY >= 0 && maxY <= height, 'all points stay inside the view');
+  assert.ok(maxX - minX > width * 0.6, 'the graph uses most of the width');
+  assert.ok(maxY - minY > height * 0.6, 'the graph uses most of the height');
+  assert.ok(Number.isFinite(fit.sx) && Number.isFinite(fit.sy) && fit.sx > 0.6 && fit.sy > 0.6);
+  const zoomed = projectSpatialScene(scene.nodes, { ...view, zoom: 1.5 }, width, height);
+  const wide = Math.max(...[...zoomed.points.values()].map((p) => p.x)) - Math.min(...[...zoomed.points.values()].map((p) => p.x));
+  assert.ok(wide > (maxX - minX) * 1.2, 'zoom enlarges the fitted scene');
+});
+
+test('moveSpatialNode moves a node freely and stops at the view edge', () => {
+  const view = { yaw: 0, pitch: 0, zoom: 1 };
+  const width = 1200;
+  const height = 720;
+  const stage = { width, height };
+  const node = { id: 'n', x: 30, y: 20, z: 20, radius: 11 };
+  const { points, fit } = projectSpatialScene([node], view, width, height);
+  const before = points.get('n');
+  const right = moveSpatialNode(node, view, { dx: 40, dy: 0 }, width, height, stage, fit);
+  assert.ok(right.x > node.x, 'drag right moves the node along +x');
+  const rightPoint = projectSpatialNode(right, view, width, height);
+  const rightFitted = fit.tx + fit.sx * rightPoint.x;
+  assert.ok(rightFitted > before.x, 'drag right moves the node right on screen');
+  const down = moveSpatialNode(node, view, { dx: 0, dy: 40 }, width, height, stage, fit);
+  assert.ok(down.y > node.y, 'drag down moves the node along +y');
+  const shell = Math.hypot(node.x, node.y, node.z);
+  const far = moveSpatialNode(node, view, { dx: 260, dy: 180 }, width, height, stage, fit);
+  assert.ok(Math.abs(Math.hypot(far.x, far.y, far.z) - shell) > 1, 'a node leaves its shell when dragged');
+  const huge = moveSpatialNode(node, view, { dx: 99999, dy: 99999 }, width, height, stage, fit);
+  const edge = projectSpatialNode(huge, view, width, height);
+  assert.ok(fit.tx + fit.sx * edge.x <= width && fit.ty + fit.sy * edge.y <= height, 'the node stops at the view edge');
+  const turned = { yaw: 0.8, pitch: 0.3, zoom: 1.4 };
+  const turnedFit = projectSpatialScene([node], turned, width, height).fit;
+  const moved = moveSpatialNode(node, turned, { dx: 25, dy: -15 }, width, height, stage, turnedFit);
+  assert.ok(Number.isFinite(moved.x) && Number.isFinite(moved.y) && Number.isFinite(moved.z));
+  const smallStage = { width: 400, height: 240 };
+  const small = moveSpatialNode(node, view, { dx: 40, dy: 0 }, width, height, smallStage, fit);
+  assert.ok(Math.abs(small.x - node.x) > Math.abs(right.x - node.x), 'a smaller stage moves farther per pixel');
 });
 
 test('layoutFlavourGraph uses the dense layout for the full database graph', () => {

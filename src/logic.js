@@ -109,7 +109,7 @@ export function buildFlavourGraph(dishes, catalog = []) {
         type: 'dish',
         dishId: dish.id,
         label: cleanText(dish.name, 60) || 'Untitled dish',
-        emoji: cleanText(dish.emoji, 8) || '🍲',
+        emoji: cleanText(dish.emoji, 8) || guessDishEmoji(dish.name) || '🍲',
         theme: cleanText(dish.theme, 20) || 'saffron',
       });
     }
@@ -150,7 +150,7 @@ export function dishIngredientKeys(dish) {
 }
 
 // Section tabs shown on the front page. The first id is the default view.
-export const SECTION_IDS = ['studio', 'community', 'local'];
+export const SECTION_IDS = ['studio', '3d', 'community', 'local'];
 
 // Map a URL hash such as "#community" to a known section id.
 // Unknown or empty hashes fall back to the first section.
@@ -470,6 +470,194 @@ function layoutLargeGraph(graph, w, h, compact) {
       y: Math.round(node.y * 10) / 10,
     })),
     edges,
+  };
+}
+
+// Positions for the 3D dish graph. Dishes sit on a wide inner sphere (radius
+// 96) and ingredients on an outer sphere (radius 132) on golden-angle spirals,
+// so the dishes spread over most of the view and links radiate out to the
+// ingredient ring. Plate models (radius 19) and spheres (radius 7.5) are kept
+// small so nodes stay apart as the scene fills the stage. Coordinates are in
+// world units and deterministic.
+export function layoutSpatialGraph(graph) {
+  const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
+  const edges = Array.isArray(graph?.edges) ? graph.edges : [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const place = (list, radius, size) =>
+    list.map((node, index) => {
+      const y = 1 - (2 * (index + 0.5)) / Math.max(1, list.length);
+      const ring = Math.sqrt(Math.max(0, 1 - y * y));
+      const angle = index * goldenAngle;
+      return {
+        ...node,
+        x: Math.round(Math.cos(angle) * ring * radius * 10) / 10,
+        y: Math.round(y * radius * 10) / 10,
+        z: Math.round(Math.sin(angle) * ring * radius * 10) / 10,
+        radius: size,
+      };
+    });
+  const dishes = nodes.filter((node) => node && node.type === 'dish');
+  const ingredients = nodes.filter((node) => !node || node.type !== 'dish');
+  return {
+    nodes: [...place(dishes, 96, 19), ...place(ingredients, 132, 7.5)],
+    edges,
+  };
+}
+
+// Guess a food emoji from a dish name when the database has no picture icon.
+// Only a small keyword list is used; unknown names keep the caller's fallback.
+const DISH_EMOJI_RULES = [
+  [/pizza/, '🍕'],
+  [/burger/, '🍔'],
+  [/taco|enchilada|burrito|quesadilla|tamal/, '🌮'],
+  [/ramen|noodle|pad see ew|pad thai|pho|laksa|udon/, '🍜'],
+  [/shrimp|prawn|garides|saganaki/, '🍤'],
+  [/salmon|fish|tuna|cod/, '🍣'],
+  [/tart|frangipan|pie/, '🥧'],
+  [/gateau|cake|brownie/, '🍰'],
+  [/stew|chili|soup|gratin|casserole|lentil|curry|ragu/, '🍲'],
+  [/pasta|spaghetti|penne|rigatoni|bolognese|arrabiata|lasagna/, '🍝'],
+  [/kapsalon|fries/, '🍟'],
+  [/salad/, '🥗'],
+  [/rice|risotto|paella/, '🍚'],
+  [/chicken/, '🍗'],
+  [/lamb|beef|pork|meat/, '🍖'],
+];
+
+export function guessDishEmoji(name) {
+  const text = String(name ?? '').toLowerCase();
+  if (!text) return '';
+  for (const [pattern, emoji] of DISH_EMOJI_RULES) {
+    if (pattern.test(text)) return emoji;
+  }
+  return '';
+}
+
+// Project one 3D point to the flat SVG view with a simple pinhole camera.
+// Yaw turns around the vertical axis, pitch tilts up and down, and zoom
+// changes the focal length. Larger depth means closer to the viewer.
+export function projectSpatialNode(node, view, width, height) {
+  const w = Math.max(1, Number(width) || 1200);
+  const h = Math.max(1, Number(height) || 720);
+  const yaw = Number(view?.yaw) || 0;
+  const pitch = Number(view?.pitch) || 0;
+  const zoom = Math.max(0.35, Number(view?.zoom) || 1);
+  const x = Number(node?.x) || 0;
+  const y = Number(node?.y) || 0;
+  const z = Number(node?.z) || 0;
+  const cosYaw = Math.cos(yaw);
+  const sinYaw = Math.sin(yaw);
+  const x1 = x * cosYaw + z * sinYaw;
+  const z1 = -x * sinYaw + z * cosYaw;
+  const cosPitch = Math.cos(pitch);
+  const sinPitch = Math.sin(pitch);
+  const y2 = y * cosPitch - z1 * sinPitch;
+  const z2 = y * sinPitch + z1 * cosPitch;
+  const camera = 440;
+  const focal = Math.min(w, h) * 1.35 * zoom;
+  const scale = focal / Math.max(40, camera - z2);
+  return {
+    x: Math.round((w / 2 + x1 * scale) * 10) / 10,
+    y: Math.round((h / 2 + y2 * scale) * 10) / 10,
+    scale: Math.round(scale * 1000) / 1000,
+    depth: Math.round(z2 * 10) / 10,
+  };
+}
+
+// Fit the 3D scene to the view box. The nodes are projected at zoom 1 and the
+// flat positions spread to fill the width and the height, so the graph covers
+// the whole stage. Node sizes grow a little, and the view zoom then scales the
+// fitted scene around its center. Returns the fitted points by node id and the
+// fit that dragging reuses.
+export function projectSpatialScene(nodes, view, width, height) {
+  const w = Math.max(1, Number(width) || 1200);
+  const h = Math.max(1, Number(height) || 720);
+  const list = Array.isArray(nodes) ? nodes : [];
+  const zoom = Math.max(0.35, Number(view?.zoom) || 1);
+  const flat = { yaw: Number(view?.yaw) || 0, pitch: Number(view?.pitch) || 0, zoom: 1 };
+  const base = list.map((node) => ({ node, p: projectSpatialNode(node, flat, w, h) }));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const { node, p } of base) {
+    const r = Math.max(0, Number(node?.radius) || 0) * p.scale;
+    minX = Math.min(minX, p.x - r);
+    maxX = Math.max(maxX, p.x + r);
+    minY = Math.min(minY, p.y - r);
+    maxY = Math.max(maxY, p.y + r);
+  }
+  let fitX = 1;
+  let fitY = 1;
+  let size = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (Number.isFinite(minX)) {
+    const padX = Math.max(24, w * 0.035);
+    const padY = Math.max(34, h * 0.07);
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+    fitX = Math.min(6, Math.max(0.4, (w - padX * 2) / spanX));
+    fitY = Math.min(6, Math.max(0.4, (h - padY * 2) / spanY));
+    size = Math.min(1.12, Math.max(0.78, Math.min(fitX, fitY)));
+    offsetX = w / 2 - ((minX + maxX) / 2) * fitX;
+    offsetY = h / 2 - ((minY + maxY) / 2) * fitY;
+  }
+  const tx = w / 2 + zoom * (offsetX - w / 2);
+  const ty = h / 2 + zoom * (offsetY - h / 2);
+  const sx = fitX * zoom;
+  const sy = fitY * zoom;
+  const points = new Map();
+  for (const { node, p } of base) {
+    points.set(node.id, {
+      x: tx + sx * p.x,
+      y: ty + sy * p.y,
+      scale: p.scale * size * zoom,
+      depth: p.depth,
+    });
+  }
+  return { points, fit: { sx, sy, tx, ty, zoom } };
+}
+
+// Move a 3D node by a screen-space drag. The node moves freely in the plane
+// that faces the viewer (same depth); it is not held on a shell. The drag
+// stops at the edge of the view box so a node cannot be lost off the page.
+// width and height are the SVG view box sizes; stage is the on-screen size;
+// fit is the fit from projectSpatialScene for the current view.
+export function moveSpatialNode(node, view, delta, width, height, stage, fit) {
+  const w = Math.max(1, Number(width) || 1200);
+  const h = Math.max(1, Number(height) || 720);
+  const stageW = Math.max(1, Number(stage?.width) || w);
+  const stageH = Math.max(1, Number(stage?.height) || h);
+  const cssScale = Math.min(stageW / w, stageH / h) || 1;
+  const yaw = Number(view?.yaw) || 0;
+  const pitch = Number(view?.pitch) || 0;
+  const x = Number(node?.x) || 0;
+  const y = Number(node?.y) || 0;
+  const z = Number(node?.z) || 0;
+  const projection = projectSpatialNode({ x, y, z }, { yaw, pitch, zoom: 1 }, w, h);
+  const sx = Math.max(0.0001, Number(fit?.sx) || 1);
+  const sy = Math.max(0.0001, Number(fit?.sy) || 1);
+  const tx = Number(fit?.tx) || 0;
+  const ty = Number(fit?.ty) || 0;
+  const margin = 14 / cssScale;
+  const fromX = tx + sx * projection.x;
+  const fromY = ty + sy * projection.y;
+  const toX = Math.min(w - margin, Math.max(margin, fromX + (Number(delta?.dx) || 0) / cssScale));
+  const toY = Math.min(h - margin, Math.max(margin, fromY + (Number(delta?.dy) || 0) / cssScale));
+  const a = (toX - fromX) / (sx * Math.max(0.0001, projection.scale));
+  const b = (toY - fromY) / (sy * Math.max(0.0001, projection.scale));
+  const cosYaw = Math.cos(yaw);
+  const sinYaw = Math.sin(yaw);
+  const cosPitch = Math.cos(pitch);
+  const sinPitch = Math.sin(pitch);
+  const nx = x + a * cosYaw + b * sinPitch * sinYaw;
+  const ny = y + b * cosPitch;
+  const nz = z + a * sinYaw - b * sinPitch * cosYaw;
+  return {
+    x: Math.round(nx * 10) / 10,
+    y: Math.round(ny * 10) / 10,
+    z: Math.round(nz * 10) / 10,
   };
 }
 

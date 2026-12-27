@@ -131,15 +131,36 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 | 65 | Port the whole web UI to Effect 4.2.2 + Effect UI (`effect/ui`), add the Vite + TypeScript build, remove the old `src/app.js`, bump `sw.js` to v14, verify in headless Chrome, and distribute UX-12 to UX-14 Done + OPS-08 Backlog (P-043) | Frontend / QA / technical writer | Step 56, Step 64 | `src/ui/*` (model, App commands/update, derive, data, api, view, sections); `tsc --noEmit` 0 errors; 15/15 JS tests; `vite build` → `dist/` with assets + manifest + sw.js; headless Chrome zero console errors over local DB, offline sample, and Pi HTTPS; screenshots reviewed; README and records updated; verification section 21 | Done |
 | 66 | Check the items left open after P-043, close the Share a recipe dialog on a backdrop click, and commit the Effect UI code and docs (P-044) | Frontend / QA | Step 65 | Panel arrow keys +16/+48; copy success and failure paths; phone 390 × 844 touch checks; service-worker update from v13 and offline reload from cache; fresh `npm ci` + check + build; backdrop click closes the dialog while form clicks keep it open; `npm run check` and build pass; verification sections 21.3 to 21.5; UX-15 Done; CSV 65 rows | Done |
 
+### Phase 8 — 3D dish models tab (P-045)
+
+| Step | Task | Owner role | Depends on | Acceptance | Status |
+| --- | --- | --- | --- | --- | --- |
+| 67 | Design the 3D dish/ingredient layout (inner dish shell, outer ingredient shell) and pinhole projection (yaw, pitch, zoom, depth), and add JS unit tests (SPA-01) | Frontend / formal methods | Step 65 | `layoutSpatialGraph` is deterministic and places every dish on the inner shell and every ingredient on the outer shell; `projectSpatialNode` scales nearer nodes larger and handles yaw, zoom, and empty input; 17/17 JS tests pass | Done |
+| 68 | Add the 3D graph tab on the main page: dish plate models, ingredient spheres, depth-sorted links, drag and view-pad rotation, zoom/Fit, dish and ingredient focus panel, styles, and service worker v15 (SPA-02) | Frontend | Step 67 | Tab “3D graph” (`#3d`) sits between Graph and Community; tab hash, keyboard, and reload work; dish model focus shows its ingredients and steps; ingredient focus shows its dishes; view pad rotates, tilts, zooms, and resets; `tsc --noEmit` 0 errors; `vite build` passes | Done |
+| 69 | Verify the 3D tab (headless Chrome DOM and screenshot), record P-045, T-032, D-053/D-054, A-075/A-076, section 22, README updates, and the SPA-01 to SPA-03 board rows; record the Pi board distribution check (SPA-03) | QA / technical writer | Step 68 | Built page at `#3d` shows the 3D tab active with 11 dish models / 46 ingredient spheres / 81 links from the offline sample and the source note; screenshot reviewed; not-checked list recorded; CSV 68 data rows; no task board connected, online Pi boards run only the database so nothing posted (A-076) | Done |
+
+### Phase 9 — htmx server-rendered rewrite (P-046)
+
+| Step | Task | Owner role | Depends on | Acceptance | Status |
+| --- | --- | --- | --- | --- | --- |
+| 70 | Build the Node htmx server and shared state: `server/index.js` (sessions, static files, `/htmx/` actions and fragments), `server/render.js` (all sections, graph SVG, Selected dishes window, dialog, 3D data), `src/state.js` (data helpers + transitions + 9 tests), `server/api.js` (Rust read APIs with Pi CA trust and failover) (HTM-01) | Backend / frontend | Step 69 | `GET /` renders the htmx shell; pick, custom ingredient, pairing, graph/spatial node, dish toggle/details/clear, search submit/suggestion/close, feed tab/support/post, area/offer save, copy result/reset, submit open/close/recipe, hydrate, stage, live search and picker fragments return HTML; 28/28 JS tests; Pi HTTPS graph 30/170/276 | Done |
+| 71 | Replace the Effect UI client with `src/client/main.js`: htmx config (unsent form text, focus, stage), tabs/hash, 2D graph pan/zoom and node drag, 3D render/rotate/free drag, Selected dishes window drag, dialog, copy code, keyboard; remove `src/ui`, `tsconfig.json`, `effect`/`typescript`; `sw.js` v18 (HTM-02) | Frontend | Step 70 | Live search and picker swaps keep focus; picks give the best match; selected dishes/details, 2D and 3D drags, 3D focus panel, feed support/post, offer filter/save/copy, recipe dialog, mobile 390 × 844 without overflow; zero console errors; bundle 86.72 kB (26.14 kB gzip) | Done |
+| 72 | Verify the htmx rewrite in headless Chrome against the Pi HTTPS database graph and the offline sample (desktop and phone), review screenshots, and record the results (HTM-03) | QA | Step 71 | Built page shows Rust database 30/170/276 and offline 11/46/80; all checked flows pass; verification section 23; screenshots reviewed | Done |
+| 73 | Update README and records (P-046, T-033, D-055/D-056, A-077/A-078, verification section 23), add HTM-01 to HTM-03 to the CSV, and record the Pi board distribution check (HTM-03) | Technical writer | Step 72 | README covers htmx server, scripts, structure, limits; CSV 71 data rows; online Pi boards run only the database and no task board is connected, so nothing was posted (A-078) | Done |
+| 74 | Spread out the 3D graph and improve its presentation: wider dish/ingredient shells, smaller plate and sphere models, stronger camera depth, depth opacity, alternating dish labels, mobile label rule, soft backdrop, food emoji fallback (SPA-04) | Frontend / design | Step 71 | Dish bounds grow from 634 × 382 to 881 × 515 px; node overlaps 271 → 124; dish–dish overlaps 28 → 10; labels hidden on mobile until active; 28/28 tests pass; build passes; screenshots reviewed; full flow check 0 console errors | Done |
+| 75 | Add a hover summary card for graph and 3D nodes: embedded node summaries, floating card on hover and keyboard focus, hide on leave/drag/scroll/swap, tests (UX-16) | Frontend / design | Step 74 | 2D and 3D dish/ingredient hovers show the right summary; nothing is selected by hover; keyboard focus shows the card; 29/29 tests pass; build passes; 0 console errors | Done |
+| 76 | Magnify 3D nodes on hover: wrap shapes in `.spatial-shape`, scale 1.5×, raise node and label to the front, show bold 14 px labels for dishes and ingredients, ignore hover during drag, clear on leave/focus out/tab change/swap (SPA-05) | Frontend / design | Step 75 | Hovered 3D dish/ingredient scales to matrix 1.5, node and label move to the front, label visible at 14 px, summary card visible; leave and drag clear the state; 0 console errors | Done |
+| 77 | Verify 3D hover and full htmx flow in headless Chrome, review screenshots, check cache headers, record P-049/T-036/D-059 and section 26, commit the pending work (SPA-06) | QA / technical writer | Step 76 | 29/29 tests pass; build passes; `GET /` is `Cache-Control: no-store`; hover and full flow checks pass with 0 console errors; docs updated; commit made | Done |
+
 ## Board task distribution by role
 
 | Lane | Tasks |
 | --- | --- |
-| Done (42) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
+| Done (52) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
 | Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-08, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 65 data rows in `doc/board-tasks.csv`.
+Total: 75 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
@@ -147,7 +168,7 @@ Suggested owners:
 - **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, DB-10, DB-11, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
 - **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
-- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), UX follow-ups, web and PWA items, accessory states.
+- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), SPA-01 to SPA-04 (3D dish models tab, tests, and spacing pass), UX-16 (node hover card), SPA-05 and SPA-06 (3D hover magnify and verification/commit), HTM-01 to HTM-03 (htmx server, client, verification), UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.
 - **Trust, safety, and legal:** MOD-01, SEC-01, DB-09, image license review.

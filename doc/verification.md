@@ -752,3 +752,107 @@ Prompts: “there is no security around the database at all.” and “distribut
 - Headless Chrome 159, built app from `dist/` on `http://127.0.0.1:4173/`, 1440 × 1000: opened the dialog with the header button; real mouse clicks on `#submit-title`, `#submit-name`, the story textarea (`#submit-story`), and an empty part of `#submit-form` left `open: true`; backdrop clicks at (40, 500), (1400, 120), and (720, 985) closed it (`open: false`); Escape, the Cancel button, and `.dialog-close` closed it. 0 console errors.
 - Phone 390 × 844 with touch: a touch inside the form kept `open: true`; a touch on the backdrop at (4, 833) (top element `submit-dialog`) closed it. 0 console errors.
 - `npm run check` passes (`tsc --noEmit` 0 errors, 15/15 JS tests) and `npm run build` passes (325.73 kB JS, 107.47 kB gzip).
+
+## 22. 3D dish models tab (P-045, 2026-12-27)
+
+### 22.1 Checks run
+
+- `npm run check`: `tsc --noEmit` 0 errors; `node --test tests/logic.test.js` **17/17 pass** (2 new tests: `layoutSpatialGraph places dishes inside ingredients in 3D and is deterministic`, `projectSpatialNode projects depth, scale, and screen points`). `SECTION_IDS` test updated to `['studio', '3d', 'community', 'local']` and `resolveSection('#3d')` returns `3d`.
+- `npm run build`: passes; 340.91 kB JS (111.11 kB gzip), 52.41 kB CSS (10.47 kB gzip); `dist/` receives the copied `assets/`, `manifest.webmanifest`, and `sw.js` (`foodienod-shell-v15`).
+- Headless Chrome (new headless mode), built page from `dist/` served by `vite preview` at `http://127.0.0.1:4173/#3d`, 1440 × 1100:
+  - DOM: `tab-3d` has `aria-selected="true"` and `href="#3d"`; section `id="3d"` is the visible tab panel; 11 `data-spatial-node="dish"` plate models, 46 `data-spatial-node="ingredient"` spheres, 81 spatial edge paths; source note “Database offline · showing built-in sample” (the page tried the HTTPS Pi APIs and Chrome rejected the untrusted certificate in this run, so the built-in sample is expected).
+  - Screenshot reviewed (`/tmp/foodienod-3d-final.png`): tab row shows Graph, 3D graph (active), Community, Local offers; intro, legend, source note, view pad (rotate/tilt and +/−/Fit) and the 3D cloud with plate models and spheres are visible.
+
+### 22.2 Not checked
+
+- Interactive browser behavior in the 3D tab: drag rotation, view pad buttons, node click and focus panel, keyboard focus/arrow rotation, zoom limits and focus dimming were not exercised in a browser run; they are covered by code review and typecheck only.
+- The database-backed graph (30 dishes / 170 ingredients / 276 links) in the 3D tab was not shown in this run (HTTPS Pi API untrusted; local cluster not queried by this check).
+- Phone/touch layout for the 3D tab (no horizontal overflow, touch drag, panel stacking), and Firefox/Safari/Brave.
+- Pi boards: the online boards run only the database; nothing was posted to them and `dist/` is not served from a Pi (OPS-08 Backlog).
+
+## 23. htmx server-rendered rewrite (P-046, 2026-12-27)
+
+### 23.1 Checks run
+
+- `npm run check`: `node --test tests/logic.test.js tests/state.test.js` — **28/28 pass**: 19 existing logic tests (including the 3D layout/projection and free-move tests) and 9 new state/render tests (initial state, pick/custom ingredient, pairing + dish toggle, matches + search results, post submit validation, hydrate filtering, online/offline graph load, 3D focus toggle, htmx fragment + page shell rendering).
+- `npm run build`: passes; `dist/assets/main-tgNpmHuJ.js` 86.72 kB (26.14 kB gzip, htmx bundled); assets, manifest, and `sw.js` (`foodienod-shell-v18`) copied into `dist/`.
+- Server: `node server/index.js` (with the Pi cluster running over Tailscale). `GET /` created a session and took about 1.1 s with the database; `server/api.js` loaded **30 dishes / 170 ingredients / 276 links** from the Pi HTTPS API (`loadGraphFromApi` 941 ms; meta total 8,771 / 1,003 / 7,932), `/api/search` and `/api/match` returned rows. With the Pi unreachable it falls back to the built-in sample (11 / 46 / 80) and shows “Database offline · showing built-in sample”.
+- curl fragment checks with a session cookie: `/htmx/pick` changed the count pill; two picks gave the “Best match” panel; `GET /htmx/search?q=ramen` returned the results fragment; `GET /htmx/picker?f=tom` filtered chips to tomato; `/htmx/dish-toggle` showed the Selected dishes window.
+- Headless Chrome (new headless, CDP, 1440 × 900) against `http://127.0.0.1:4173/` with the **Pi HTTPS database graph**:
+  - Home: `window.htmx` object, 4 tabs, active Graph tab, 200 graph nodes (30 dishes / 170 ingredients), 276 edges, 200 3D nodes, source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. Screenshot reviewed at desktop.
+  - Live search: typing “ramen” swapped `#search-results` with 3 database results and kept focus in `#dish-search`; Escape cleared the field and hid the results.
+  - Picker filter: typing “tom” swapped `#ingredient-picker` to matching database ingredients (tomato, baby plum tomatoes, …) and kept focus.
+  - Real-mouse chip clicks picked tomato and basil → “2 selected” and best match “Margherita Pizza” (from `/api/match`); selecting it showed the Selected dishes window (count 1, panel in `.graph-canvas`) and Show details showed 5 steps.
+  - 2D node drag: `ingredient:tomato` transform moved from translate(920.8 385) to translate(992.8 421) for a 72 × 36 px drag.
+  - 3D tab: active tab `tab-3d`, `#3d` visible, 200 nodes / 276 edges, viewBox `0 0 1425 738`, Selected dishes window moved into `.spatial-canvas`; view pad rotated yaw −32° → −14°; a node drag (`ingredient:mozzarella ball`) moved it from translate(655.2 352.8) to translate(65.5 635.2); clicking a dish model selected it (selected dishes count 2); clicking an ingredient sphere opened its panel (“Mozzarella Balls”, 1 linked dish).
+  - Community: tab click activated `tab-community`; Like changed 128 → 129; posting with no dish showed “Choose a dish first.” and focused `#post-dish`; a valid note added a card at the top of New and saved to `localStorage`; a valid recipe form added “Lime Rice Test”, closed the dialog, switched to Community, and focused the new card; after reload the local recipe and note came back from `localStorage` (graph 201 nodes).
+  - Local offers: area filter “Riverside” left 2 cards; Save offer set count 1 and “Saved”; Copy code with clipboard permission showed “Copied” and “Code PASTA2 copied.”, then reset to “Copy” after about 1.8 s.
+  - Dialog: header button opened a modal `<dialog>` with focus on `#submit-name`; close button closed it. Screenshot reviewed.
+  - Mobile 390 × 844 (CDP device metrics): `scrollWidth = 390`, `innerWidth = 390`, graph stage 390 × 591, screenshot reviewed; no horizontal overflow.
+  - Console errors and exceptions: 0 in all runs.
+- Offline sample run (before the Pi CA support was added and the server restarted): same flows passed against the built-in sample (11 dishes / 46 ingredients / 80 links; 57 nodes / 80 edges; only Margherita Pizza in search for “ramen” not applicable — the live search showed “Miso Ramen”). Screenshots `/tmp/foodienod-htmx-home.png`, `/tmp/foodienod-htmx-selected.png`, `/tmp/foodienod-htmx-3d.png`, `/tmp/foodienod-htmx-dialog.png`, `/tmp/foodienod-htmx-mobile.png` reviewed.
+
+### 23.2 Not checked
+
+- Firefox and Safari, a real phone or tablet, and touch on a device.
+- A task-board post (no board connected; OPS-04 Blocked) and serving the page from a Raspberry Pi (OPS-08 Backlog).
+- State persistence across a server restart (sessions are in memory; by design, A-077).
+- Database writes from the page (unchanged: the Rust API stays read-only).
+
+## 24. 3D graph spread and presentation (P-047, 2026-12-27)
+
+### 24.1 Checks run
+
+- `npm run check`: **28/28 pass**. The spatial layout test now checks dish shell radius ≤ 96.1 and ≥ 80 and ingredient shell radius ≥ 131; the scene fit test checks `fit.sx`/`fit.sy` > 0.6 because the closer camera makes the raw projection slightly larger than the view before fitting.
+- `npm run build`: passes, `dist/assets/main-DxT6ZNkv.js` 87.14 kB (26.32 kB gzip), CSS copied to `dist/assets/`.
+- Headless Chrome, Pi HTTPS database graph (30 dishes / 170 ingredients / 276 links), 1440 × 1100, `/#3d`:
+  - Before: stage 1425 × 938, dish bounds 634 × 382 px (x 396–1030, y 438–820), average dish width 135 px, node overlaps 271, dish–dish 28, dish–ingredient 90, label–label 3, label–shape hits 71.
+  - After: stage 1425 × 938, all-node bounds x 89–1337, y 250–1010, dish bounds 881 × 515 px (x 276–1157, y 376–891), average node width 52 px, average dish width 107 px, node overlaps 124, dish–dish 10, dish–ingredient 58, label–label 1, label–shape hits 44.
+  - Screenshot reviewed (`/tmp/spatial-v2.png`): dishes spread across the stage, food emojis show on database dishes (Garides Saganaki, Spaghetti Bolognese, Bakewell tart, Kapsalon, etc.), depth fading on far spheres/edges, soft center backdrop.
+- Mobile 390 × 844, `/#3d`: stage 375 × 648; bounds x 33–342, y 243–768; dish bounds 225 × 355 px; average node width 21 px, dish width 43 px; dish labels hidden until a dish is active or selected. Screenshot reviewed (`/tmp/spatial-mobile.png`): clean scene, no horizontal overflow.
+- Full htmx flow check (`/tmp/htmxcheck.mjs`) still passes on the Pi HTTPS database graph: 3D tab active, 200 nodes / 276 edges, panel moved into `.spatial-canvas`, rotate, node drag, dish click selects, ingredient focus, plus all 2D/feed/offers/dialog flows. Console errors: 0.
+
+### 24.2 Not checked
+
+- Firefox and Safari, a real phone, touch rotation/zoom on a device, and the dimmed state screenshot after a new selection (the earlier dim leaves CSS unchanged except depth opacity).
+
+## 25. Hover summary card for graph nodes (P-048, 2026-12-27)
+
+### 25.1 Checks run
+
+- `npm run check`: **29/29 pass** (new test `nodeSummaries describes every graph node for hover cards` checks the dish summary, ingredient usage text with “dishes”, dish names, hints, and the embedded `#node-summaries` script).
+- `npm run build`: passes, `dist/assets/main-Cs7euYWB.js` 89.89 kB (27.06 kB gzip).
+- Headless Chrome 1440 × 1000, Pi HTTPS database graph, real mouse moves (`Input.dispatchMouseEvent`), `http://127.0.0.1:4173/#studio`:
+  - Hover over Margherita Pizza (`.gnode[data-node-id="dish:margherita-pizza"]`): `#node-tip` visible at x 512–812, y 248–443; text “🍕 | DISH | Margherita Pizza | Italian · Italy | 30 min · Easy · 6 ingredients · 5 steps | Blistered dough, bright tomato, and milky mozzarella. A few good ingredients, treated simply. | Click to select this dish”. Selected dishes window stayed hidden. Screenshot `/tmp/tip-dish.png` reviewed.
+  - Move mouse away: card hidden.
+  - Hover Tomato: “🍅 | INGREDIENT | Tomato | Used by 7 dishes in this view | Charred Corn Ragu, Crispy Halloumi Couscous, Margherita Pizza +4 more | Click to add to your picks”. Selection still empty.
+  - 3D tab hover: dish Pad See Ew showed “🍜 | DISH | Pad See Ew | Thai | 12 ingredients · 4 steps | Chicken dish from Thai cuisine. Imported recipe record. | Click to select this dish”; ingredient Mozzarella Balls showed “INGREDIENT | Mozzarella Balls | Used by 1 dish in this view | Mediterranean Pasta Salad | Click to add to your picks”. Screenshot `/tmp/tip-3d.png` reviewed.
+  - Keyboard focus on Miso Ramen (`.gnode` focused on the Graph tab): card visible with “🍜 | DISH | Miso Ramen | Japanese · Japan | 35 min · Medium · 8 ingredients · 5 steps | …”.
+  - Console errors and exceptions: 0.
+- Full htmx flow check (`/tmp/htmxcheck.mjs`) still passes on the Pi HTTPS database graph with 0 console errors.
+
+### 25.2 Not checked
+
+- Firefox and Safari, a real phone, and touch devices (touch is ignored on purpose; a tap still selects).
+- Hover while a drag is in progress beyond the hide-on-drag code path (checked by code and pointerdown hide, not by a dedicated script).
+
+## 26. 3D graph hover and magnification (P-049, 2026-12-27)
+
+### 26.1 Checks run
+
+- `npm run check`: **29/29 pass**. `npm run build`: passes, `dist/assets/main-C5d4qE4w.js` 91.29 kB (27.35 kB gzip).
+- Cache headers: `GET /` returns `Cache-Control: no-store`; `GET /assets/main-C5d4qE4w.js` is served as before. A normal reload loads the current bundle; an open tab from before the build must be reloaded once.
+- Headless Chrome 1440 × 1000, `http://127.0.0.1:4173/#3d` on the Pi HTTPS database graph, real mouse moves (`/tmp/magcheck.mjs`):
+  - 25 dish and 124 ingredient nodes were visible for hover tests.
+  - Hover Shakshuka: hovered node `dish:shakshuka`, node last child of `.spatial-nodes`, `.spatial-shape` computed transform `matrix(1.5, 0, 0, 1.5, 0, 0)`, node opacity 1, label `Shakshuka` last child of `.spatial-labels`, opacity 1, display inline, font-size 14px, label transform `translate(314.2 469.4)`; summary card visible with “Shakshuka · North African / Middle Eastern · Tunisia / Egypt · 25 min · Easy · 8 ingredients · 5 steps …”. Screenshot `/tmp/mag-dish.png` reviewed.
+  - Move to an empty corner: no `.is-hovered` node or label, card hidden.
+  - Hover Sugar (`ingredient:brown sugar`): same scale matrix, label `Sugar` visible at 14px, node and label last, summary card visible with “Used by 1 dish in this view · Teriyaki Chicken Casserole”. Screenshot `/tmp/mag-ing.png` reviewed.
+  - Hover then drag the same node: node transform changed to `translate(142.0 397.6) scale(2.623)`; hover state cleared, card hidden.
+  - Console errors and exceptions: 0.
+- Full htmx flow check (`/tmp/htmxcheck.mjs`) passed on the Pi HTTPS database graph (200 nodes / 276 edges, picks and match, 2D drag, 3D rotate/drag/dish click, feed, offers, dialog) with 0 console errors.
+- Prior checks in sections 23–25 still apply for the hover card on 2D nodes and keyboard focus.
+
+### 26.2 Not checked
+
+- Firefox and Safari, a real phone, and touch devices (touch is ignored on purpose; a tap still selects).
+- Visual smoothness of the 0.14 s scale transition on a low-end device.
