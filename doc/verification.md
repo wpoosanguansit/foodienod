@@ -901,6 +901,17 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - Firefox, Safari, a real phone, and touch double-tap.
 - Visual smoothness on a low-end device (checked by frame sampling and DOM state, not by watching a video).
 
+## 30. Double-click selection after a rebuild (P-053)
+
+- **Manifest fix (`server/index.js`):** changed the manifest entry to a copied `main-ZZZTEST.js` while the server was running; `GET /` named `assets/main-ZZZTEST.js` at once and returned 200 for it; restored the manifest and `GET /` named the real bundle again. (`clientEntry()` no longer caches the entry in memory.)
+- **`npm run check`: 40/40 pass.** `npm run build`: passes, `dist/assets/main-E3Osnw_7.js`; `GET /` served that file.
+- **Headless Chrome 1440 × 1100, real mouse input; script `/tmp/diag6.mjs`:**
+  - 2D (`#studio`): two plain clicks (`clickCount` 1 twice, so no browser `dblclick`) on `ingredient:avocado` → selected, one `/htmx/graph-node` POST; normal double-click on `ingredient:pasta` → selected; drag 30 × 20 px then one click → nothing selected; Enter on a focused node (`ingredient:beet`) → selected.
+  - 3D (`#3d`): two plain clicks on `ingredient:mozzarella ball` → selected; normal double-click on `ingredient:sake` → selected; drag then one click → nothing selected; Enter on a focused node (`ingredient:lasagne sheet`) → selected.
+  - Console exceptions: **0**.
+- **Flicker frame check (`/tmp/flicker.mjs`):** still 0 blank 3D frames, 0 lost hover, 0 lost magnify, 0 changed 2D view frames; selection applied; 0 console errors.
+- Not checked: Firefox, Safari, touch double-tap, a real trackpad.
+
 ## 28. Live car map component (P-051)
 
 **Shared data:** `node components/map/shared/generate-roads.mjs` → 67 roads, 646 points, 163.0 km over downtown San Francisco, bounds west −122.439847, east −122.389836, south 37.762651, north 37.804254 (clipped away from the bay shoreline and Mission Bay). Contract: 1,000 cars, 20 Hz, seed 20261227, speed 6–15 m/s, scale `[0.5, 1, 2, 4]`, OpenFreeMap style `https://tiles.openfreemap.org/styles/liberty`.

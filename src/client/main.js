@@ -32,10 +32,14 @@ const client = {
   panelDrag: null,
   savedFocusId: "",
   suppressClickUntil: 0,
+  lastNodeClick: null,
+  raising: false,
   copyTimer: null,
   lastStageSent: "",
   spatialData: null,
   nodeSummaries: {},
+  nodeFocus: null,
+  spatialSize: "",
   tipNodeId: "",
   tipTrigger: "hover",
   tipEl: null,
@@ -95,7 +99,13 @@ function markSpatialHover(nodeEl, { raise = true } = {}) {
   // Moving the node during a press cancels the browser click, so a focus
   // that comes from a pointer press does not reorder the SVG groups.
   const nodesGroup = nodeEl.parentElement;
-  if (raise && nodesGroup) nodesGroup.appendChild(nodeEl);
+  if (raise && nodesGroup) {
+    // Moving a focused node drops focus for a moment. Mark the move so
+    // `focusout` does not clear the hover the node was just given.
+    client.raising = true;
+    nodesGroup.appendChild(nodeEl);
+    client.raising = false;
+  }
   const id = nodeEl.dataset.nodeId || "";
   const label = document.querySelector(`.spatial-label-wrap[data-label-node-id="${CSS.escape(id)}"]`);
   if (!label) return;
@@ -261,6 +271,7 @@ function applySection(section, { push = false, scroll = false, focusTab = false 
     const tab = document.getElementById(`tab-${section}`);
     if (tab && typeof tab.focus === "function") tab.focus({ preventScroll: true });
   }
+  if (section === "studio") requestAnimationFrame(fitGraphStage);
 }
 
 // ---------------------------------------------------------------------------
@@ -399,6 +410,7 @@ function spatialNodesWithMoves() {
 function renderSpatial() {
   const stage = $("#spatial-stage");
   if (!stage) return;
+  client.spatialSize = `${stage.clientWidth}x${stage.clientHeight}`;
   const data = client.spatialData;
   if (!data) return;
   hideNodeTip();
@@ -539,7 +551,13 @@ function observeSpatialStage() {
   if (client.resizeObserver) client.resizeObserver.disconnect();
   client.resizedStage = stage;
   if (typeof ResizeObserver !== "undefined") {
-    client.resizeObserver = new ResizeObserver(() => renderSpatial());
+    client.resizeObserver = new ResizeObserver(() => {
+      // The observer reports the size once when it starts. The stage is
+      // already drawn for that size, so only redraw when the size changes.
+      if (!stage.isConnected) return;
+      if (`${stage.clientWidth}x${stage.clientHeight}` === client.spatialSize) return;
+      renderSpatial();
+    });
     client.resizeObserver.observe(stage);
   }
 }
@@ -593,6 +611,21 @@ function sendStageSize(width, height) {
   });
 }
 
+// Ask the server for a graph layout that fits the real stage. A mismatch
+// makes the next selection swap rebuild the layout and jump the graph.
+function fitGraphStage() {
+  const info = graphStageInfo();
+  if (!info || currentSection() !== "studio") return;
+  const width = info.stage.clientWidth;
+  const height = info.stage.clientHeight;
+  if (width <= 0 || height <= 0) return;
+  if (Math.abs(width - info.width) > 4 || Math.abs(height - info.height) > 4) {
+    sendStageSize(width, height);
+  } else {
+    client.lastStageSent = "";
+  }
+}
+
 function initView() {
   const viewEl = $("#app-view");
   if (!viewEl) return;
@@ -622,7 +655,7 @@ function initView() {
   const layoutKey = info?.stage.dataset.layoutKey || "";
   if (layoutKey !== client.layoutKey) {
     client.layoutKey = layoutKey;
-    client.view = { scale: 1, tx: 0, ty: 0 };
+    // Keep pan and zoom so a layout change does not jump the view.
     client.moves = {};
     client.panelPos = null;
   }
@@ -717,19 +750,22 @@ function initView() {
     }
   }
 
-  // Fit the server-rendered 2D layout to the real stage size.
-  requestAnimationFrame(() => {
-    const current = graphStageInfo();
-    if (!current || currentSection() !== "studio") return;
-    const width = current.stage.clientWidth;
-    const height = current.stage.clientHeight;
-    if (width <= 0 || height <= 0) return;
-    if (Math.abs(width - current.width) > 4 || Math.abs(height - current.height) > 4) {
-      sendStageSize(width, height);
-    } else {
-      client.lastStageSent = "";
+  // A full app swap replaces the graph SVGs. Keep focus, hover magnify, and
+  // the summary card on the node the user was on, so the swap is not visible.
+  const nodeFocus = client.nodeFocus;
+  client.nodeFocus = null;
+  if (nodeFocus && nodeFocus.nodeId && !focusId && !focusCardId) {
+    const selector = nodeFocus.spatial ? ".spatial-node" : ".gnode";
+    const el = document.querySelector(`${selector}[data-node-id="${CSS.escape(nodeFocus.nodeId)}"]`);
+    if (el) {
+      if (nodeFocus.focused && typeof el.focus === "function") el.focus({ preventScroll: true });
+      markSpatialHover(el);
+      showNodeTip(el, nodeFocus.focused ? "focus" : "hover");
     }
-  });
+  }
+
+  // Fit the server-rendered 2D layout to the real stage size.
+  requestAnimationFrame(fitGraphStage);
 }
 
 // ---------------------------------------------------------------------------
@@ -763,9 +799,35 @@ document.addEventListener("htmx:configRequest", (event) => {
   }
 });
 
-document.addEventListener("htmx:afterSettle", (event) => {
+// Capture the graph node before the swap, so initView can restore it.
+document.addEventListener("htmx:beforeSwap", (event) => {
+  const target = event.detail.target;
+  if (!target || target.id !== "app") return;
+  const active = document.activeElement instanceof Element ? document.activeElement.closest(".gnode, .spatial-node") : null;
+  let nodeEl = active || document.querySelector(".spatial-node.is-hovered");
+  if (!nodeEl && client.tipNodeId) {
+    nodeEl = document.querySelector(
+      `.gnode[data-node-id="${CSS.escape(client.tipNodeId)}"], .spatial-node[data-node-id="${CSS.escape(client.tipNodeId)}"]`,
+    );
+  }
+  client.nodeFocus = nodeEl
+    ? {
+        spatial: nodeEl.classList.contains("spatial-node"),
+        nodeId: nodeEl.dataset.nodeId || "",
+        focused: Boolean(active),
+      }
+    : null;
+});
+
+// Run synchronously after the swap, before the browser paints, so the graph
+// and the 3D stage are drawn again in the same frame and do not flash.
+document.addEventListener("htmx:afterSwap", (event) => {
   const target = event.detail.target;
   if (target && target.id === "app") initView();
+});
+
+document.addEventListener("htmx:afterSettle", (event) => {
+  const target = event.detail.target;
   if (target && target.id === "map-controls") syncLiveMapControls();
 });
 
@@ -778,7 +840,6 @@ document.addEventListener("pointerdown", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
   hideNodeTip();
-  clearSpatialHover();
 
   const graphStage = target.closest("#graph-stage");
   if (graphStage) {
@@ -879,6 +940,7 @@ window.addEventListener("pointermove", (event) => {
     const dy = event.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) <= 5) return;
     drag.moved = true;
+    client.lastNodeClick = null;
     hideNodeTip();
     $("#graph-stage")?.classList.add("is-dragging");
     if (drag.mode === "node") {
@@ -909,9 +971,11 @@ window.addEventListener("pointermove", (event) => {
   if (drag3d && drag3d.pointerId === event.pointerId) {
     const dx = event.clientX - drag3d.startX;
     const dy = event.clientY - drag3d.startY;
-    if (!drag3d.moved && Math.hypot(dx, dy) <= 3) return;
+    if (!drag3d.moved && Math.hypot(dx, dy) <= (drag3d.mode === "node" ? 5 : 3)) return;
     drag3d.moved = true;
+    client.lastNodeClick = null;
     hideNodeTip();
+    clearSpatialHover();
     $("#spatial-stage")?.classList.add("is-dragging");
     if (drag3d.mode === "node") {
       const stage = $("#spatial-stage");
@@ -1013,36 +1077,37 @@ async function copyText(text) {
 
 // Double-click selects a graph node; a single click only focuses or hovers it,
 // so a click at the end of a drag cannot change the selection.
-document.addEventListener("dblclick", (event) => {
-  const target = event.target instanceof Element ? event.target : null;
-  if (!target) return;
-  if (performance.now() < client.suppressClickUntil) return;
-
-  const gnode = target.closest(".gnode");
-  if (gnode) {
-    event.preventDefault();
-    const kind = gnode.dataset.graphNode;
-    postAction("/htmx/graph-node", {
-      kind,
-      id: kind === "dish" ? gnode.dataset.selectDish : gnode.dataset.ingredient,
-    });
+// Two clicks on the same node are paired here instead of using the browser
+// dblclick event: the browser drops dblclick when the node was raised or
+// replaced between the two clicks, or when the pointer drifted a little.
+const DOUBLE_CLICK_MS = 500;
+function selectNodeOnClick(nodeEl) {
+  const now = performance.now();
+  if (now < client.suppressClickUntil) {
+    client.lastNodeClick = null;
     return;
   }
-
-  const snode = target.closest(".spatial-node");
-  if (snode) {
-    event.preventDefault();
-    const kind = snode.dataset.spatialNode;
-    postAction("/htmx/spatial-node", {
-      kind,
-      id: kind === "dish" ? snode.dataset.selectDish : snode.dataset.ingredient,
-    });
+  const spatial = nodeEl.classList.contains("spatial-node");
+  const kind = spatial ? nodeEl.dataset.spatialNode : nodeEl.dataset.graphNode;
+  const id = kind === "dish" ? nodeEl.dataset.selectDish : nodeEl.dataset.ingredient;
+  const last = client.lastNodeClick;
+  if (last && last.spatial === spatial && last.kind === kind && last.id === id && now - last.time <= DOUBLE_CLICK_MS) {
+    client.lastNodeClick = null;
+    postAction(spatial ? "/htmx/spatial-node" : "/htmx/graph-node", { kind, id });
+    return;
   }
-});
+  client.lastNodeClick = { spatial, kind, id, time: now };
+}
 
 document.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
+
+  const nodeEl = target.closest(".gnode, .spatial-node");
+  if (nodeEl) {
+    selectNodeOnClick(nodeEl);
+    return;
+  }
 
   const tab = target.closest("[data-section-tab]");
   if (tab) {
@@ -1267,10 +1332,24 @@ document.addEventListener("focusin", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const nodeEl = target?.closest(".gnode, .spatial-node");
   if (!nodeEl) return;
-  markSpatialHover(nodeEl, { raise: !(client.drag || client.drag3d) });
+  const spatial = nodeEl.classList.contains("spatial-node");
+  const raise = !(client.drag || client.drag3d);
+  const moved = raise && spatial && !nodeEl.classList.contains("is-hovered");
+  markSpatialHover(nodeEl, { raise });
+  // Raising a focused SVG node moves it in the DOM and drops focus. Put focus
+  // back once, after the event, so Enter and the arrow keys still work.
+  if (moved) {
+    queueMicrotask(() => {
+      if (!nodeEl.isConnected || document.activeElement === nodeEl) return;
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      nodeEl.focus({ preventScroll: true });
+    });
+  }
   showNodeTip(nodeEl, "focus");
 });
 document.addEventListener("focusout", (event) => {
+  if (client.raising) return;
   const target = event.target instanceof Element ? event.target : null;
   const nodeEl = target?.closest(".gnode, .spatial-node");
   if (!nodeEl) return;

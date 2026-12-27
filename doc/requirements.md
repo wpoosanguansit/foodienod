@@ -999,3 +999,22 @@ This file records every user prompt in order, with the requirements taken from i
   - AC183. 2D pan/zoom stays the same during and after the selection swap.
   - AC184. Selection still works; `npm run check` and `npm run build` pass.
 - **Result:** Done. Headless Chrome with real mouse input, 200 nodes / 276 edges: 3D double-click on `themealdb-52774` gave 52 sampled frames with 0 blank, 0 lost hover, 0 lost magnify, selection applied, hover card visible; 2D double-click on `avocado-toast` with zoom 1.488 and pan kept the view transform in all 51 sampled frames, selection applied; 3D tab to Graph tab switch now sends the stage size on load and the view stays after double-click; 0 console errors. `npm run check` 40/40 pass; `npm run build` passes (`main-urLGHwCE.js`, 1,242.05 kB / 328.27 kB gzip, larger because the live car map with MapLibre is now in the bundle).
+
+## P-053 — Double-click selection broken after a rebuild
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > it is broken.  now we can't double click to select
+- **Requirements taken from this prompt:**
+  - R77. A double-click on a 2D or 3D node selects it in the running app.
+  - R78. After `npm run build` creates a new bundle, the next page load must load the new client script, not a deleted file.
+- **What changed:**
+  - Root cause found: `clientEntry()` in `server/index.js` cached the Vite manifest entry in `clientEntryPromise` for the whole life of the server. A rebuild (the live car map work) changed the hashed bundle name and deleted the old file, so the server kept serving HTML that asked for the old script (`GET /assets/main-….js` returned 404). No client script ran, so double-click, hover, tabs, and the 3D view did nothing. `clientEntry()` now reads `dist/.vite/manifest.json` on each page load and keeps the last known entry only if the manifest cannot be read.
+  - Node selection no longer uses the browser `dblclick` event. `selectNodeOnClick()` pairs two `click` events on the same node (same kind and id, same tab, within 500 ms). The browser drops `dblclick` when the node is raised or replaced between the clicks, or when the pointer drifts a little. A drag clears the pending click (`client.lastNodeClick`), so a drag still cannot select. The 3D node drag threshold is now 5 px (same as 2D) so small hand jitter during a double-click is not a drag.
+  - Keyboard focus on 3D nodes: raising a focused SVG node moves it in the DOM and drops focus, so Enter and the arrow keys stopped working. `markSpatialHover` now marks the move (`client.raising`), `focusout` ignores that brief blur, and `focusin` restores focus once in a microtask.
+- **Acceptance criteria:**
+  - AC185. After a rebuild, `GET /` names the current bundle and the script loads with status 200.
+  - AC186. Two clicks on the same 2D or 3D node select it, with or without the browser `dblclick` event.
+  - AC187. A drag followed by a single click does not select; Enter on a focused 2D or 3D node still toggles the selection.
+  - AC188. No flicker regression; `npm run check` and `npm run build` pass.
+- **Result:** Done. `clientEntry()` now follows a manifest change at once (checked by renaming the manifest entry: `/` switched to the new name, status 200, then back). Headless Chrome with real mouse input: 2D and 3D both select on two plain clicks (`clickCount` 1, no browser `dblclick`) and on a normal double-click; drag + single click selects nothing; Enter on a focused node selects in both tabs; 0 console errors. Flicker frame check still gives 0 blank frames, 0 lost hover, 0 changed view frames. `npm run check` 40/40 pass; `npm run build` passes.

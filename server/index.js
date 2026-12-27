@@ -52,23 +52,22 @@ const MIME = {
 };
 
 // The Vite manifest maps the client entry to its hashed bundle name.
-let clientEntryPromise = null;
-function clientEntry() {
-  if (!clientEntryPromise) {
-    clientEntryPromise = readFile(join(DIST, ".vite", "manifest.json"), "utf8")
-      .then((raw) => {
-        const manifest = JSON.parse(raw);
-        const entry =
-          Object.entries(manifest).find(([key]) => key.endsWith("src/client/main.js"))?.[1] ??
-          Object.values(manifest).find((item) => item.isEntry);
-        return entry?.file ? `assets/${entry.file.replace(/^\/+/, "").replace(/^assets\//, "")}` : "assets/main.js";
-      })
-      .catch(() => {
-        clientEntryPromise = null;
-        return "assets/main.js";
-      });
+// Read it on each page load: a new build replaces the hashed file, so a
+// cached name makes the browser ask for a file that no longer exists and the
+// client script never runs.
+let clientEntryLast = "assets/main.js";
+async function clientEntry() {
+  try {
+    const raw = await readFile(join(DIST, ".vite", "manifest.json"), "utf8");
+    const manifest = JSON.parse(raw);
+    const entry =
+      Object.entries(manifest).find(([key]) => key.endsWith("src/client/main.js"))?.[1] ??
+      Object.values(manifest).find((item) => item.isEntry);
+    if (entry?.file) clientEntryLast = `assets/${entry.file.replace(/^\/+/, "").replace(/^assets\//, "")}`;
+  } catch {
+    // Keep the last known entry if the manifest is missing.
   }
-  return clientEntryPromise;
+  return clientEntryLast;
 }
 
 function parseCookies(req) {

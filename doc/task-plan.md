@@ -197,3 +197,4 @@ Suggested owners:
 | 84 | Merge board branches, run web build/tests and headless browser check, build and test Android and iOS cores on Mac, fix integration issues | Mac (Buffy) | merged `components/map`, verification | Done |
 | 85 | Update README, records, verification section 28, and commit | Technical writer | docs and final commit | Done |
 | 86 | Prevent graph flicker on node selection: afterSwap init, keep hover and focus on the node, no hover clear on press, keep pan/zoom, fit stage on tab switch | Buffy | `src/client/main.js` | Done |
+| 87 | Restore double-click selection: fresh Vite manifest per page load, click-pair selection instead of `dblclick`, 5 px 3D node drag threshold, 3D keyboard focus restore | Buffy | `server/index.js`, `src/client/main.js` | Done |
