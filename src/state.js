@@ -92,9 +92,60 @@ export function createState() {
     submitErrorField: "",
     announcement: "",
     spatialFocus: null,
+    mapPaused: false,
+    mapSpeedScale: 1,
+    mapSelectedCar: "car-0001",
+    mapFollow: false,
     layout: null,
     layoutKey: "",
   };
+}
+
+// ---------------------------------------------------------------------------
+// Live car map controls
+// ---------------------------------------------------------------------------
+
+export const MAP_SPEED_SCALES = [0.5, 1, 2, 4];
+export const MAP_CAR_COUNT = 1000;
+
+export function normalizeCarId(value, carCount = MAP_CAR_COUNT) {
+  const match = /^car-(\d{4})$/.exec(String(value ?? "").trim().toLowerCase());
+  if (!match) return "";
+  const index = Number(match[1]);
+  if (!Number.isInteger(index) || index < 1 || index > carCount) return "";
+  return `car-${String(index).padStart(4, "0")}`;
+}
+
+export function applyMapPause(state) {
+  state.mapPaused = !state.mapPaused;
+  state.announcement = state.mapPaused ? "Car map paused." : "Car map running.";
+  return state.mapPaused;
+}
+
+export function applyMapSpeed(state, scale) {
+  const value = Number(scale);
+  if (MAP_SPEED_SCALES.includes(value)) {
+    state.mapSpeedScale = value;
+    state.announcement = `Car map speed ${value} times.`;
+    return value;
+  }
+  return state.mapSpeedScale;
+}
+
+export function applyMapSelect(state, id) {
+  const next = normalizeCarId(id);
+  if (next) {
+    state.mapSelectedCar = next;
+    state.announcement = `Selected ${next}.`;
+    return next;
+  }
+  return state.mapSelectedCar;
+}
+
+export function applyMapFollow(state) {
+  state.mapFollow = !state.mapFollow;
+  state.announcement = state.mapFollow ? `Following ${state.mapSelectedCar}.` : "Follow mode off.";
+  return state.mapFollow;
 }
 
 // ---------------------------------------------------------------------------

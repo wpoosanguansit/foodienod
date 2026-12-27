@@ -3,12 +3,13 @@
 // and node drags, the 3D view, the movable Selected dishes window, dialog
 // open/close, copy code, keyboard shortcuts, and focus restoration.
 import htmx from "htmx.org";
-import { moveSpatialNode, projectSpatialScene, resolveSection } from "../logic.js";
+import { APP_SECTION_IDS, moveSpatialNode, projectSpatialScene, resolveSection } from "../logic.js";
 import { ariaBool, edgeGeometry, esc, truncateLabel } from "../view-helpers.js";
+import { createLiveMap } from "../../components/map/web/map-view.ts";
 
 window.htmx = htmx;
 
-const SECTION_IDS = ["studio", "3d", "community", "local"];
+const SECTION_IDS = APP_SECTION_IDS;
 const SPATIAL_VIEW = { yaw: -0.55, pitch: 0.32, zoom: 1 };
 const SPATIAL_SIZE = { width: 1200, height: 720 };
 const STORE_KEYS = {
@@ -40,6 +41,8 @@ const client = {
   tipEl: null,
   resizeObserver: null,
   resizedStage: null,
+  liveMap: null,
+  mapHost: null,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -148,6 +151,77 @@ function postAction(url, values) {
 }
 
 // ---------------------------------------------------------------------------
+// Live car map (components/map/web)
+// ---------------------------------------------------------------------------
+
+function readMapControls() {
+  const el = document.getElementById("map-controls");
+  if (!el) return { paused: false, speedScale: 1, selectedCarId: "car-0001", follow: false };
+  const speed = Number(el.dataset.speed);
+  return {
+    paused: el.dataset.paused === "true",
+    speedScale: Number.isFinite(speed) && speed > 0 ? speed : 1,
+    selectedCarId: el.dataset.selected || "car-0001",
+    follow: el.dataset.follow === "true",
+  };
+}
+
+function postMapSelect(carId) {
+  if (client.liveMap) client.liveMap.selectCar(carId);
+  htmx.ajax("POST", "/htmx/map-select", {
+    target: "#map-controls",
+    swap: "outerHTML",
+    values: { id: carId },
+  });
+}
+
+function destroyLiveMap() {
+  if (!client.liveMap) return;
+  try {
+    client.liveMap.destroy();
+  } catch {
+    // The container may already be gone after an htmx swap.
+  }
+  client.liveMap = null;
+  client.mapHost = null;
+}
+
+function ensureLiveMap() {
+  const host = document.getElementById("map-canvas");
+  if (!host) {
+    destroyLiveMap();
+    return;
+  }
+  if (client.liveMap && client.mapHost === host) {
+    client.liveMap.setState(readMapControls());
+    return;
+  }
+  destroyLiveMap();
+  const controls = readMapControls();
+  try {
+    client.liveMap = createLiveMap(host, { ...controls, onSelect: (id) => postMapSelect(id) });
+    client.mapHost = host;
+  } catch {
+    client.liveMap = null;
+    client.mapHost = null;
+  }
+}
+
+function syncLiveMapControls() {
+  if (!client.liveMap) return;
+  client.liveMap.setState(readMapControls());
+}
+
+function updateMapForSection(section) {
+  if (section === "map") {
+    ensureLiveMap();
+    client.liveMap?.setVisible(true);
+  } else if (client.liveMap) {
+    client.liveMap.setVisible(false);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Sections and tabs
 // ---------------------------------------------------------------------------
 
@@ -166,6 +240,7 @@ function applySection(section, { push = false, scroll = false, focusTab = false 
   const host = section === "3d" ? $(".spatial-canvas") : $(".graph-canvas");
   if (panel && host && panel.parentElement !== host) host.appendChild(panel);
   applyPanelPos();
+  updateMapForSection(section);
   if (scroll) {
     const target = document.getElementById(section);
     if (target) {
@@ -689,7 +764,9 @@ document.addEventListener("htmx:configRequest", (event) => {
 });
 
 document.addEventListener("htmx:afterSettle", (event) => {
-  if (event.detail.target && event.detail.target.id === "app") initView();
+  const target = event.detail.target;
+  if (target && target.id === "app") initView();
+  if (target && target.id === "map-controls") syncLiveMapControls();
 });
 
 // ---------------------------------------------------------------------------
@@ -1231,6 +1308,7 @@ window.addEventListener("resize", () => {
     }
     renderSpatial();
     applyPanelPos();
+    client.liveMap?.resize();
   }, 180);
 });
 

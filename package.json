@@ -9,7 +9,7 @@
     "dev": "vite build && node server/index.js",
     "build": "vite build",
     "preview": "node server/index.js",
-    "check": "node --test tests/logic.test.js tests/state.test.js",
+    "check": "node --test tests/logic.test.js tests/state.test.js tests/map-web.test.ts",
     "check:all": "npm run check && npm run proof && npm run db:test",
     "proof": "lean proofs/Foodienod.lean",
     "catalog:fetch": "node scripts/fetch-catalog.mjs",
@@ -27,6 +27,8 @@
     "vite": "^8.4.6"
   },
   "dependencies": {
-    "htmx.org": "^2.0.11"
+    "htmx.org": "^2.0.11",
+    "effect": "4.2.2",
+    "maplibre-gl": "^6.23.1"
   }
 }

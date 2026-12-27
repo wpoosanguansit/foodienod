@@ -14,6 +14,16 @@ const copyStatic = (): Plugin => ({
     for (const file of ["manifest.webmanifest", "sw.js"]) {
       copyFileSync(resolve(root, file), resolve(out, file));
     }
+    // MapLibre ships its own control/canvas stylesheet; the server page links it
+    // at a stable path, so copy it next to the other static assets.
+    try {
+      copyFileSync(
+        resolve(root, "node_modules/maplibre-gl/dist/maplibre-gl.css"),
+        resolve(out, "assets/maplibre-gl.css"),
+      );
+    } catch {
+      // The map stylesheet is optional for a build without MapLibre.
+    }
     // Keep a simple index.html copy for static hosts; the Node server renders
     // the real shell for the htmx page.
     const page = resolve(out, "index.html");
