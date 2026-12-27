@@ -4,3 +4,9 @@ dist/
 .data/
 .tools/
 database/target/
+components/map/mobile/ios/.build/
+components/map/mobile/ios/.swiftpm/
+components/map/mobile/android/.gradle/
+components/map/mobile/android/build/
+components/map/mobile/android/*/build/
+components/map/mobile/android/local.properties

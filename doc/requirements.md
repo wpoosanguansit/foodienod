@@ -954,3 +954,48 @@ This file records every user prompt in order, with the requirements taken from i
   - AC177. A double-click on a 2D or 3D dish node selects or removes it; a double-click on an ingredient adds a pick in the Graph tab and focuses it in the 3D graph.
   - AC178. Drag, hover magnify, and keyboard selection still work; `npm run check` and `npm run build` pass.
 - **Result:** Done. Headless Chrome with real mouse input: single click on a 2D dish or a 3D dish changed nothing; double-click on a 2D dish (`avocado-toast`) selected it; double-click on a 2D ingredient (`pasta`) added a pick; double-click on a 3D dish (`themealdb-52774`) selected it; double-click on an unobstructed 3D ingredient (`mozzarella ball`) focused it; 3D hover still gave `matrix(1.5, 0, 0, 1.5, 0, 0)`; dragging a 3D node did not change the selection; Enter on a focused 3D dish toggled it; 0 console errors. 29/29 tests pass; build passes (`main-CrtmukHD.js`, 91.38 kB / 27.37 kB gzip). Not checked: Firefox, Safari, a real phone or touch double-tap.
+
+## P-051 — Live car map component (web and mobile)
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > create another folder structure in Foodienod - components/map
+  >
+  > now plan and execute the plan by distributing the work to the pi boards, build an industrial strenght map component for web and mobile phones.  for the web use effect-ts and htmx and for mobile apps use the functional libraries arrow-kt and bow. the map components have to use the free maplibre and the other library we use in zerok project
+  >
+  > the map should be able to show 1000 of active cars on the road that show their movements.
+- **Requirements taken from these prompts:**
+  - R70. Add a `components/map` folder structure to Foodienod.
+  - R71. Plan the work and execute it by distributing work to the online Pi boards (`pi03`, `pi05`, `pi10`).
+  - R72. Build a live map component for web with Effect-TS, htmx, MapLibre GL JS, and OpenFreeMap (the free style/tile provider used in ZeroK).
+  - R73. Build mobile map components with Arrow-KT (Android) and Bow (iOS), MapLibre, and OpenFreeMap.
+  - R74. Show 1,000 active cars on roads with visible movement.
+- **Plan:** `doc/map-plan.md`; shared contract in `components/map/shared/` (contract, 91-road San Francisco network, simulation rules).
+- **Acceptance criteria:**
+  - AC176. Web map tab shows OpenFreeMap tiles with MapLibre and 1,000 moving car markers.
+  - AC177. Web simulation uses Effect-TS; controls are htmx-driven; pause/resume, speed scaling, select, and follow work.
+  - AC178. Android component compiles and Arrow-KT unit tests pass.
+  - AC179. iOS core compiles and Bow tests pass.
+  - AC180. Updates are capped at 20 Hz, hidden views pause, and cleanup releases resources.
+  - AC181. `npm run check` and `npm run build` pass and records are updated.
+- **Result:** Done. pi03 supplied the web component and `#map` tab (branch `map/pi03-web`), pi10 supplied the iOS package (branch `map/pi10-ios`), and the Mac integrated both and built the Android component after pi05 became unreachable over SSH. Web: 40/40 JS tests and Vite build pass; headless Chrome shows OpenFreeMap tiles, 1,000 car markers, moving positions at 20 Hz, pause/resume, speed scaling, car selection and follow, with 0 console errors. Android: `:map:testDebugUnitTest` 7/7 and `map-debug.aar` built. iOS: 12/12 tests and the full package (core + MapLibre UI) build on the iOS Simulator. Shared road network: 67 roads, 646 points, 163 km, clipped away from the bay. See verification section 28.
+
+## P-052 — Graph flicker on node selection (double-click)
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > when i double click there is a big flicker across the graph.  why?
+  >
+  > the graph still flicker real bad when node is selected
+- **Requirements taken from these prompts:**
+  - R75. Selecting a node must not blank, jump, or flicker the Graph or 3D graph.
+  - R76. Hover magnify, the hover card, and 2D pan/zoom must stay in place across the selection swap.
+- **What changed:**
+  - Cause: every node toggle returns the whole app fragment and swaps `#app` innerHTML. The 3D stage is empty in the server HTML and was drawn in `initView()` on `htmx:afterSettle`, after the browser could paint, so the 3D graph went blank then appeared. The 2D graph was painted at its default view before `applyGraphView()` and `applyGraphMoves()` ran, so it jumped.
+  - Fix in `src/client/main.js`: `initView()` now runs on `htmx:afterSwap`, synchronously before the next paint. `htmx:beforeSwap` records the node under the pointer or focus, and `initView()` restores its focus, hover magnify, and summary card after the swap. The ResizeObserver now redraws the 3D stage only when its size really changes, not on its first report. `pointerdown` no longer clears the 3D hover (it clears when a drag starts), so the node no longer shrinks for a frame on press.
+  - Pan/zoom is kept when the layout key changes (`initView()` no longer resets `client.view`). `applySection` calls `fitGraphStage()` when the Graph tab is shown, so switching from the 3D tab matches the stage size before the next selection instead of re-laying out during it.
+- **Acceptance criteria:**
+  - AC182. A double-click on a 2D or 3D node keeps the graph drawn in every frame; the 3D stage is never empty and the hovered node keeps its 1.5× magnify and hover card.
+  - AC183. 2D pan/zoom stays the same during and after the selection swap.
+  - AC184. Selection still works; `npm run check` and `npm run build` pass.
+- **Result:** Done. Headless Chrome with real mouse input, 200 nodes / 276 edges: 3D double-click on `themealdb-52774` gave 52 sampled frames with 0 blank, 0 lost hover, 0 lost magnify, selection applied, hover card visible; 2D double-click on `avocado-toast` with zoom 1.488 and pan kept the view transform in all 51 sampled frames, selection applied; 3D tab to Graph tab switch now sends the stage size on load and the view stays after double-click; 0 console errors. `npm run check` 40/40 pass; `npm run build` passes (`main-urLGHwCE.js`, 1,242.05 kB / 328.27 kB gzip, larger because the live car map with MapLibre is now in the bundle).

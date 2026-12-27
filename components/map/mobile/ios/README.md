@@ -2,7 +2,7 @@
 
 Swift package `FoodienodMap` for the Foodienod live car map (P-051).
 
-- **FoodienodMapCore** — pure cross-platform simulation core. Uses Bow 0.8.0 types (`Either`, `Option`) and the shared contract. It simulates 1,000 cars on the 91-road San Francisco network, with deterministic `mulberry32(20261227)`.
+- **FoodienodMapCore** — pure cross-platform simulation core. Uses Bow 0.8.0 types (`Either`, `Option`) and the shared contract. It simulates 1,000 cars on the 67-road San Francisco network, with deterministic `mulberry32(20261227)`.
 - **FoodienodMapUI** — iOS 15+ SwiftUI view. Wraps `MLNMapView` from MapLibre Native iOS and renders all 1,000 cars in one `MLNShapeSource` and one `MLNCircleStyleLayer`, updated at 20 Hz.
 
 Only files under `components/map/mobile/ios` belong to this component.

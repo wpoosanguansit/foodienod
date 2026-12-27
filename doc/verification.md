@@ -881,3 +881,44 @@ Scripts: `/tmp/dblcheck.mjs` (single click, double-click 2D dish/ingredient, 3D 
 ### 27.2 Not checked
 
 - Firefox, Safari, a real phone, and touch double-tap.
+
+## 29. Graph flicker fix on node selection (P-052, 2026-12-27)
+
+Section 28 is reserved for the live car map (P-051) merge record.
+
+### 29.1 Checks run
+
+- `npm run check`: **40/40 pass**. `npm run build`: passes, `dist/assets/main-urLGHwCE.js` 1,242.05 kB (328.27 kB gzip; the live car map with MapLibre is now part of the entry bundle). `GET /` served `assets/main-urLGHwCE.js` after a server restart.
+- Headless Chrome 1440 × 1100, real mouse input (`Input.dispatchMouseEvent`, `clickCount` 1 then 2), frame sampling with `requestAnimationFrame`; script `/tmp/flicker.mjs`:
+  - 3D (`#3d`), hover + double-click `dish:themealdb-52774`: 52 sampled frames around the gesture and swap. Blank frames (no SVG or 0 nodes): **0**. Frames without the hovered node ID: **0**. Frames without the 1.5× magnify (`matrix(1.5, 0, 0, 1.5, 0, 0)`): **0**. Selection applied (`themealdb-52774`), hover card visible after the swap.
+  - 2D (`#studio`) after two zoom-ins (scale 1.488) and pan, double-click `dish:avocado-toast`: 51 sampled frames. Frames where `.graph-viewport` differed from the zoomed/panned transform: **0**. Selection applied; view transform after the swap unchanged (`translate(-348.0 -212.7) scale(1.488)`).
+  - Console errors and exceptions: **0**.
+- 3D tab to Graph tab (`/#3d` then `/#studio`) double-click check, script `/tmp/flicker3.mjs`: the studio load sent `/htmx/stage` for 1425 × 871, layout key stayed `1425x871|...`, and zoom 1.488 was kept before and after the double-click selection.
+- `/tmp/flicker2.mjs` check on a fresh `#studio` load: all sampled frames kept the zoomed view; selection applied.
+
+### 29.2 Not checked
+
+- Firefox, Safari, a real phone, and touch double-tap.
+- Visual smoothness on a low-end device (checked by frame sampling and DOM state, not by watching a video).
+
+## 28. Live car map component (P-051)
+
+**Shared data:** `node components/map/shared/generate-roads.mjs` → 67 roads, 646 points, 163.0 km over downtown San Francisco, bounds west −122.439847, east −122.389836, south 37.762651, north 37.804254 (clipped away from the bay shoreline and Mission Bay). Contract: 1,000 cars, 20 Hz, seed 20261227, speed 6–15 m/s, scale `[0.5, 1, 2, 4]`, OpenFreeMap style `https://tiles.openfreemap.org/styles/liberty`.
+
+**Board distribution:** pi03 wrote the web component and `#map` tab on branch `map/pi03-web`; pi10 wrote the iOS package on branch `map/pi10-ios`. Both boards committed but could not push (no HTTPS credential), so the Mac fetched each branch with `git bundle` over SSH. pi05 started the Android component, then stopped answering SSH/Tailscale during the run; the Mac implemented `components/map/mobile/android` from the shared contract.
+
+**Web (Effect-TS 4.2.2 + htmx + MapLibre GL JS 6.23.1 + OpenFreeMap):**
+- `npm install`; `npm run check` → 40/40 tests pass (31 existing + 9 map tests covering contract/roads, mulberry32, road picking, 1,000-car determinism, movement bounds over many ticks, respawn count, slow-frame clamp, speed bands, Effect runtime ticking/pause/stop, map state transitions, map tab shell render).
+- `npm run build` → passes; emits `assets/maplibre-gl-worker-*.mjs`, `assets/maplibre-gl.css`, `assets/map.css`. Fixes made on Mac: point MapLibre at the Vite worker asset with `setWorkerUrl(workerUrl)`; restart the Node server after a build so its cached manifest entry matches the new bundle.
+- Headless Chrome (real page `http://127.0.0.1:4173/#map`): tab active, panel visible, MapLibre canvas 852×601, OpenFreeMap tiles rendered, speed-colored car markers visible; `#map-canvas` telemetry ticks 83 → 102 → 121 over 2 s with the first car's latitude changing (37.791781 → 37.791654 → 37.791528); clicking Pause (htmx) set `data-paused="true"`, text “Paused”, tick stayed 121; Resume + 2×/4× changed speed and tick rate; selecting `car-0500` via the htmx form updated `data-selected` and the selected label; Follow set `data-follow="true"` and moved the camera to the blue selected car. 0 console errors and 0 failed resource loads. Screenshots reviewed: `/tmp/foodienod-map.png`, `/tmp/foodienod-map-follow.png`.
+
+**Android (Arrow-KT 2.0.0 + MapLibre Android SDK 11.8.0 + Compose):**
+- `./gradlew :map:testDebugUnitTest :map:assembleDebug` with JDK 27 and Android SDK 34 → BUILD SUCCESSFUL; 7/7 tests pass; `map/build/outputs/aar/map-debug.aar` built. Tests cover data loading, 1,000 ids, determinism, valid bounds, bounded movement, respawn count, slow-frame clamp, speed scaling, Arrow `Either` selection errors, and GeoJSON output.
+- Not checked: running the Compose map on an emulator or phone (no emulator/device run).
+
+**iOS (Bow 0.8.0 + MapLibre Native 6.31.0 + SwiftUI):**
+- `xcodebuild -scheme FoodienodMap-Package -destination 'platform=iOS Simulator,id=…iPhone 15' test` → **TEST SUCCEEDED**, 12/12 tests pass, iOS Simulator target builds the core and the MapLibre UI. Fixes made on Mac: replaced `Bundle.module` default arguments with overloads; marked throwing `MLNShape(data:encoding:)` calls with `try?`; split road summary expectations after regeneration.
+- `swift test` on macOS is not applicable because MapLibre's xcframework in the package has no macOS slice; use the iOS Simulator scheme or `swift build --target FoodienodMapCore`.
+- Not checked: running the map UI in the iOS Simulator or on a device.
+
+**Not checked:** real phone browsers, Firefox/Safari, 1,000-car frame rate on low-end devices, MapLibre tile availability in offline mode, touch gestures in the native UIs.

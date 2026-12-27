@@ -41,14 +41,14 @@ final class SimulationTests: XCTestCase {
     func testRoadsMatchSharedSummary() throws {
         let data = try loadData()
         let roads = data.roadsFile.roads
-        XCTAssertEqual(roads.count, 91)
+        XCTAssertEqual(roads.count, 67)
 
         let points = roads.reduce(0) { $0 + $1.points.count }
-        XCTAssertEqual(points, 964)
+        XCTAssertEqual(points, 646)
 
         let network = RoadNetwork(roadsFile: data.roadsFile)
-        XCTAssertEqual(network.roads.count, 91)
-        XCTAssertEqual(network.totalLengthMeters, 244170, accuracy: 1500)
+        XCTAssertEqual(network.roads.count, 67)
+        XCTAssertEqual(network.totalLengthMeters, 162979, accuracy: 1500)
 
         for road in network.roads {
             XCTAssertEqual(road.coordinates.count, road.cumulativeMeters.count)

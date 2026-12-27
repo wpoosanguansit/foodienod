@@ -74,10 +74,10 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
             guard source == nil else { return }
 
             let empty = "{\"type\":\"FeatureCollection\",\"features\":[]}"
-            let shape = MLNShape(
+            guard let shape = try? MLNShape(
                 data: Data(empty.utf8),
                 encoding: String.Encoding.utf8.rawValue
-            )
+            ) else { return }
             let source = MLNShapeSource(identifier: "foodienod-cars", shape: shape, options: nil)
             let layer = MLNCircleStyleLayer(identifier: "foodienod-cars-layer", source: source)
 
@@ -99,10 +99,10 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
 
         private func render(geojson: String, selected: CarState?) {
             guard let source = source else { return }
-            let shape = MLNShape(
+            guard let shape = try? MLNShape(
                 data: Data(geojson.utf8),
                 encoding: String.Encoding.utf8.rawValue
-            )
+            ) else { return }
             source.shape = shape
 
             if controller.isFollowing, let car = selected, let mapView = mapView {

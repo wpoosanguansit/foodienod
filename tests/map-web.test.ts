@@ -30,11 +30,11 @@ test("shared contract and roads data match the plan", () => {
   assert.equal(contractJson.simulation.seed, 20261227);
   assert.deepEqual(contractJson.simulation.speedScales, [0.5, 1, 2, 4]);
 
-  assert.equal(roadsJson.roads.length, 91);
+  assert.equal(roadsJson.roads.length, 67);
   const points = roadsJson.roads.reduce((sum, road) => sum + road.points.length, 0);
-  assert.equal(points, 964);
+  assert.equal(points, 646);
   const network = buildRoadNetwork();
-  assert.ok(network.totalLength > 200000 && network.totalLength < 300000, `total length ${network.totalLength}`);
+  assert.ok(network.totalLength > 150000 && network.totalLength < 250000, `total length ${network.totalLength}`);
   for (const road of roadsJson.roads) {
     assert.ok(road.points.length >= 2);
     for (const point of road.points) {

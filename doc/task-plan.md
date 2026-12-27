@@ -185,3 +185,15 @@ Suggested owners:
 4. Set WIP limits: Backlog unlimited, Ready 6, In Progress 3, Review 3.
 5. Move OPS-01 out of Blocked once a board is connected. OPS-02 (GitHub push) is already done.
 6. Keep `Done` tasks closed; open new rows for work not listed here.
+
+## Phase 13 — Live car map component (P-051)
+
+| # | Step | Owner | Output | Status |
+| --- | --- | --- | --- | --- |
+| 80 | Create `components/map` structure, shared contract (1,000 cars, 20 Hz, OpenFreeMap style), San Francisco road network, and distribution plan | Technical lead / frontend | `components/map/shared/*`, `doc/map-plan.md` | Done |
+| 81 | Web live car map: Effect-TS simulation, MapLibre + OpenFreeMap view, htmx controls, page tab integration, tests and build | pi03 (web worker) + Mac | `components/map/web/*`, Foodienod `#map` tab, `tests/map-web.test.ts` | Done |
+| 82 | Android live car map: Gradle library, Arrow-KT simulation core, MapLibre Compose view, unit tests | pi05 started; Mac finished after pi05 became unreachable | `components/map/mobile/android/*` | Done |
+| 83 | iOS live car map: Swift package, Bow simulation core, MapLibre Native SwiftUI view, tests | pi10 (iOS worker) + Mac | `components/map/mobile/ios/*` | Done |
+| 84 | Merge board branches, run web build/tests and headless browser check, build and test Android and iOS cores on Mac, fix integration issues | Mac (Buffy) | merged `components/map`, verification | Done |
+| 85 | Update README, records, verification section 28, and commit | Technical writer | docs and final commit | Done |
+| 86 | Prevent graph flicker on node selection: afterSwap init, keep hover and focus on the node, no hover clear on press, keep pan/zoom, fit stage on tab switch | Buffy | `src/client/main.js` | Done |

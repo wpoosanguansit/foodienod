@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "name": "Foodienod Live Car Map",
+  "city": "San Francisco",
+  "provider": {
+    "map": "MapLibre",
+    "tiles": "OpenFreeMap",
+    "styleUrl": "https://tiles.openfreemap.org/styles/liberty",
+    "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
+  },
+  "view": {
+    "center": [-122.412, 37.783],
+    "zoom": 13.1,
+    "minZoom": 11,
+    "maxZoom": 18,
+    "pitch": 0,
+    "bearing": 0
+  },
+  "simulation": {
+    "carCount": 1000,
+    "tickHz": 20,
+    "seed": 20261227,
+    "speedMinMps": 6,
+    "speedMaxMps": 15,
+    "speedScales": [0.5, 1, 2, 4],
+    "defaultSpeedScale": 1,
+    "laneOffsetDegrees": 0.00004,
+    "selectedCarId": "car-0001",
+    "prng": "mulberry32(seed)"
+  },
+  "colors": {
+    "fast": "#0f9d58",
+    "medium": "#e08a00",
+    "slow": "#c62828",
+    "selected": "#0057ff",
+    "stroke": "#ffffff",
+    "background": "#f3efe6"
+  },
+  "rendering": {
+    "circleRadiusPx": 3.2,
+    "selectedRadiusPx": 6.5,
+    "strokeWidthPx": 1,
+    "maxUpdateHz": 20,
+    "fastThresholdMps": 12,
+    "slowThresholdMps": 8
+  }
+}

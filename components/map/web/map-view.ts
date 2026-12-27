@@ -5,8 +5,10 @@ import {
   GeoJSONSource,
   Map as MapLibreMap,
   NavigationControl,
+  setWorkerUrl,
   type MapMouseEvent,
 } from "maplibre-gl";
+import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { contract } from "./contract.ts";
 import { carIndexFromId, createSimulation, type Simulation } from "./simulation.ts";
 import { createSimulationRuntime, type SimulationRuntime } from "./effect-runtime.ts";
@@ -48,6 +50,9 @@ interface CarCollection {
 const FOLLOW_ZOOM = 15.2;
 
 export function createLiveMap(container: HTMLElement, options: MapViewOptions = {}): LiveMapController {
+  // Vite emits the MapLibre worker as a separate asset. Point MapLibre at that
+  // URL so tile decoding works in the built bundle (and in dev).
+  setWorkerUrl(mapLibreWorkerUrl);
   const cfg = contract;
   const sim = createSimulation();
   const state: MapViewState = {
@@ -128,6 +133,9 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     }
     // Reuse the same collection object; MapLibre reads it into the source.
     source.setData(collection as unknown as GeoJSON.FeatureCollection);
+    // Small read-only telemetry for checks and diagnostics (not used for logic).
+    container.dataset.mapTick = String(sim.tickCount);
+    container.dataset.mapSample = `${sim.positions[0].toFixed(6)},${sim.positions[1].toFixed(6)}`;
     updateFollow();
   }
 

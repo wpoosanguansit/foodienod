@@ -8,7 +8,7 @@ component (`components/map/web`), the Android component
 ## Files
 
 - `contract.json` — visual and simulation constants.
-- `roads.json` — 91 roads over downtown San Francisco (964 points, 244 km).
+- `roads.json` — 67 roads over downtown San Francisco (646 points, 163 km).
   Each point is `[longitude, latitude]`.
 - `generate-roads.mjs` — rebuilds `roads.json` (`node components/map/shared/generate-roads.mjs`).
 

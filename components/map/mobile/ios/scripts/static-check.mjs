@@ -42,9 +42,9 @@ if (contract) {
   check(contract.colors?.selected === "#0057ff" && contract.colors?.stroke === "#ffffff", "colors present");
 }
 if (roads) {
-  check(roads.roads?.length === 91, "roads.json has 91 roads");
+  check(roads.roads?.length === 67, "roads.json has 67 roads");
   const points = (roads.roads || []).reduce((n, r) => n + (r.points?.length || 0), 0);
-  check(points === 964, `roads.json has 964 points (got ${points})`);
+  check(points === 646, `roads.json has 646 points (got ${points})`);
   const bad = (roads.roads || []).find((r) => !Array.isArray(r.points) || r.points.length < 2 || r.points.some((p) => !Array.isArray(p) || p.length !== 2));
   check(!bad, "all road points are [lng, lat] pairs");
 }

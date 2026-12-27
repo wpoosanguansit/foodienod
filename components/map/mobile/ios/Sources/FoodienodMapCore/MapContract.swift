@@ -110,7 +110,11 @@ public enum MapDataError: Error, Equatable, CustomStringConvertible {
 
 /// Loads the bundled contract and road network from the package resources.
 public enum MapResources {
-    public static func load(bundle: Bundle = .module) -> Either<MapDataError, MapData> {
+    public static func load() -> Either<MapDataError, MapData> {
+        return load(bundle: .module)
+    }
+
+    public static func load(bundle: Bundle) -> Either<MapDataError, MapData> {
         return loadContract(bundle: bundle).fold({ error in
             Either<MapDataError, MapData>.left(error)
         }, { contract in
@@ -122,11 +126,19 @@ public enum MapResources {
         })
     }
 
-    public static func loadContract(bundle: Bundle = .module) -> Either<MapDataError, MapContract> {
+    public static func loadContract() -> Either<MapDataError, MapContract> {
+        return loadContract(bundle: .module)
+    }
+
+    public static func loadContract(bundle: Bundle) -> Either<MapDataError, MapContract> {
         return loadDecodable(MapContract.self, named: "contract", bundle: bundle)
     }
 
-    public static func loadRoads(bundle: Bundle = .module) -> Either<MapDataError, RoadsFile> {
+    public static func loadRoads() -> Either<MapDataError, RoadsFile> {
+        return loadRoads(bundle: .module)
+    }
+
+    public static func loadRoads(bundle: Bundle) -> Either<MapDataError, RoadsFile> {
         return loadDecodable(RoadsFile.self, named: "roads", bundle: bundle)
     }
 

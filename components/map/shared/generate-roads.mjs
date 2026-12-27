@@ -9,7 +9,11 @@ import { dirname, join } from "node:path";
 const CENTER = { lat: 37.783, lng: -122.412 };
 const KM_PER_LAT = 110.57;
 const KM_PER_LNG = 111.32 * Math.cos((CENTER.lat * Math.PI) / 180);
-const HALF_KM = 2.6;
+// Downtown San Francisco, kept west of the bay shoreline (about -122.390).
+const X_MIN_KM = -2.45;
+const X_MAX_KM = 1.95;
+const Y_MIN_KM = -2.25;
+const Y_MAX_KM = 2.35;
 const SPACING_KM = 0.22;
 const SAMPLE_KM = 0.28;
 const MIN_ROAD_KM = 0.35;
@@ -57,10 +61,14 @@ function sampleLine([A, B]) {
 }
 
 const BBOX = [
-  [1, 0, HALF_KM],
-  [-1, 0, HALF_KM],
-  [0, 1, HALF_KM],
-  [0, -1, HALF_KM],
+  [1, 0, -X_MIN_KM],
+  [-1, 0, X_MAX_KM],
+  [0, 1, -Y_MIN_KM],
+  [0, -1, Y_MAX_KM],
+  // Keep the network on land: taper away from the bay shoreline in the
+  // north-east (pier waterfront) and around Mission Bay in the south-east.
+  [-1, -0.65, 2.01],
+  [-1, 0.5, 2.15],
 ];
 // Half-planes: y - x >= 0 (north-west of Market), x - y >= 0 (SoMa).
 const NORTH_OF_MARKET = [...BBOX, [-1, 1, 0]];
@@ -97,13 +105,13 @@ const addRoad = (name, A, B) => {
 
 // North of Market: axis-aligned grid.
 let ew = 0;
-for (let y = -HALF_KM; y <= HALF_KM + 1e-9; y += SPACING_KM) {
-  const clipped = clipSegment([-HALF_KM, y], [HALF_KM, y], NORTH_OF_MARKET);
+for (let y = Y_MIN_KM; y <= Y_MAX_KM + 1e-9; y += SPACING_KM) {
+  const clipped = clipSegment([X_MIN_KM, y], [X_MAX_KM, y], NORTH_OF_MARKET);
   if (clipped) addRoad(NORTH_EW_NAMES[ew++ % NORTH_EW_NAMES.length], clipped[0], clipped[1]);
 }
 let ns = 0;
-for (let x = -HALF_KM; x <= HALF_KM + 1e-9; x += SPACING_KM) {
-  const clipped = clipSegment([x, -HALF_KM], [x, HALF_KM], NORTH_OF_MARKET);
+for (let x = X_MIN_KM; x <= X_MAX_KM + 1e-9; x += SPACING_KM) {
+  const clipped = clipSegment([x, Y_MIN_KM], [x, Y_MAX_KM], NORTH_OF_MARKET);
   if (clipped) addRoad(NORTH_NS_NAMES[ns++ % NORTH_NS_NAMES.length], clipped[0], clipped[1]);
 }
 
@@ -113,13 +121,13 @@ const e2 = { x: -SQRT2 / 2, y: SQRT2 / 2 }; // perpendicular, NW
 const along = (u, v) => [u * e1.x + v * e2.x, u * e1.y + v * e2.y];
 
 let parallel = 0;
-for (let v = -HALF_KM * 1.5; v <= 0; v += SPACING_KM) {
-  const clipped = clipSegment(along(-3.2, v), along(3.2, v), SOMA);
+for (let v = -4.0; v <= 0; v += SPACING_KM) {
+  const clipped = clipSegment(along(-4.0, v), along(4.0, v), SOMA);
   if (clipped) addRoad(SOMA_PARALLEL_NAMES[parallel++ % SOMA_PARALLEL_NAMES.length], clipped[0], clipped[1]);
 }
 let perp = 0;
-for (let u = -HALF_KM * 1.5; u <= HALF_KM * 1.5; u += SPACING_KM) {
-  const clipped = clipSegment(along(u, -HALF_KM * 1.5), along(u, 0), SOMA);
+for (let u = -4.0; u <= 4.0; u += SPACING_KM) {
+  const clipped = clipSegment(along(u, -4.0), along(u, 0), SOMA);
   if (clipped) addRoad(SOMA_PERP_NAMES[perp++ % SOMA_PERP_NAMES.length], clipped[0], clipped[1]);
 }
 
@@ -128,10 +136,10 @@ const out = {
   city: "San Francisco",
   note: "Deterministic downtown street network generated for the Foodienod live-car simulation. Coordinates are [longitude, latitude].",
   bounds: {
-    west: toLngLat([-HALF_KM, 0])[0],
-    east: toLngLat([HALF_KM, 0])[0],
-    south: toLngLat([0, -HALF_KM])[1],
-    north: toLngLat([0, HALF_KM])[1],
+    west: toLngLat([X_MIN_KM, 0])[0],
+    east: toLngLat([X_MAX_KM, 0])[0],
+    south: toLngLat([0, Y_MIN_KM])[1],
+    north: toLngLat([0, Y_MAX_KM])[1],
   },
   center: [CENTER.lng, CENTER.lat],
   roads,
