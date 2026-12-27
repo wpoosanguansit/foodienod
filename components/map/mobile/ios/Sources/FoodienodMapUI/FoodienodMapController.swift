@@ -20,6 +20,8 @@ public final class FoodienodMapController: ObservableObject {
     @Published public private(set) var selectedCarID: String
     @Published public private(set) var selectedCarIndex: Int
     @Published public var isFollowing = false
+    /// Incremented on each zoom button press; the map view reads the latest command.
+    @Published public private(set) var zoomCommand: MapZoomCommand?
 
     public var onFrame: ((String, CarState?) -> Void)?
     public private(set) var tickCount = 0
@@ -27,6 +29,7 @@ public final class FoodienodMapController: ObservableObject {
     private var timer: DispatchSourceTimer?
     private var lastTickTime: CFAbsoluteTime = 0
     private var isVisible = false
+    private var zoomCounter = 0
 
     public var carCount: Int { simulation.carCount }
 
@@ -145,6 +148,15 @@ public final class FoodienodMapController: ObservableObject {
         }
     }
 
+    // MARK: - Zoom controls
+
+    /// Ask the map to zoom in (+1) or out (-1).
+    public func requestZoom(_ delta: Double) {
+        guard delta != 0 else { return }
+        zoomCounter += 1
+        zoomCommand = MapZoomCommand(id: zoomCounter, delta: delta)
+    }
+
     /// Re-send the current frame, e.g. after the map style finishes loading.
     public func refreshFrame() {
         emitFrame()
@@ -201,6 +213,16 @@ public final class FoodienodMapController: ObservableObject {
         let selected = Option<Int>.some(selectedCarIndex)
         let geojson = geoJSONBuilder.build(simulation: simulation, selectedIndex: selected)
         onFrame?(geojson, selectedCar)
+    }
+}
+/// One zoom button press for the map view to apply.
+public struct MapZoomCommand: Equatable {
+    public let id: Int
+    public let delta: Double
+
+    public init(id: Int, delta: Double) {
+        self.id = id
+        self.delta = delta
     }
 }
 #endif

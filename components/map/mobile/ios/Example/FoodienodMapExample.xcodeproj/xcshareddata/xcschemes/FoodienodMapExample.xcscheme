@@ -22,6 +22,20 @@
                ReferencedContainer = "container:FoodienodMapExample.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "2AD7C28F44A4B6E6407ABA82"
+               BuildableName = "FoodienodMapExampleUITests.xctest"
+               BlueprintName = "FoodienodMapExampleUITests"
+               ReferencedContainer = "container:FoodienodMapExample.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -40,6 +54,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "2AD7C28F44A4B6E6407ABA82"
+               BuildableName = "FoodienodMapExampleUITests.xctest"
+               BlueprintName = "FoodienodMapExampleUITests"
+               ReferencedContainer = "container:FoodienodMapExample.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

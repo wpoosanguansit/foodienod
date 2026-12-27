@@ -26,12 +26,28 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.9"
+  FoodienodMapExampleUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: FoodienodMapExample
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.foodienod.map.example.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: FoodienodMapExample
+        SWIFT_VERSION: "5.9"
 schemes:
   FoodienodMapExample:
     build:
       targets:
         FoodienodMapExample: all
+        FoodienodMapExampleUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
+      targets:
+        - FoodienodMapExampleUITests

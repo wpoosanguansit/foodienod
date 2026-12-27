@@ -3,7 +3,7 @@
 Swift package `FoodienodMap` for the Foodienod live car map (P-051).
 
 - **FoodienodMapCore** — pure cross-platform simulation core. Uses Bow 0.8.0 types (`Either`, `Option`) and the shared contract. It simulates 1,000 cars on the 613-street OpenStreetMap network, with deterministic `mulberry32(20261227)`. Cars keep a 7 m gap on the same road and direction, and opposite directions use opposite lanes.
-- **FoodienodMapUI** — iOS 15+ SwiftUI view. Wraps `MLNMapView` from MapLibre Native iOS and renders all 1,000 cars in one `MLNShapeSource` with four `MLNSymbolStyleLayer` car-icon layers rotated by heading, updated at 20 Hz. A circle layer marks the selected driver's self-reported destination, and a card shows the driver details.
+- **FoodienodMapUI** — iOS 15+ SwiftUI view. Wraps `MLNMapView` from MapLibre Native iOS and renders all 1,000 cars in one `MLNShapeSource` with four `MLNSymbolStyleLayer` car-icon layers rotated by heading, updated at 20 Hz. A circle layer marks the selected driver's self-reported destination, and a popup above the selected car shows the driver details.
 
 Only files under `components/map/mobile/ios` belong to this component.
 
@@ -28,6 +28,7 @@ components/map/mobile/ios/
   Example/
     project.yml, generate.sh   host app project (xcodegen + local package link)
     Sources/FoodienodMapExampleApp.swift
+    UITests/MapUITests.swift    UI test: tap a car and capture the driver popup
     FoodienodMapUI/
       FoodienodMapController.swift   simulation, 20 Hz ticker, controls, cleanup
       FoodienodMapRepresentable.swift  MLNMapView wrapper, source, layer, tap select
@@ -114,7 +115,7 @@ controller.setVisible(false)         // stops the ticker (hidden tab / backgroun
   4. Position is linear interpolation along the road polyline, plus a perpendicular lane offset (`laneOffsetDegrees`, left/right by car index parity). Heading is the segment compass bearing, flipped for direction `-1`.
   5. Colors: fast `>= 12 m/s`, medium `8–12 m/s`, slow `< 8 m/s`. The selected car uses `colors.selected` and `selectedRadiusPx`.
 - **Rendering:** one `MLNShapeSource` and four `MLNSymbolStyleLayer` car-icon layers are created when the style loads. Each 20 Hz frame updates only the source shape; no source or layer is created per frame. GeoJSON is built in a reused string buffer and positions/headings live in reusable flat `[Double]` buffers. Cars on the same road and direction keep a 7 m gap, and opposite directions use opposite lanes. A separate source and circle layer mark the selected driver's self-reported destination in purple.
-- **Controls:** tap the map to select the nearest car, the control bar has Pause/Resume, speed cycle (`0.5x` to `4x`), and Follow. The card above the controls shows the driver (name, vehicle, rating, trips) and their self-reported destination, or "No destination reported". Selection keeps the simulation running. Follow recenters the camera on the selected car at zoom 15.
+- **Controls:** tap the map to select the nearest car, the + and − buttons at the top right zoom the map in and out (clamped to the contract zoom limits), and the control bar has Pause/Resume, speed cycle (`0.5x` to `4x`), and Follow. A popup above the selected car shows the driver (name, vehicle, rating, trips) and their self-reported destination, or "No destination reported". It follows the car at 20 Hz and fades gradually as the car nears the edge of the map (also while panning or zooming with the simulation paused). Selection keeps the simulation running. Follow recenters the camera on the selected car at zoom 15.
 - **Lifecycle:** the ticker stops when the view disappears, when the scene is not active, when paused, and when the map is dismantled. `dismantleUIView` clears the frame handler, delegate, source, layer, and map reference; `deinit` cancels the timer.
 - **Attribution:** `OpenFreeMap © OpenMapTiles Data from OpenStreetMap`. MapLibre shows the style attribution on the map.
 

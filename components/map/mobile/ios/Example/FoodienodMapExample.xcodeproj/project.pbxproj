@@ -7,12 +7,25 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		8E0708BFB915B0F7C3B6B26A /* MapUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 644209AB1780CD392F0AD94A /* MapUITests.swift */; };
 		BB9BA7D3E95D417A9D123D8E /* FoodienodMapExampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4FC99B0030C5D892ED7C554 /* FoodienodMapExampleApp.swift */; };
 		C892F8377EC9DC2FB8A11ACC /* FoodienodMap in Frameworks */ = {isa = PBXBuildFile; productRef = 1352D741D742ADAF45DF4B81 /* FoodienodMap */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		B0A524F16960938DDF610927 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A5F2F8E5D83E027C0E9BD9F4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DC183FA4DC2A36EA2A79335D;
+			remoteInfo = FoodienodMapExample;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		05683FE3868B9468539714C0 /* FoodienodMapExampleUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FoodienodMapExampleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		25C54AE727B8B0161654B9A8 /* FoodienodMapExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FoodienodMapExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		644209AB1780CD392F0AD94A /* MapUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapUITests.swift; sourceTree = "<group>"; };
 		ABAF0265D7696C68AF2091DC /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = ..; sourceTree = SOURCE_ROOT; };
 		F4FC99B0030C5D892ED7C554 /* FoodienodMapExampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodienodMapExampleApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -33,6 +46,7 @@
 			isa = PBXGroup;
 			children = (
 				25C54AE727B8B0161654B9A8 /* FoodienodMapExample.app */,
+				05683FE3868B9468539714C0 /* FoodienodMapExampleUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -50,6 +64,7 @@
 			children = (
 				46C7818609ED640001FA85C7 /* Packages */,
 				DC0245FCC7D1B225659A76FD /* Sources */,
+				F9935AEFB424498931D28B87 /* UITests */,
 				1A0506AAC7C451C55F1D912D /* Products */,
 			);
 			sourceTree = "<group>";
@@ -62,9 +77,35 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
+		F9935AEFB424498931D28B87 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				644209AB1780CD392F0AD94A /* MapUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		2AD7C28F44A4B6E6407ABA82 /* FoodienodMapExampleUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7273FC69FA35A523C6CD50C /* Build configuration list for PBXNativeTarget "FoodienodMapExampleUITests" */;
+			buildPhases = (
+				5D6209B68A7C082431B1A6DB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				308BB10A13EA921EB158EB9D /* PBXTargetDependency */,
+			);
+			name = FoodienodMapExampleUITests;
+			packageProductDependencies = (
+			);
+			productName = FoodienodMapExampleUITests;
+			productReference = 05683FE3868B9468539714C0 /* FoodienodMapExampleUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		DC183FA4DC2A36EA2A79335D /* FoodienodMapExample */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B4B1BE2A3237669A26DAA550 /* Build configuration list for PBXNativeTarget "FoodienodMapExample" */;
@@ -93,6 +134,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					2AD7C28F44A4B6E6407ABA82 = {
+						TestTargetID = DC183FA4DC2A36EA2A79335D;
+					};
 				};
 			};
 			buildConfigurationList = 162DF459FBE1E336B724CD89 /* Build configuration list for PBXProject "FoodienodMapExample" */;
@@ -113,11 +157,20 @@
 			projectRoot = "";
 			targets = (
 				DC183FA4DC2A36EA2A79335D /* FoodienodMapExample */,
+				2AD7C28F44A4B6E6407ABA82 /* FoodienodMapExampleUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXSourcesBuildPhase section */
+		5D6209B68A7C082431B1A6DB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8E0708BFB915B0F7C3B6B26A /* MapUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CE7C7A0F1B37D9523FF902AF /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -127,6 +180,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		308BB10A13EA921EB158EB9D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DC183FA4DC2A36EA2A79335D /* FoodienodMapExample */;
+			targetProxy = B0A524F16960938DDF610927 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1253C3E2473A554F1FE290F4 /* Release */ = {
@@ -150,6 +211,42 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		3B40DD6669BD08A6AD7748D1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.foodienod.map.example.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FoodienodMapExample;
+			};
+			name = Release;
+		};
+		3FC35A963E0207BEABED7049 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.foodienod.map.example.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FoodienodMapExample;
+			};
+			name = Debug;
 		};
 		AFF6B72104F67818E1F3B019 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -309,6 +406,15 @@
 			buildConfigurations = (
 				AFF6B72104F67818E1F3B019 /* Debug */,
 				1253C3E2473A554F1FE290F4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B7273FC69FA35A523C6CD50C /* Build configuration list for PBXNativeTarget "FoodienodMapExampleUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3FC35A963E0207BEABED7049 /* Debug */,
+				3B40DD6669BD08A6AD7748D1 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

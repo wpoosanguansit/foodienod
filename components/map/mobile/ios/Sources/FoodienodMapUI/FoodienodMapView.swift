@@ -37,12 +37,27 @@ public struct FoodienodMapView: View {
             FoodienodMapRepresentable(controller: controller)
                 .ignoresSafeArea()
 
-            VStack(spacing: 8) {
-                DriverDetailsView(controller: controller)
-                MapControlsView(controller: controller)
+            VStack(spacing: 0) {
+                zoomButton("+", label: "Zoom in", identifier: "map-zoom-in") {
+                    controller.requestZoom(1)
+                }
+                Divider().frame(width: 34)
+                zoomButton("−", label: "Zoom out", identifier: "map-zoom-out") {
+                    controller.requestZoom(-1)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.92))
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.top, 58)
+            .padding(.trailing, 12)
+
+            MapControlsView(controller: controller)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
         }
         .onAppear {
             controller.setVisible(true)
@@ -54,52 +69,16 @@ public struct FoodienodMapView: View {
             controller.setVisible(phase == .active)
         }
     }
-}
 
-struct DriverDetailsView: View {
-    @ObservedObject var controller: FoodienodMapController
-
-    var body: some View {
-        if let driver = controller.selectedDriver {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(driver.name)
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("map-driver-name")
-                    Text(String(format: "★ %.2f", driver.rating))
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(Color(red: 0x6a / 255.0, green: 0x1b / 255.0, blue: 0x9a / 255.0))
-                    Spacer()
-                    Text("\(driver.trips) trips")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                Text(driver.vehicle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if let destination = driver.destination {
-                    Text("Heading to \(destination.name)")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(Color(red: 0x4a / 255.0, green: 0x14 / 255.0, blue: 0x8c / 255.0))
-                        .accessibilityIdentifier("map-destination-name")
-                    Text(destination.address)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                } else {
-                    Text("No destination reported")
-                        .font(.caption)
-                        .italic()
-                        .foregroundColor(.secondary)
-                        .accessibilityIdentifier("map-destination-name")
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.92))
-            )
+    private func zoomButton(_ title: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.title2.weight(.semibold))
+                .frame(width: 38, height: 38)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }
 

@@ -81,8 +81,8 @@ const requiredFiles = {
   "Sources/FoodienodMapCore/CarSimulation.swift": ["public final class CarSimulation", "public func tick", "public func nearestCar", "Option<Int>", "car-%04d"],
   "Sources/FoodienodMapCore/CarGeoJSONBuilder.swift": ["CarGeometryBuffer", "CarGeoJSONBuilder", "FeatureCollection", "removeAll(keepingCapacity: true)"],
   "Sources/FoodienodMapUI/FoodienodMapController.swift": ["public final class FoodienodMapController", "DispatchSourceTimer", "togglePause", "cycleSpeedScale", "setFollowing", "selectNearest", "deinit"],
-  "Sources/FoodienodMapUI/FoodienodMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "didFinishLoading", "dismantleUIView", "source.shape = shape", "handleTap", "foodienod-destination"],
-  "Sources/FoodienodMapUI/FoodienodMapView.swift": ["public struct FoodienodMapView", "FoodienodMapScreen", "MapResources.load()", "onAppear", "onDisappear", "scenePhase", "DriverDetailsView"],
+  "Sources/FoodienodMapUI/FoodienodMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "didFinishLoading", "dismantleUIView", "source.shape = shape", "handleTap", "foodienod-destination", "DriverPopupView"],
+  "Sources/FoodienodMapUI/FoodienodMapView.swift": ["public struct FoodienodMapView", "FoodienodMapScreen", "MapResources.load()", "onAppear", "onDisappear", "scenePhase", "zoomButton"],
   "Tests/FoodienodMapCoreTests/SimulationTests.swift": ["final class SimulationTests", "testCarCountStaysAt1000AfterRespawns", "testSlowFrameDoesNotJump", "testMulberry32MatchesSharedReference", "testDriversAndDestinationsLoad"]
 };
 for (const [rel, tokens] of Object.entries(requiredFiles)) {

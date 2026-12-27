@@ -6,9 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -179,6 +189,12 @@ fun FoodienodCarMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     var visible by remember { mutableStateOf(true) }
+    val density = LocalDensity.current.density
+    var popupX by remember { mutableStateOf(0f) }
+    var popupY by remember { mutableStateOf(0f) }
+    var popupWidth by remember { mutableStateOf(0) }
+    var popupHeight by remember { mutableStateOf(0) }
+    var popupAlpha by remember { mutableStateOf(0f) }
 
     DisposableEffect(lifecycleOwner, mapView) {
         var disposed = false
@@ -288,6 +304,27 @@ fun FoodienodCarMap(
             ?.setGeoJson(FeatureCollection.fromJson(CarGeoJson.buildDestination(controller.selectedDestination)))
     }
 
+    // Track the selected car on screen so its info popup follows it and fades
+    // gradually as the car approaches the edge of the map.
+    LaunchedEffect(map, loadedStyle, controller.selectedIndex) {
+        val mapInstance = map ?: return@LaunchedEffect
+        while (true) {
+            val index = controller.selectedIndex
+            val screen = mapInstance.projection.toScreenLocation(
+                LatLng(controller.simulation.lats[index], controller.simulation.lngs[index]),
+            )
+            popupX = screen.x.toFloat()
+            popupY = screen.y.toFloat()
+            val width = mapInstance.width.toFloat()
+            val height = mapInstance.height.toFloat()
+            if (width > 0f && height > 0f) {
+                val edge = minOf(screen.x.toFloat(), width - screen.x, screen.y.toFloat(), height - screen.y)
+                popupAlpha = ((edge - 40f * density) / (80f * density)).coerceIn(0f, 1f)
+            }
+            delay(50L)
+        }
+    }
+
     // 20 Hz ticker while visible and not paused. Hidden views stop the loop.
     LaunchedEffect(visible, controller.isPaused, controller.speedScale, map, loadedStyle) {
         val mapInstance = map ?: return@LaunchedEffect
@@ -315,6 +352,62 @@ fun FoodienodCarMap(
 
     Box(modifier = modifier.semantics { contentDescription = "Live map of 1,000 cars" }) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        val driver = controller.selectedDriver
+        if (driver != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            (popupX - popupWidth / 2f).roundToInt(),
+                            (popupY - popupHeight - 14f * density).roundToInt(),
+                        )
+                    }
+                    .alpha(popupAlpha)
+                    .onSizeChanged {
+                        popupWidth = it.width
+                        popupHeight = it.height
+                    }
+                    .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    "${driver.name} · ★ ${String.format(Locale.US, "%.2f", driver.rating)}",
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text("${driver.vehicle} · ${driver.trips} trips", style = MaterialTheme.typography.bodySmall)
+                val destination = driver.destination
+                if (destination != null) {
+                    Text(
+                        "Heading to ${destination.name}",
+                        color = Color(0xFF4A148C),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Text("No destination reported", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(12.dp)
+                .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Button(
+                onClick = { map?.animateCamera(CameraUpdateFactory.zoomIn(), 250) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.semantics { contentDescription = "Zoom in" },
+            ) { Text("+") }
+            Button(
+                onClick = { map?.animateCamera(CameraUpdateFactory.zoomOut(), 250) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.semantics { contentDescription = "Zoom out" },
+            ) { Text("−") }
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -325,18 +418,6 @@ fun FoodienodCarMap(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("${controller.simulation.carCount} cars · ${controller.selectedCarId}")
-            val driver = controller.selectedDriver
-            if (driver != null) {
-                Text("${driver.name} · ★ ${String.format(Locale.US, "%.2f", driver.rating)} · ${driver.trips} trips")
-                Text(driver.vehicle)
-                val destination = driver.destination
-                if (destination != null) {
-                    Text("Heading to ${destination.name}")
-                    Text(destination.address)
-                } else {
-                    Text("No destination reported")
-                }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { controller.togglePause() }) {
                     Text(if (controller.isPaused) "Resume" else "Pause")

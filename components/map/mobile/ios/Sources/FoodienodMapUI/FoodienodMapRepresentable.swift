@@ -32,24 +32,43 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.handleTap(_:))
         )
+        tap.delegate = context.coordinator
+        tap.cancelsTouchesInView = false
         mapView.addGestureRecognizer(tap)
 
         context.coordinator.attach(to: mapView)
         return mapView
     }
 
-    func updateUIView(_ uiView: MLNMapView, context: Context) {}
+    func updateUIView(_ uiView: MLNMapView, context: Context) {
+        guard let command = controller.zoomCommand, command.id != context.coordinator.lastZoomCommandID else { return }
+        context.coordinator.lastZoomCommandID = command.id
+        let view = controller.contract.view
+        let target = min(max(uiView.zoomLevel + command.delta, view.minZoom), view.maxZoom)
+        uiView.setZoomLevel(target, animated: true)
+    }
 
     static func dismantleUIView(_ uiView: MLNMapView, coordinator: Coordinator) {
         coordinator.detach()
     }
 
-    final class Coordinator: NSObject, MLNMapViewDelegate {
+    final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+        /// Let the car tap work together with MapLibre's own map gestures.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            return true
+        }
+
         private let controller: FoodienodMapController
         private weak var mapView: MLNMapView?
         private var source: MLNShapeSource?
         private var destinationSource: MLNShapeSource?
         private var lastDestinationCarID = ""
+        private var popupView: DriverPopupView?
+        private var popupDriverID = ""
+        var lastZoomCommandID = 0
 
         init(controller: FoodienodMapController) {
             self.controller = controller
@@ -57,6 +76,11 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
 
         func attach(to mapView: MLNMapView) {
             self.mapView = mapView
+            let popup = DriverPopupView()
+            popup.isHidden = true
+            popup.isUserInteractionEnabled = false
+            mapView.addSubview(popup)
+            popupView = popup
             controller.onFrame = { [weak self] geojson, selected in
                 self?.render(geojson: geojson, selected: selected)
             }
@@ -66,6 +90,9 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
             controller.onFrame = nil
             controller.setVisible(false)
             mapView?.delegate = nil
+            popupView?.removeFromSuperview()
+            popupView = nil
+            popupDriverID = ""
             source = nil
             destinationSource = nil
             lastDestinationCarID = ""
@@ -139,6 +166,7 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
             ) else { return }
             source.shape = shape
             updateDestination()
+            updatePopup(selected: selected)
 
             if controller.isFollowing, let car = selected, let mapView = mapView {
                 let coordinate = CLLocationCoordinate2D(
@@ -151,6 +179,46 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
                     animated: false
                 )
             }
+        }
+
+        /// Reposition the popup while the user pans or zooms, even while paused.
+        func mapViewRegionIsChanging(_ mapView: MLNMapView) {
+            updatePopup(selected: controller.selectedCar)
+        }
+
+        /// Keep the driver info popup above the selected car and fade it as the
+        /// car approaches the edge of the map.
+        private func updatePopup(selected: CarState?) {
+            guard let popup = popupView, let mapView = mapView else { return }
+            guard let selected = selected, let driver = controller.selectedDriver else {
+                popup.isHidden = true
+                return
+            }
+            if popupDriverID != driver.carId {
+                popupDriverID = driver.carId
+                popup.update(driver: driver)
+            }
+            let point = mapView.convert(
+                CLLocationCoordinate2D(latitude: selected.latitude, longitude: selected.longitude),
+                toPointTo: mapView
+            )
+            let width = mapView.bounds.width
+            let height = mapView.bounds.height
+            guard width > 0, height > 0 else {
+                popup.isHidden = true
+                return
+            }
+            let size = popup.bounds.size
+            popup.frame = CGRect(
+                x: point.x - size.width / 2,
+                y: point.y - size.height - 14,
+                width: size.width,
+                height: size.height
+            )
+            let edge = min(point.x, width - point.x, point.y, height - point.y)
+            let alpha = max(0, min(1, (edge - 40) / 80))
+            popup.alpha = alpha
+            popup.isHidden = alpha <= 0.01
         }
 
         private func updateDestination() {
@@ -182,6 +250,71 @@ struct FoodienodMapRepresentable: UIViewRepresentable {
                 latitude: coordinate.latitude
             )
         }
+    }
+}
+
+/// Driver info popup that floats above the selected car.
+private final class DriverPopupView: UIView {
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor.white.withAlphaComponent(0.95)
+        layer.cornerRadius = 12
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.18
+        layer.shadowRadius = 10
+        layer.shadowOffset = CGSize(width: 0, height: 4)
+        label.numberOfLines = 0
+        addSubview(label)
+        isAccessibilityElement = true
+        accessibilityIdentifier = "map-driver-popup"
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func update(driver: DriverProfile) {
+        let purple = UIColor(red: 0x6a / 255.0, green: 0x1b / 255.0, blue: 0x9a / 255.0, alpha: 1)
+        let deepPurple = UIColor(red: 0x4a / 255.0, green: 0x14 / 255.0, blue: 0x8c / 255.0, alpha: 1)
+        let secondary = UIColor(white: 0.35, alpha: 1)
+        let text = NSMutableAttributedString()
+        text.append(NSAttributedString(
+            string: driver.name,
+            attributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor.black]
+        ))
+        text.append(NSAttributedString(
+            string: String(format: "  ★ %.2f", driver.rating),
+            attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: purple]
+        ))
+        text.append(NSAttributedString(
+            string: "\n\(driver.vehicle) · \(driver.trips) trips",
+            attributes: [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: secondary]
+        ))
+        if let destination = driver.destination {
+            text.append(NSAttributedString(
+                string: "\nHeading to \(destination.name)",
+                attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: deepPurple]
+            ))
+            text.append(NSAttributedString(
+                string: "\n\(destination.address)",
+                attributes: [.font: UIFont.systemFont(ofSize: 10.5), .foregroundColor: secondary]
+            ))
+        } else {
+            text.append(NSAttributedString(
+                string: "\nNo destination reported",
+                attributes: [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: secondary]
+            ))
+        }
+        label.attributedText = text
+        accessibilityLabel = driver.destination.map { "\(driver.name), \(driver.vehicle), heading to \($0.name)" }
+            ?? "\(driver.name), \(driver.vehicle), no destination reported"
+        let size = label.sizeThatFits(CGSize(width: 240, height: CGFloat.greatestFiniteMagnitude))
+        let width = ceil(size.width) + 20
+        let height = ceil(size.height) + 12
+        bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        label.frame = CGRect(x: 10, y: 6, width: ceil(size.width), height: ceil(size.height))
     }
 }
 

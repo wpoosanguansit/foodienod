@@ -15,8 +15,10 @@ active cars** on a San Francisco street network with visible movement.
   paused or hidden. Cars keep a `minGapMeters` (7 m) gap on the same road and
   direction, and opposite directions use opposite lanes, so cars do not
   overlap. Selection by tap uses the nearest car; follow mode keeps the camera
-  on the selected car. The bottom card shows the selected driver and their
-  reported destination.
+  on the selected car. A popup above the selected car shows the driver and
+  their reported destination; it follows the car and fades gradually as the car
+  nears the edge of the map. Floating + and − buttons at the top right zoom the
+  map in and out.
 
 ## Files
 

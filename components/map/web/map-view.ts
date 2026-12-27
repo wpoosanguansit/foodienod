@@ -5,11 +5,12 @@ import {
   GeoJSONSource,
   Map as MapLibreMap,
   NavigationControl,
+  Popup,
   setWorkerUrl,
   type MapMouseEvent,
 } from "maplibre-gl";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { contract, driverForCar } from "./contract.ts";
+import { contract, driverForCar, type DriverProfile } from "./contract.ts";
 import { carIndexFromId, createSimulation, type Simulation } from "./simulation.ts";
 import { createSimulationRuntime, type SimulationRuntime } from "./effect-runtime.ts";
 
@@ -173,6 +174,98 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
   let source: GeoJSONSource | null = null;
   const minUpdateMs = 1000 / cfg.rendering.maxUpdateHz;
 
+  // Uber-style driver card that stays above the selected car on the map.
+  const popupEl = document.createElement("div");
+  popupEl.className = "map-car-popup";
+  popupEl.id = "map-car-popup";
+  const popup = new Popup({
+    closeButton: false,
+    closeOnClick: false,
+    offset: [0, -10],
+    className: "map-car-popup-wrap",
+    maxWidth: "270px",
+  });
+  let popupCarId = "";
+
+  function fillPopup(driver: DriverProfile): void {
+    popupEl.replaceChildren();
+    const head = document.createElement("p");
+    head.className = "map-popup-head";
+    const name = document.createElement("strong");
+    name.textContent = driver.name;
+    const rating = document.createElement("span");
+    rating.textContent = `★ ${driver.rating.toFixed(2)}`;
+    head.append(name, rating);
+    const vehicle = document.createElement("p");
+    vehicle.className = "map-popup-vehicle";
+    vehicle.textContent = `${driver.vehicle} · ${driver.trips.toLocaleString("en-US")} trips`;
+    popupEl.append(head, vehicle);
+    const destination = document.createElement("p");
+    if (driver.destination) {
+      destination.className = "map-popup-dest";
+      destination.textContent = `Heading to ${driver.destination.name}`;
+      const address = document.createElement("p");
+      address.className = "map-popup-address";
+      address.textContent = driver.destination.address;
+      popupEl.append(destination, address);
+    } else {
+      destination.className = "map-popup-dest map-popup-dest--none";
+      destination.textContent = "No destination reported";
+      popupEl.append(destination);
+    }
+  }
+
+  function updatePopup(): void {
+    if (destroyed) return;
+    const driver = driverForCar(state.selectedCarId);
+    if (!driver) {
+      popup.remove();
+      popupCarId = "";
+      return;
+    }
+    if (popupCarId !== driver.carId) {
+      popupCarId = driver.carId;
+      fillPopup(driver);
+      popup.setDOMContent(popupEl);
+    }
+    if (loaded && visible) {
+      const index = carIndexFromId(state.selectedCarId, sim.carCount);
+      if (index >= 0) popup.setLngLat([sim.positions[index * 2], sim.positions[index * 2 + 1]]).addTo(map);
+      fadePopup();
+    }
+  }
+
+  // Fade the popup as the car nears the edge of the map, so it disappears
+  // gradually when the car moves out of focus.
+  function fadePopup(): void {
+    if (!popupCarId || !loaded || !visible) return;
+    const index = carIndexFromId(state.selectedCarId, sim.carCount);
+    if (index < 0) return;
+    const point = map.project([sim.positions[index * 2], sim.positions[index * 2 + 1]]);
+    const width = map.getContainer().clientWidth;
+    const height = map.getContainer().clientHeight;
+    if (width <= 0 || height <= 0) return;
+    const edge = Math.min(point.x, width - point.x, point.y, height - point.y);
+    const alpha = Math.max(0, Math.min(1, (edge - 40) / 80));
+    // Fade the MapLibre wrapper so the popup background fades with the text.
+    const wrap = popupEl.closest(".maplibregl-popup") as HTMLElement | null;
+    const target = wrap ?? popupEl;
+    target.style.opacity = alpha.toFixed(3);
+    target.style.pointerEvents = alpha < 0.05 ? "none" : "";
+  }
+
+  function movePopup(): void {
+    if (!popupCarId || !loaded || !visible) return;
+    const index = carIndexFromId(state.selectedCarId, sim.carCount);
+    if (index < 0) return;
+    popup.setLngLat([sim.positions[index * 2], sim.positions[index * 2 + 1]]);
+    fadePopup();
+  }
+
+  // Keep the fade in step when the user pans or zooms, even while paused.
+  map.on("move", fadePopup);
+  map.on("resize", fadePopup);
+
   function applyLoopState(): void {
     if (!runtime || destroyed) return;
     runtime.pause(state.paused || !visible || !pageVisible);
@@ -204,6 +297,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     }
     container.dataset.mapDestination = destination ? `${destination.name}|${destination.lng},${destination.lat}` : "";
     container.dataset.mapSelected = state.selectedCarId;
+    updatePopup();
   }
 
   function renderFrame(): void {
@@ -224,6 +318,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     // Small read-only telemetry for checks and diagnostics (not used for logic).
     container.dataset.mapTick = String(sim.tickCount);
     container.dataset.mapSample = `${sim.positions[0].toFixed(6)},${sim.positions[1].toFixed(6)}`;
+    movePopup();
     updateFollow();
   }
 
@@ -372,8 +467,11 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       visible = next;
       if (visible) {
         map.resize();
+        updatePopup();
         renderFrame();
         updateFollow();
+      } else {
+        popup.remove();
       }
       applyLoopState();
     },
@@ -384,6 +482,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       if (destroyed) return;
       destroyed = true;
       runtime.stop();
+      popup.remove();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       map.off("load", onLoad);
       map.off("click", onClick);

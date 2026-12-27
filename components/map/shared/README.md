@@ -101,5 +101,6 @@ equirectangular metres; local metres are enough: `dx = dLng * 111320 * cos(midLa
 - On selection, keep the simulation running and highlight the one car. Follow
   mode moves the camera to that car at a steady zoom.
 - Clicking a car shows the driver details from `drivers.json` (name, vehicle,
-  rating, trips) and the self-reported destination when there is one. A purple
-  pin marks the selected driver's destination on the map.
+  rating, trips) and the self-reported destination when there is one, in a popup
+  that follows the car and fades as it nears the edge of the map. A purple pin
+  marks the selected driver's destination on the map.

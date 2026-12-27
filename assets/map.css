@@ -187,7 +187,7 @@
 .map-selected-line strong { color: var(--ink); }
 
 .map-driver-card {
-  margin-top: 8px;
+  margin-top: 0;
   padding: 10px 12px;
   border: 1px solid rgba(28, 40, 34, 0.12);
   border-radius: 12px;
@@ -224,6 +224,38 @@
 }
 
 .map-driver-dest--none { color: var(--muted, #5b645e); font-style: italic; }
+
+/* Driver card that floats above the selected car on the map (web). */
+.map-car-popup {
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--ink);
+  text-align: left;
+}
+
+.map-car-popup p { margin: 0; }
+
+.map-popup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-popup-head strong { font-size: 0.9rem; color: var(--ink); }
+.map-popup-head span { color: #6a1b9a; font-weight: 700; font-size: 0.78rem; }
+.map-popup-vehicle { color: var(--muted, #5b645e); font-size: 0.74rem; }
+.map-popup-dest { margin-top: 4px !important; color: #4a148c; font-weight: 700; font-size: 0.8rem; }
+.map-popup-dest--none { color: var(--muted, #5b645e); font-weight: 500; font-style: italic; }
+.map-popup-address { color: var(--muted, #5b645e); font-size: 0.72rem; }
+.map-car-popup-wrap .maplibregl-popup-content {
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 14px 30px -16px rgba(28, 40, 34, 0.6);
+}
 
 .map-help {
   margin: 14px 0 0;

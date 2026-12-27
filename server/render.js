@@ -692,6 +692,15 @@ function mapControlsHtml(m) {
       <h3 class="map-controls-title">Live cars</h3>
       <span class="${cls("map-status", !paused && "is-live")}" id="map-status">${paused ? "Paused" : "Live 20 Hz"}</span>
     </div>
+    ${driver ? `<div class="map-driver-card" id="map-driver-card" data-driver-car="${esc(driver.carId)}">
+      <p class="map-driver-head"><strong id="map-driver-name">${esc(driver.name)}</strong> <span class="map-driver-rating" id="map-driver-rating">★ ${Number(driver.rating).toFixed(2)}</span></p>
+      <p class="map-driver-line" id="map-driver-vehicle">${esc(driver.vehicle)}</p>
+      <p class="map-driver-line" id="map-driver-trips">${Number(driver.trips).toLocaleString("en-US")} trips</p>
+      ${destination
+        ? `<p class="map-driver-dest"><span class="map-driver-label">Heading to</span> <strong id="map-destination-name">${esc(destination.name)}</strong></p>
+      <p class="map-driver-line" id="map-destination-address">${esc(destination.address)}</p>`
+        : `<p class="map-driver-dest map-driver-dest--none" id="map-destination">No destination reported</p>`}
+    </div>` : ""}
     <div class="map-control-group">
       <p class="map-control-label">Motion</p>
       <div class="map-btn-row">
@@ -718,15 +727,6 @@ function mapControlsHtml(m) {
         <button class="map-control-btn" type="submit">Select</button>
       </form>
       <p class="map-selected-line">Selected: <strong id="map-selected-car">${esc(selected)}</strong></p>
-      ${driver ? `<div class="map-driver-card" id="map-driver-card" data-driver-car="${esc(driver.carId)}">
-        <p class="map-driver-head"><strong id="map-driver-name">${esc(driver.name)}</strong> <span class="map-driver-rating" id="map-driver-rating">★ ${Number(driver.rating).toFixed(2)}</span></p>
-        <p class="map-driver-line" id="map-driver-vehicle">${esc(driver.vehicle)}</p>
-        <p class="map-driver-line" id="map-driver-trips">${Number(driver.trips).toLocaleString("en-US")} trips</p>
-        ${destination
-          ? `<p class="map-driver-dest"><span class="map-driver-label">Heading to</span> <strong id="map-destination-name">${esc(destination.name)}</strong></p>
-        <p class="map-driver-line" id="map-destination-address">${esc(destination.address)}</p>`
-          : `<p class="map-driver-dest map-driver-dest--none" id="map-destination">No destination reported</p>`}
-      </div>` : ""}
     </div>
     <ul class="map-legend" aria-label="Car speed colors">
       <li><span class="map-dot map-dot--fast" aria-hidden="true"></span>Fast · 12 m/s and up</li>
