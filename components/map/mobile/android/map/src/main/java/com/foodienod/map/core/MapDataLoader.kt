@@ -13,19 +13,55 @@ object MapDataLoader {
         try {
             val contractJson = context.assets.open("map/contract.json").bufferedReader().use { it.readText() }
             val roadsJson = context.assets.open("map/roads.json").bufferedReader().use { it.readText() }
-            parse(contractJson, roadsJson)
+            val driversJson = try {
+                context.assets.open("map/drivers.json").bufferedReader().use { it.readText() }
+            } catch (_: Exception) {
+                "{\"drivers\":[]}"
+            }
+            parse(contractJson, roadsJson, driversJson)
         } catch (error: Exception) {
             MapError("Could not read map assets: ${error.message}").left()
         }
 
-    fun parse(contractJson: String, roadsJson: String): Either<MapError, MapData> =
+    fun parse(
+        contractJson: String,
+        roadsJson: String,
+        driversJson: String = "{\"drivers\":[]}",
+    ): Either<MapError, MapData> =
         try {
             val contract = parseContract(JSONObject(contractJson))
             val roads = parseRoads(JSONArray(JSONObject(roadsJson).getJSONArray("roads").toString()))
-            RoadNetwork.build(roads).map { network -> MapData(contract, network) }
+            val drivers = parseDrivers(JSONObject(driversJson))
+            RoadNetwork.build(roads).map { network -> MapData(contract, network, drivers) }
         } catch (error: Exception) {
             MapError("Invalid map data: ${error.message}").left()
         }
+
+    private fun parseDrivers(json: JSONObject): List<DriverProfile> {
+        val array = json.optJSONArray("drivers") ?: return emptyList()
+        val drivers = ArrayList<DriverProfile>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            val destinationJson = item.optJSONObject("destination")
+            val destination = if (destinationJson == null) null else Destination(
+                name = destinationJson.getString("name"),
+                address = destinationJson.getString("address"),
+                longitude = destinationJson.getDouble("lng"),
+                latitude = destinationJson.getDouble("lat"),
+            )
+            drivers.add(
+                DriverProfile(
+                    carId = item.getString("carId"),
+                    name = item.getString("name"),
+                    vehicle = item.getString("vehicle"),
+                    rating = item.getDouble("rating"),
+                    trips = item.getInt("trips"),
+                    destination = destination,
+                ),
+            )
+        }
+        return drivers
+    }
 
     private fun parseContract(json: JSONObject): MapContract {
         val provider = json.getJSONObject("provider")
@@ -51,6 +87,7 @@ object MapDataLoader {
                 speedScales = List(scalesJson.length()) { scalesJson.getDouble(it) },
                 defaultSpeedScale = simulation.getDouble("defaultSpeedScale"),
                 laneOffsetDegrees = simulation.getDouble("laneOffsetDegrees"),
+                minGapMeters = simulation.getDouble("minGapMeters"),
                 selectedCarId = simulation.getString("selectedCarId"),
             ),
             colors = ColorContract(

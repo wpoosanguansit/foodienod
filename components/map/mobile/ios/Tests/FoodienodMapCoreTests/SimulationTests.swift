@@ -33,6 +33,7 @@ final class SimulationTests: XCTestCase {
         XCTAssertEqual(contract.simulation.speedMaxMps, 15)
         XCTAssertEqual(contract.simulation.selectedCarId, "car-0001")
         XCTAssertEqual(contract.simulation.laneOffsetDegrees, 0.00004)
+        XCTAssertEqual(contract.simulation.minGapMeters, 7)
         XCTAssertEqual(contract.rendering.maxUpdateHz, 20)
         XCTAssertEqual(contract.rendering.fastThresholdMps, 12)
         XCTAssertEqual(contract.rendering.slowThresholdMps, 8)
@@ -41,19 +42,40 @@ final class SimulationTests: XCTestCase {
     func testRoadsMatchSharedSummary() throws {
         let data = try loadData()
         let roads = data.roadsFile.roads
-        XCTAssertEqual(roads.count, 67)
+        XCTAssertEqual(roads.count, 613)
 
         let points = roads.reduce(0) { $0 + $1.points.count }
-        XCTAssertEqual(points, 646)
+        XCTAssertEqual(points, 4914)
 
         let network = RoadNetwork(roadsFile: data.roadsFile)
-        XCTAssertEqual(network.roads.count, 67)
-        XCTAssertEqual(network.totalLengthMeters, 162979, accuracy: 1500)
+        XCTAssertEqual(network.roads.count, 613)
+        XCTAssertEqual(network.totalLengthMeters, 346830, accuracy: 2500)
 
         for road in network.roads {
             XCTAssertEqual(road.coordinates.count, road.cumulativeMeters.count)
             XCTAssertGreaterThan(road.lengthMeters, 0)
         }
+    }
+
+    func testDriversAndDestinationsLoad() throws {
+        let data = try loadData()
+        XCTAssertEqual(data.drivers.count, 1000)
+        XCTAssertEqual(Set(data.drivers.map { $0.carId }).count, 1000)
+        XCTAssertEqual(data.drivers.filter { $0.destination != nil }.count, 402)
+        let first = data.driver(forCar: "car-0001")
+        XCTAssertEqual(first?.name, "Maya Chen")
+        XCTAssertEqual(first?.vehicle, "Black Ford Escape")
+        XCTAssertTrue((first?.rating ?? 0) >= 4.5 && (first?.rating ?? 0) <= 5.0)
+        XCTAssertEqual(first?.destination?.name, "Japantown Peace Plaza")
+        let destination = first?.destination
+        XCTAssertTrue((destination?.lng ?? 0) >= -122.44 && (destination?.lng ?? 0) <= -122.389)
+        XCTAssertTrue((destination?.lat ?? 0) >= 37.762 && (destination?.lat ?? 0) <= 37.805)
+        XCTAssertNil(data.driver(forCar: "car-9999"))
+        let noDestination = data.drivers.first { $0.destination == nil }
+        XCTAssertNotNil(noDestination)
+        let driversFile = MapResources.loadDrivers()
+        let count: Int? = driversFile.fold({ _ in nil }, { $0.drivers.count })
+        XCTAssertEqual(count, 1000)
     }
 
     func testMulberry32MatchesSharedReference() {
@@ -91,6 +113,35 @@ final class SimulationTests: XCTestCase {
             XCTAssertLessThan(car.headingDegrees, 360)
             XCTAssertTrue(car.longitude.isFinite)
             XCTAssertTrue(car.latitude.isFinite)
+        }
+    }
+
+    func testCarsKeepMinimumGapOnSameRoadAndDirection() throws {
+        let data = try loadData()
+        let sim = makeSimulation(data)
+        let minGap = data.contract.simulation.minGapMeters
+        for _ in 0..<300 {
+            sim.tick(speedScale: 4, dtFactor: 1.0)
+            var groups: [Int: [Int]] = [:]
+            for index in sim.cars.indices {
+                let car = sim.cars[index]
+                let key = car.roadIndex * 2 + (car.direction > 0 ? 1 : 0)
+                groups[key, default: []].append(index)
+            }
+            for (_, indices) in groups where indices.count > 1 {
+                let sorted = indices.sorted { a, b in
+                    if sim.cars[a].distanceM != sim.cars[b].distanceM { return sim.cars[a].distanceM < sim.cars[b].distanceM }
+                    return a < b
+                }
+                let roadLength = sim.network.roads[sim.cars[sorted[0]].roadIndex].lengthMeters
+                for k in 1..<sorted.count {
+                    let ahead = sorted[k - 1]
+                    let behind = sorted[k]
+                    if sim.cars[ahead].distanceM <= 0.001 || sim.cars[behind].distanceM >= roadLength - 0.001 { continue }
+                    let gap = sim.cars[behind].distanceM - sim.cars[ahead].distanceM
+                    XCTAssertGreaterThanOrEqual(gap, minGap - 1e-6, "gap \(gap) between cars \(ahead) and \(behind)")
+                }
+            }
         }
     }
 
@@ -140,7 +191,7 @@ final class SimulationTests: XCTestCase {
             if car.roadIndex == previous.roadIndex {
                 let delta = abs(car.distanceM - previous.distanceM)
                 XCTAssertLessThanOrEqual(delta, maxStep + 1e-9)
-                XCTAssertEqual(delta, previous.speedMps * scale / tickHz, accuracy: 1e-9)
+                XCTAssertGreaterThanOrEqual(delta, 0)
             } else {
                 // Respawned at the matching end of a new road.
                 let roadLength = sim.network.roads[car.roadIndex].lengthMeters

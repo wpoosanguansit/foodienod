@@ -36,6 +36,7 @@ class CarSimulation(val contract: MapContract, val network: RoadNetwork) {
             distanceM[index] = random.next() * network.roads[road].lengthMeters
             speedMps[index] = minSpeed + random.next() * (maxSpeed - minSpeed)
         }
+        enforceMinGaps()
         writeAllPositions()
     }
 
@@ -45,24 +46,64 @@ class CarSimulation(val contract: MapContract, val network: RoadNetwork) {
         val frame = dtFactor.coerceIn(0.0, 1.0)
         val dt = (1.0 / contract.simulation.tickHz) * scale * frame
         var respawns = 0
+        val previous = distanceM.copyOf()
         for (index in 0 until carCount) {
             val dir = direction[index]
-            var road = network.roads[roadIndex[index]]
-            var distance = distanceM[index] + dir * speedMps[index] * dt
+            val road = network.roads[roadIndex[index]]
+            val distance = distanceM[index] + dir * speedMps[index] * dt
             if (distance < 0.0 || distance > road.lengthMeters) {
                 val nextRoad = network.roadIndexFor(safeRandom())
-                road = network.roads[nextRoad]
                 roadIndex[index] = nextRoad
-                distance = if (dir > 0) 0.0 else road.lengthMeters
+                distanceM[index] = if (dir > 0) 0.0 else network.roads[nextRoad].lengthMeters
                 speedMps[index] = contract.simulation.speedMinMps +
                     safeRandom() * (contract.simulation.speedMaxMps - contract.simulation.speedMinMps)
+                previous[index] = Double.NaN
                 respawns += 1
+            } else {
+                distanceM[index] = distance
             }
-            distanceM[index] = distance
-            writePosition(index, road)
         }
+        enforceMinGaps(previous)
+        writeAllPositions()
         tickCount += 1
         return respawns
+    }
+
+    /**
+     * Keep a minimum gap between cars on the same road and direction, so cars
+     * never overlap. A trailing car waits behind the car ahead. Opposite
+     * directions use separate lanes.
+     */
+    private fun enforceMinGaps(previous: DoubleArray? = null) {
+        val minGap = contract.simulation.minGapMeters
+        if (minGap <= 0.0) return
+        val groups = HashMap<Int, ArrayList<Int>>()
+        for (index in 0 until carCount) {
+            val key = roadIndex[index] * 2 + if (direction[index] > 0) 1 else 0
+            groups.getOrPut(key) { ArrayList() }.add(index)
+        }
+        for (group in groups.values) {
+            if (group.size < 2) continue
+            val sorted = group.sortedWith(compareBy<Int> { distanceM[it] }.thenBy { it })
+            val dir = direction[sorted[0]]
+            val roadLength = network.roads[roadIndex[sorted[0]]].lengthMeters
+            if (dir > 0) {
+                var limit = Double.POSITIVE_INFINITY
+                for (k in sorted.size - 1 downTo 0) {
+                    val index = sorted[k]
+                    val prev = if (previous != null && !previous[index].isNaN()) previous[index] else 0.0
+                    if (distanceM[index] > limit - minGap) distanceM[index] = maxOf(prev, limit - minGap)
+                    limit = distanceM[index]
+                }
+            } else {
+                var limit = Double.NEGATIVE_INFINITY
+                for (index in sorted) {
+                    val prev = if (previous != null && !previous[index].isNaN()) previous[index] else roadLength
+                    if (distanceM[index] < limit + minGap) distanceM[index] = minOf(prev, limit + minGap)
+                    limit = distanceM[index]
+                }
+            }
+        }
     }
 
     fun carIndexFromId(id: String): Int {
@@ -108,7 +149,9 @@ class CarSimulation(val contract: MapContract, val network: RoadNetwork) {
     private fun writePosition(index: Int, road: Road) {
         val (point, bearing) = road.pointAt(distanceM[index])
         val heading = if (direction[index] > 0) bearing else (bearing + 180.0) % 360.0
-        val side = if (index % 2 == 0) 1.0 else -1.0
+        // Traffic keeps to one side of its heading, so opposite directions on
+        // the same road use opposite lanes.
+        val side = 1.0
         val offset = contract.simulation.laneOffsetDegrees * side
         val rad = Math.toRadians(heading)
         lngs[index] = point.longitude + (cos(rad) * offset) / cos(Math.toRadians(point.latitude))

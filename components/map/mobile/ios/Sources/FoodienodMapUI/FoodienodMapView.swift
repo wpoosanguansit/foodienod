@@ -37,9 +37,12 @@ public struct FoodienodMapView: View {
             FoodienodMapRepresentable(controller: controller)
                 .ignoresSafeArea()
 
-            MapControlsView(controller: controller)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+            VStack(spacing: 8) {
+                DriverDetailsView(controller: controller)
+                MapControlsView(controller: controller)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
         .onAppear {
             controller.setVisible(true)
@@ -49,6 +52,53 @@ public struct FoodienodMapView: View {
         }
         .onChange(of: scenePhase) { phase in
             controller.setVisible(phase == .active)
+        }
+    }
+}
+
+struct DriverDetailsView: View {
+    @ObservedObject var controller: FoodienodMapController
+
+    var body: some View {
+        if let driver = controller.selectedDriver {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(driver.name)
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("map-driver-name")
+                    Text(String(format: "★ %.2f", driver.rating))
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(Color(red: 0x6a / 255.0, green: 0x1b / 255.0, blue: 0x9a / 255.0))
+                    Spacer()
+                    Text("\(driver.trips) trips")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Text(driver.vehicle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                if let destination = driver.destination {
+                    Text("Heading to \(destination.name)")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(Color(red: 0x4a / 255.0, green: 0x14 / 255.0, blue: 0x8c / 255.0))
+                        .accessibilityIdentifier("map-destination-name")
+                    Text(destination.address)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text("No destination reported")
+                        .font(.caption)
+                        .italic()
+                        .foregroundColor(.secondary)
+                        .accessibilityIdentifier("map-destination-name")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.92))
+            )
         }
     }
 }

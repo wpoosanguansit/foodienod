@@ -34,7 +34,8 @@ let package = Package(
             path: "Sources/FoodienodMapCore",
             resources: [
                 .copy("Resources/contract.json"),
-                .copy("Resources/roads.json")
+                .copy("Resources/roads.json"),
+                .copy("Resources/drivers.json")
             ]
         ),
         .target(

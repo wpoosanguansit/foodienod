@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import arrow.core.Either
 import com.foodienod.map.core.CarGeoJson
 import com.foodienod.map.core.CarSimulation
+import com.foodienod.map.core.Destination
+import com.foodienod.map.core.DriverProfile
 import com.foodienod.map.core.MapData
 import com.foodienod.map.core.MapError
 
@@ -27,6 +29,8 @@ class CarMapController(val data: MapData) {
     )
         private set
     val selectedCarId: String get() = simulation.ids[selectedIndex]
+    val selectedDriver: DriverProfile? get() = data.driverForCar(selectedCarId)
+    val selectedDestination: Destination? get() = selectedDriver?.destination
 
     fun togglePause() {
         isPaused = !isPaused

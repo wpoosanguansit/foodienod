@@ -32,6 +32,18 @@ object CarGeoJson {
         return builder.toString()
     }
 
+    /** GeoJSON for the selected driver's self-reported destination, or an empty collection. */
+    fun buildDestination(destination: Destination?): String {
+        if (destination == null) return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+        val name = destination.name.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"name\":\"" +
+            name +
+            "\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[" +
+            String.format(Locale.US, "%.6f", destination.longitude) + "," +
+            String.format(Locale.US, "%.6f", destination.latitude) +
+            "]}}]}"
+    }
+
     /** Color for a car index from the shared palette. */
     fun colorFor(simulation: CarSimulation, index: Int, selectedIndex: Int): String {
         if (index == selectedIndex) return simulation.contract.colors.selected

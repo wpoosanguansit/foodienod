@@ -10,7 +10,8 @@ class CarSimulationTest {
     private fun loadData(): MapData {
         val contract = java.io.File("src/test/resources/contract.json").readText()
         val roads = java.io.File("src/test/resources/roads.json").readText()
-        return MapDataLoader.parse(contract, roads).fold({ error -> throw AssertionError(error.message) }, { it })
+        val drivers = java.io.File("src/test/resources/drivers.json").readText()
+        return MapDataLoader.parse(contract, roads, drivers).fold({ error -> throw AssertionError(error.message) }, { it })
     }
 
     @Test
@@ -18,13 +19,40 @@ class CarSimulationTest {
         val data = loadData()
         assertEquals("https://tiles.openfreemap.org/styles/liberty", data.contract.styleUrl)
         assertEquals(1000, data.contract.simulation.carCount)
-        assertEquals(67, data.network.roads.size)
-        assertEquals(646, data.network.roads.sumOf { it.points.size })
-        assertTrue(data.network.totalLengthMeters in 160_000.0..166_000.0)
+        assertEquals(613, data.network.roads.size)
+        assertEquals(4914, data.network.roads.sumOf { it.points.size })
+        assertTrue(data.network.totalLengthMeters in 300_000.0..400_000.0)
+        assertEquals(7.0, data.contract.simulation.minGapMeters, 0.0)
         val simulation = CarSimulation(data.contract, data.network)
         assertEquals(1000, simulation.carCount)
         assertEquals("car-0001", simulation.ids.first())
         assertEquals("car-1000", simulation.ids.last())
+    }
+
+    @Test
+    fun driversAndDestinationsLoadForCars() {
+        val data = loadData()
+        assertEquals(1000, data.drivers.size)
+        assertEquals(1000, data.drivers.map { it.carId }.toSet().size)
+        assertEquals(402, data.drivers.count { it.destination != null })
+        val first = data.driverForCar("car-0001")
+        assertTrue(first != null)
+        assertEquals("Maya Chen", first!!.name)
+        assertEquals("Black Ford Escape", first.vehicle)
+        assertTrue(first.rating in 4.5..5.0)
+        assertTrue(first.trips in 100..3000)
+        val destination = first.destination
+        assertTrue(destination != null)
+        assertEquals("Japantown Peace Plaza", destination!!.name)
+        assertTrue(destination.longitude in -122.44..-122.389)
+        assertTrue(destination.latitude in 37.762..37.805)
+        assertEquals(null, data.driverForCar("car-9999"))
+        val noDestination = data.drivers.first { it.destination == null }
+        assertEquals("{\"type\":\"FeatureCollection\",\"features\":[]}", CarGeoJson.buildDestination(noDestination.destination))
+        val json = CarGeoJson.buildDestination(destination)
+        assertTrue(json.contains("Japantown Peace Plaza"))
+        assertTrue(json.contains("-122.429800"))
+        assertTrue(json.contains("37.785400"))
     }
 
     @Test
@@ -62,6 +90,33 @@ class CarSimulationTest {
         for (step in 0 until 600) simulation.tick(4.0)
         assertEquals(1000, simulation.carCount)
         assertEquals(601, simulation.tickCount)
+    }
+
+    @Test
+    fun carsKeepMinimumGapOnSameRoadAndDirection() {
+        val data = loadData()
+        val simulation = CarSimulation(data.contract, data.network)
+        val minGap = data.contract.simulation.minGapMeters
+        repeat(300) {
+            simulation.tick(4.0)
+            val groups = HashMap<Int, ArrayList<Int>>()
+            for (i in 0 until simulation.carCount) {
+                val key = simulation.roadIndex[i] * 2 + if (simulation.direction[i] > 0) 1 else 0
+                groups.getOrPut(key) { ArrayList() }.add(i)
+            }
+            for (group in groups.values) {
+                if (group.size < 2) continue
+                val sorted = group.sortedWith(compareBy<Int> { simulation.distanceM[it] }.thenBy { it })
+                val roadLength = data.network.roads[simulation.roadIndex[sorted[0]]].lengthMeters
+                for (k in 1 until sorted.size) {
+                    val ahead = sorted[k - 1]
+                    val behind = sorted[k]
+                    if (simulation.distanceM[ahead] <= 0.001 || simulation.distanceM[behind] >= roadLength - 0.001) continue
+                    val gap = simulation.distanceM[behind] - simulation.distanceM[ahead]
+                    assertTrue("gap $gap m between cars $ahead and $behind", gap >= minGap - 1e-6)
+                }
+            }
+        }
     }
 
     @Test

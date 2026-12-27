@@ -126,6 +126,7 @@ data class SimulationContract(
     val speedScales: List<Double>,
     val defaultSpeedScale: Double,
     val laneOffsetDegrees: Double,
+    val minGapMeters: Double,
     val selectedCarId: String,
 )
 
@@ -141,7 +142,32 @@ data class MapContract(
     val rendering: RenderingContract,
 )
 
-data class MapData(val contract: MapContract, val network: RoadNetwork)
+data class Destination(
+    val name: String,
+    val address: String,
+    val longitude: Double,
+    val latitude: Double,
+)
+
+data class DriverProfile(
+    val carId: String,
+    val name: String,
+    val vehicle: String,
+    val rating: Double,
+    val trips: Int,
+    /** Self-reported destination, or null when the driver did not enter one. */
+    val destination: Destination?,
+)
+
+data class MapData(
+    val contract: MapContract,
+    val network: RoadNetwork,
+    val drivers: List<DriverProfile> = emptyList(),
+) {
+    private val driversByCarId: Map<String, DriverProfile> = drivers.associateBy { it.carId }
+
+    fun driverForCar(carId: String): DriverProfile? = driversByCarId[carId]
+}
 
 /** Speed bands from the shared contract. */
 enum class SpeedBand(val property: String) {

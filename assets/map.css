@@ -186,6 +186,45 @@
 
 .map-selected-line strong { color: var(--ink); }
 
+.map-driver-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(28, 40, 34, 0.12);
+  border-radius: 12px;
+  background: rgba(106, 27, 154, 0.05);
+  display: grid;
+  gap: 3px;
+}
+
+.map-driver-card p { margin: 0; }
+
+.map-driver-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-driver-head strong { color: var(--ink); font-size: 0.92rem; }
+
+.map-driver-rating { color: #6a1b9a; font-weight: 600; font-size: 0.8rem; }
+
+.map-driver-line { color: var(--muted, #5b645e); font-size: 0.8rem; }
+
+.map-driver-dest { font-size: 0.84rem; color: var(--ink); margin-top: 4px; }
+
+.map-driver-dest strong { color: #4a148c; }
+
+.map-driver-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.66rem;
+  color: #6a1b9a;
+  font-weight: 700;
+}
+
+.map-driver-dest--none { color: var(--muted, #5b645e); font-style: italic; }
+
 .map-help {
   margin: 14px 0 0;
   color: var(--muted);

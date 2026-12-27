@@ -8,6 +8,7 @@ import {
   localOffers,
   starterPairings,
 } from "./data.js";
+import driversFile from "../components/map/shared/drivers.json" with { type: "json" };
 import {
   buildFlavourGraph,
   cleanText,
@@ -107,6 +108,8 @@ export function createState() {
 
 export const MAP_SPEED_SCALES = [0.5, 1, 2, 4];
 export const MAP_CAR_COUNT = 1000;
+export const MAP_DRIVERS = driversFile.drivers;
+const mapDriverByCar = new Map(MAP_DRIVERS.map((driver) => [driver.carId, driver]));
 
 export function normalizeCarId(value, carCount = MAP_CAR_COUNT) {
   const match = /^car-(\d{4})$/.exec(String(value ?? "").trim().toLowerCase());
@@ -114,6 +117,12 @@ export function normalizeCarId(value, carCount = MAP_CAR_COUNT) {
   const index = Number(match[1]);
   if (!Number.isInteger(index) || index < 1 || index > carCount) return "";
   return `car-${String(index).padStart(4, "0")}`;
+}
+
+/** Driver profile and self-reported destination for a car id, or null. */
+export function mapDriverFor(carId) {
+  const id = normalizeCarId(carId);
+  return id ? mapDriverByCar.get(id) ?? null : null;
 }
 
 export function applyMapPause(state) {

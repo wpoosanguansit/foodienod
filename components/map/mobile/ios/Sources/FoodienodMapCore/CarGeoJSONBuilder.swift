@@ -53,6 +53,8 @@ public final class CarGeoJSONBuilder {
             output.append(car.id)
             output.append("\",\"properties\":{\"id\":\"")
             output.append(car.id)
+            output.append("\",\"band\":\"")
+            output.append(car.speedBand.rawValue)
             output.append("\",\"color\":\"")
             output.append(color)
             output.append("\",\"radius\":")

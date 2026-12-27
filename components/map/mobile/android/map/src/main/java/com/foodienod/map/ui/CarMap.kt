@@ -25,10 +25,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import com.foodienod.map.core.CarGeoJson
 import com.foodienod.map.core.MapData
 import kotlinx.coroutines.delay
+import java.util.Locale
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -37,11 +44,14 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 
 private const val CARS_SOURCE_ID = "foodienod-cars"
+private const val DESTINATION_SOURCE_ID = "foodienod-destination"
+private const val DESTINATION_COLOR = "#6a1b9a"
 private const val FOLLOW_ZOOM = 15.0
 
 private object MapLibreInitializer {
@@ -60,14 +70,13 @@ private fun addCarLayers(style: Style, data: MapData) {
     val empty = FeatureCollection.fromFeatures(emptyArray())
     style.addSource(GeoJsonSource(CARS_SOURCE_ID, empty))
     val colors = data.contract.colors
-    val rendering = data.contract.rendering
-    val bands = listOf(
-        Triple("fast", colors.fast, rendering.circleRadiusPx),
-        Triple("medium", colors.medium, rendering.circleRadiusPx),
-        Triple("slow", colors.slow, rendering.circleRadiusPx),
-    )
-    for ((band, color, radius) in bands) {
-        val layer = CircleLayer("cars-$band", CARS_SOURCE_ID)
+    // Top-down car icons, rotated by heading like a ride-hailing map.
+    style.addImage("car-fast", createCarBitmap(AndroidColor.parseColor(colors.fast), 42, false))
+    style.addImage("car-medium", createCarBitmap(AndroidColor.parseColor(colors.medium), 42, false))
+    style.addImage("car-slow", createCarBitmap(AndroidColor.parseColor(colors.slow), 42, false))
+    style.addImage("car-selected", createCarBitmap(AndroidColor.parseColor(colors.selected), 58, true))
+    for ((band, icon) in listOf("fast" to "car-fast", "medium" to "car-medium", "slow" to "car-slow")) {
+        val layer = SymbolLayer("cars-$band", CARS_SOURCE_ID)
             .withFilter(
                 Expression.all(
                     Expression.eq(Expression.get("band"), Expression.literal(band)),
@@ -75,22 +84,80 @@ private fun addCarLayers(style: Style, data: MapData) {
                 ),
             )
             .withProperties(
-                PropertyFactory.circleRadius(radius),
-                PropertyFactory.circleColor(color),
-                PropertyFactory.circleStrokeWidth(rendering.strokeWidthPx),
-                PropertyFactory.circleStrokeColor(colors.stroke),
+                PropertyFactory.iconImage(icon),
+                PropertyFactory.iconRotate(Expression.get("heading")),
+                PropertyFactory.iconRotationAlignment("map"),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconSize(1.0f),
             )
         style.addLayer(layer)
     }
-    val selectedLayer = CircleLayer("cars-selected", CARS_SOURCE_ID)
+    val selectedLayer = SymbolLayer("cars-selected", CARS_SOURCE_ID)
         .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(true)))
         .withProperties(
-            PropertyFactory.circleRadius(rendering.selectedRadiusPx),
-            PropertyFactory.circleColor(colors.selected),
-            PropertyFactory.circleStrokeWidth(rendering.strokeWidthPx + 1f),
-            PropertyFactory.circleStrokeColor(colors.stroke),
+            PropertyFactory.iconImage("car-selected"),
+            PropertyFactory.iconRotate(Expression.get("heading")),
+            PropertyFactory.iconRotationAlignment("map"),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.iconSize(1.0f),
         )
     style.addLayer(selectedLayer)
+
+    // Purple pin for the selected driver's self-reported destination.
+    style.addSource(GeoJsonSource(DESTINATION_SOURCE_ID, empty))
+    val destinationLayer = CircleLayer("destination-marker", DESTINATION_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.circleRadius(8f),
+            PropertyFactory.circleColor(DESTINATION_COLOR),
+            PropertyFactory.circleStrokeWidth(2f),
+            PropertyFactory.circleStrokeColor(colors.stroke),
+        )
+    style.addLayer(destinationLayer)
+}
+
+/** Draws a top-down car that points north; MapLibre rotates it by heading. */
+private fun createCarBitmap(color: Int, sizePx: Int, selected: Boolean): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+    val bodyW = sizePx * 0.46f
+    val bodyH = sizePx * 0.82f
+    val rect = RectF(cx - bodyW / 2f, cy - bodyH / 2f, cx + bodyW / 2f, cy + bodyH / 2f)
+    val radius = sizePx * 0.2f
+    paint.style = Paint.Style.FILL
+    paint.color = color
+    canvas.drawRoundRect(rect, radius, radius, paint)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = if (selected) 2.5f else 1.5f
+    paint.color = if (selected) AndroidColor.rgb(20, 20, 20) else AndroidColor.WHITE
+    canvas.drawRoundRect(rect, radius, radius, paint)
+    paint.style = Paint.Style.FILL
+    paint.color = AndroidColor.argb(200, 16, 28, 40)
+    val winW = bodyW * 0.64f
+    canvas.drawRoundRect(
+        RectF(cx - winW / 2f, cy - bodyH * 0.22f, cx + winW / 2f, cy - bodyH * 0.22f + bodyH * 0.2f),
+        radius * 0.4f,
+        radius * 0.4f,
+        paint,
+    )
+    canvas.drawRoundRect(
+        RectF(cx - winW / 2f, cy + bodyH * 0.08f, cx + winW / 2f, cy + bodyH * 0.08f + bodyH * 0.16f),
+        radius * 0.35f,
+        radius * 0.35f,
+        paint,
+    )
+    paint.color = AndroidColor.argb(64, 255, 255, 255)
+    canvas.drawRoundRect(
+        RectF(cx - bodyW * 0.18f, cy - bodyH * 0.01f, cx + bodyW * 0.18f, cy + bodyH * 0.07f),
+        radius * 0.3f,
+        radius * 0.3f,
+        paint,
+    )
+    return bitmap
 }
 
 /**
@@ -217,6 +284,8 @@ fun FoodienodCarMap(
         val style = loadedStyle ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>(CARS_SOURCE_ID)
             ?.setGeoJson(FeatureCollection.fromJson(controller.currentGeoJson()))
+        style.getSourceAs<GeoJsonSource>(DESTINATION_SOURCE_ID)
+            ?.setGeoJson(FeatureCollection.fromJson(CarGeoJson.buildDestination(controller.selectedDestination)))
     }
 
     // 20 Hz ticker while visible and not paused. Hidden views stop the loop.
@@ -256,6 +325,18 @@ fun FoodienodCarMap(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("${controller.simulation.carCount} cars · ${controller.selectedCarId}")
+            val driver = controller.selectedDriver
+            if (driver != null) {
+                Text("${driver.name} · ★ ${String.format(Locale.US, "%.2f", driver.rating)} · ${driver.trips} trips")
+                Text(driver.vehicle)
+                val destination = driver.destination
+                if (destination != null) {
+                    Text("Heading to ${destination.name}")
+                    Text(destination.address)
+                } else {
+                    Text("No destination reported")
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { controller.togglePause() }) {
                     Text(if (controller.isPaused) "Resume" else "Pause")

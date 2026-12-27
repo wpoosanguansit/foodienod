@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "FoodienodMapAndroid"
-include(":map")
+include(":map", ":sample")

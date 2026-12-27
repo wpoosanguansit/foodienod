@@ -13,6 +13,7 @@ public final class FoodienodMapController: ObservableObject {
     public let simulation: CarSimulation
     public let geometryBuffer: CarGeometryBuffer
     public let geoJSONBuilder: CarGeoJSONBuilder
+    private let driversByCarId: [String: DriverProfile]
 
     @Published public private(set) var isPaused = false
     @Published public private(set) var speedScale: Double
@@ -29,6 +30,16 @@ public final class FoodienodMapController: ObservableObject {
 
     public var carCount: Int { simulation.carCount }
 
+    /// Driver profile for the selected car.
+    public var selectedDriver: DriverProfile? {
+        driversByCarId[selectedCarID]
+    }
+
+    /// Self-reported destination for the selected driver, if any.
+    public var selectedDestination: DriverDestination? {
+        selectedDriver?.destination
+    }
+
     public var selectedCar: CarState? {
         guard selectedCarIndex >= 0, selectedCarIndex < simulation.cars.count else { return nil }
         return simulation.cars[selectedCarIndex]
@@ -43,6 +54,9 @@ public final class FoodienodMapController: ObservableObject {
         simulation = sim
         geometryBuffer = CarGeometryBuffer(capacity: data.contract.simulation.carCount)
         geoJSONBuilder = CarGeoJSONBuilder()
+        var byCar: [String: DriverProfile] = [:]
+        for driver in data.drivers { byCar[driver.carId] = driver }
+        driversByCarId = byCar
         speedScale = data.contract.simulation.defaultSpeedScale
 
         let selected = sim.carIndex(forID: data.contract.simulation.selectedCarId).toOptional() ?? 0

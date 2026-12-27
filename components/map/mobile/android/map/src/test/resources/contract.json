@@ -25,6 +25,7 @@
     "speedScales": [0.5, 1, 2, 4],
     "defaultSpeedScale": 1,
     "laneOffsetDegrees": 0.00004,
+    "minGapMeters": 7,
     "selectedCarId": "car-0001",
     "prng": "mulberry32(seed)"
   },

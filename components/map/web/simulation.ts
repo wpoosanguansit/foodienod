@@ -74,13 +74,16 @@ export function createSimulation(options: { network?: RoadNetwork; contract?: Ma
     sim.distanceM[i] = rng() * network.lengths[road];
     sim.speedMps[i] = minSpeed + rng() * (maxSpeed - minSpeed);
   }
+  enforceMinGaps(sim);
   updatePositions(sim);
   return sim;
 }
 
 function writeCarPosition(sim: Simulation, index: number): void {
   const cfg = sim.contract;
-  const side = index % 2 === 0 ? 1 : -1;
+  // Right-hand traffic: every car drives on the right of its own heading, so
+  // opposite directions on the same road use opposite lanes.
+  const side = 1;
   const point = positionOnRoad(
     sim.network,
     sim.roadIndex[index],
@@ -97,6 +100,49 @@ function writeCarPosition(sim: Simulation, index: number): void {
 
 export function updatePositions(sim: Simulation): void {
   for (let i = 0; i < sim.carCount; i += 1) writeCarPosition(sim, i);
+}
+
+/**
+ * Keep a minimum gap between cars that share a road and direction, so cars
+ * never overlap. A trailing car waits behind the car ahead (it does not pass
+ * or change lanes). Cars travelling opposite ways use separate lanes.
+ */
+export function enforceMinGaps(sim: Simulation, previous?: Float64Array): void {
+  const minGap = sim.contract.simulation.minGapMeters;
+  if (!(minGap > 0)) return;
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < sim.carCount; i += 1) {
+    const key = sim.roadIndex[i] * 2 + (sim.direction[i] > 0 ? 1 : 0);
+    let group = groups.get(key);
+    if (!group) {
+      group = [];
+      groups.set(key, group);
+    }
+    group.push(i);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => sim.distanceM[a] - sim.distanceM[b] || a - b);
+    const direction = sim.direction[group[0]];
+    const roadLength = sim.network.lengths[sim.roadIndex[group[0]]];
+    if (direction > 0) {
+      let limit = Infinity;
+      for (let k = group.length - 1; k >= 0; k -= 1) {
+        const i = group[k];
+        const prev = previous && Number.isFinite(previous[i]) ? previous[i] : 0;
+        if (sim.distanceM[i] > limit - minGap) sim.distanceM[i] = Math.max(prev, limit - minGap);
+        limit = sim.distanceM[i];
+      }
+    } else {
+      let limit = -Infinity;
+      for (let k = 0; k < group.length; k += 1) {
+        const i = group[k];
+        const prev = previous && Number.isFinite(previous[i]) ? previous[i] : roadLength;
+        if (sim.distanceM[i] < limit + minGap) sim.distanceM[i] = Math.min(prev, limit + minGap);
+        limit = sim.distanceM[i];
+      }
+    }
+  }
 }
 
 export interface StepOptions {
@@ -119,25 +165,27 @@ export function stepSimulation(sim: Simulation, options: StepOptions = {}): numb
   const network = sim.network;
   const rng = sim.random;
   let respawns = 0;
+  const previous = sim.distanceM.slice();
   for (let i = 0; i < sim.carCount; i += 1) {
     const dir = sim.direction[i];
-    let distance = sim.distanceM[i] + dir * sim.speedMps[i] * dt;
-    let road = sim.roadIndex[i];
+    const distance = sim.distanceM[i] + dir * sim.speedMps[i] * dt;
+    const road = sim.roadIndex[i];
     const length = network.lengths[road];
     if (distance < 0 || distance > length) {
       // Respawn on a new length-weighted road at the matching end.
-      road = pickRoadIndex(network, rng());
-      const newLength = network.lengths[road];
-      distance = dir > 0 ? 0 : newLength;
-      sim.roadIndex[i] = road;
-      sim.distanceM[i] = distance;
+      const nextRoad = pickRoadIndex(network, rng());
+      const newLength = network.lengths[nextRoad];
+      sim.roadIndex[i] = nextRoad;
+      sim.distanceM[i] = dir > 0 ? 0 : newLength;
       sim.speedMps[i] = minSpeed + rng() * (maxSpeed - minSpeed);
+      previous[i] = Number.NaN;
       respawns += 1;
     } else {
       sim.distanceM[i] = distance;
     }
-    writeCarPosition(sim, i);
   }
+  enforceMinGaps(sim, previous);
+  updatePositions(sim);
   sim.tickCount += 1;
   return respawns;
 }

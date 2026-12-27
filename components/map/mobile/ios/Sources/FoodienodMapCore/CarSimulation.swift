@@ -78,11 +78,14 @@ public final class CarSimulation {
                 headingDegrees: 0,
                 speedBand: .slow
             )
-            Self.place(&car, index: index, network: network, contract: contract, laneOffsetDegrees: laneOffset)
             built.append(car)
         }
 
         self.cars = built
+        enforceMinGap()
+        for index in cars.indices {
+            Self.place(&cars[index], index: index, network: network, contract: contract, laneOffsetDegrees: laneOffset)
+        }
     }
 
     /// Advance every car by one simulation step.
@@ -99,6 +102,7 @@ public final class CarSimulation {
         let speedMax = contract.simulation.speedMaxMps
         let laneOffset = contract.simulation.laneOffsetDegrees
 
+        var previous = cars.map { $0.distanceM }
         for index in cars.indices {
             var car = cars[index]
             car.distanceM += Double(car.direction) * car.speedMps * dt
@@ -112,12 +116,64 @@ public final class CarSimulation {
                 car.roadIndex = newRoadIndex
                 car.distanceM = car.direction == 1 ? 0 : newLength
                 car.speedMps = speedMin + rng.next() * (speedMax - speedMin)
+                previous[index] = Double.nan
             }
-
-            Self.place(&car, index: index, network: network, contract: contract, laneOffsetDegrees: laneOffset)
             cars[index] = car
         }
+        enforceMinGap(previous: previous)
+        for index in cars.indices {
+            Self.place(&cars[index], index: index, network: network, contract: contract, laneOffsetDegrees: laneOffset)
+        }
         tickCount += 1
+    }
+
+    /// Keep a minimum gap between cars on the same road and direction, so cars
+    /// never overlap. A trailing car waits behind the car ahead. Opposite
+    /// directions use separate lanes.
+    private func enforceMinGap(previous: [Double]? = nil) {
+        let minGap = contract.simulation.minGapMeters
+        guard minGap > 0 else { return }
+        var groups: [Int: [Int]] = [:]
+        for index in cars.indices {
+            let key = cars[index].roadIndex * 2 + (cars[index].direction > 0 ? 1 : 0)
+            groups[key, default: []].append(index)
+        }
+        for (_, indices) in groups where indices.count > 1 {
+            let sorted = indices.sorted { a, b in
+                if cars[a].distanceM != cars[b].distanceM { return cars[a].distanceM < cars[b].distanceM }
+                return a < b
+            }
+            let roadLength = network.roads[cars[sorted[0]].roadIndex].lengthMeters
+            if cars[sorted[0]].direction > 0 {
+                var limit = Double.greatestFiniteMagnitude
+                for index in sorted.reversed() {
+                    let prev: Double
+                    if let previous = previous, !previous[index].isNaN {
+                        prev = previous[index]
+                    } else {
+                        prev = 0
+                    }
+                    if cars[index].distanceM > limit - minGap {
+                        cars[index].distanceM = max(prev, limit - minGap)
+                    }
+                    limit = cars[index].distanceM
+                }
+            } else {
+                var limit = -Double.greatestFiniteMagnitude
+                for index in sorted {
+                    let prev: Double
+                    if let previous = previous, !previous[index].isNaN {
+                        prev = previous[index]
+                    } else {
+                        prev = roadLength
+                    }
+                    if cars[index].distanceM < limit + minGap {
+                        cars[index].distanceM = min(prev, limit + minGap)
+                    }
+                    limit = cars[index].distanceM
+                }
+            }
+        }
     }
 
     /// Finds the car closest to a map point within `maxDistanceDegrees`.
@@ -182,11 +238,12 @@ public final class CarSimulation {
             if heading >= 360.0 { heading -= 360.0 }
         }
 
-        // Perpendicular lane offset, alternating left/right by car index parity.
+        // Perpendicular lane offset. Traffic keeps to one side of its heading,
+        // so opposite directions on the same road use opposite lanes.
         let headingRad = heading * Double.pi / 180.0
         let east = sin(headingRad)
         let north = cos(headingRad)
-        let side = index % 2 == 0 ? 1.0 : -1.0 // even: left, odd: right
+        let side = 1.0
         let offsetEast = -north * side * laneOffsetDegrees
         let offsetNorth = east * side * laneOffsetDegrees
         coordinate = Coordinate(

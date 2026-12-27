@@ -8,9 +8,17 @@ component (`components/map/web`), the Android component
 ## Files
 
 - `contract.json` — visual and simulation constants.
-- `roads.json` — 67 roads over downtown San Francisco (646 points, 163 km).
-  Each point is `[longitude, latitude]`.
-- `generate-roads.mjs` — rebuilds `roads.json` (`node components/map/shared/generate-roads.mjs`).
+- `roads.json` — 613 real streets over downtown San Francisco (4,914 points,
+  346.8 km) from OpenStreetMap via the Overpass API. Each point is
+  `[longitude, latitude]`. Cars follow these polylines, so they stay on the
+  streets drawn on the basemap.
+- `drivers.json` — 1,000 driver profiles (name, vehicle, rating, trips) and
+  self-reported destinations for 402 of them (`destination: null` means the
+  driver reported no destination).
+- `generate-roads.mjs` — rebuilds `roads.json` from Overpass
+  (`node components/map/shared/generate-roads.mjs`, or add
+  `--input=<saved-overpass.json>` to skip the network).
+- `generate-drivers.mjs` — rebuilds `drivers.json` (`node components/map/shared/generate-drivers.mjs`).
 
 ## Map
 
@@ -63,27 +71,35 @@ equirectangular metres; local metres are enough: `dx = dLng * 111320 * cos(midLa
 2. If `distanceM < 0` or `distanceM > roadLength`: respawn. Pick a new
    length-weighted road, keep the same direction, start at distance 0 for
    `+1` or at `roadLength` for `-1`, and pick a new speed.
-3. Convert `distanceM` to `[lng, lat]` by linear interpolation on the road
+3. Collision spacing: group cars by `(roadIndex, direction)`. On each group,
+   a car may not come closer than `minGapMeters` (7 m) to the car ahead in its
+   direction. The trailing car waits (it never moves backward or changes
+   lane); the front car is never blocked.
+4. Convert `distanceM` to `[lng, lat]` by linear interpolation on the road
    polyline.
-4. Heading is the compass bearing of the current segment (degrees clockwise
+5. Heading is the compass bearing of the current segment (degrees clockwise
    from north), reversed when `direction = -1`.
-5. Lane offset: move the point perpendicular to the heading by
-   `laneOffsetDegrees`, alternating left/right by car index parity.
+6. Lane offset: move the point perpendicular to the heading by
+   `laneOffsetDegrees` on the right side of the heading. Opposite directions
+   on the same road therefore use opposite lanes.
 
 ### Speed bands and colors
 
 - Fast: `speedMps >= 12` → `colors.fast`.
 - Medium: `8 <= speedMps < 12` → `colors.medium`.
 - Slow: `speedMps < 8` → `colors.slow`.
-- Selected car: `colors.selected`, radius `selectedRadiusPx`; other cars
-  `circleRadiusPx`. White stroke `strokeWidthPx`.
+- Each car is drawn as a small top-down car icon in its speed color,
+  rotated by heading (selected car uses `colors.selected` and a larger icon).
 
 ### Rendering
 
 - Update the GeoJSON source at most `maxUpdateHz` (20 Hz). Use one source and
-  one circle layer for all 1,000 cars.
+  one symbol layer (car icons) for all 1,000 cars.
 - Keep positions in a flat typed array (`Float64Array` / `DoubleArray`) and
   reuse buffers. Do not create map layers or sources per frame.
 - Pause the ticker when the map is not visible.
 - On selection, keep the simulation running and highlight the one car. Follow
   mode moves the camera to that car at a steady zoom.
+- Clicking a car shows the driver details from `drivers.json` (name, vehicle,
+  rating, trips) and the self-reported destination when there is one. A purple
+  pin marks the selected driver's destination on the map.

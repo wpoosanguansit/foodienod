@@ -7,11 +7,16 @@ active cars** on a San Francisco street network with visible movement.
   (`https://tiles.openfreemap.org/styles/liberty`).
 - **Functional core:** Kotlin + Arrow-KT `2.0.0` (`Either`, `Raise`/`ensure`).
 - **UI:** Jetpack Compose wrapper around `MapView`. One GeoJSON source and
-  four circle layers (fast, medium, slow, selected) draw all cars.
+  four symbol layers draw all cars as top-down car icons (fast, medium, slow,
+  selected), rotated by heading. A purple circle marks the selected driver's
+  self-reported destination.
 - **Motion:** a 20 Hz coroutine ticker advances the deterministic simulation
   (seed `20261227`, 6–15 m/s), caps a slow frame to one tick, and stops when
-  paused or hidden. Selection by tap uses the nearest car; follow mode keeps
-  the camera on the selected car.
+  paused or hidden. Cars keep a `minGapMeters` (7 m) gap on the same road and
+  direction, and opposite directions use opposite lanes, so cars do not
+  overlap. Selection by tap uses the nearest car; follow mode keeps the camera
+  on the selected car. The bottom card shows the selected driver and their
+  reported destination.
 
 ## Files
 
@@ -20,7 +25,7 @@ settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew
 map/
   build.gradle.kts
   src/main/AndroidManifest.xml
-  src/main/assets/map/contract.json, roads.json   copies of components/map/shared
+  src/main/assets/map/contract.json, roads.json, drivers.json   copies of components/map/shared
   src/main/java/com/foodienod/map/core/
     MapModels.kt         Coordinate, Road, RoadNetwork, MapContract, MapData, SpeedBand
     Mulberry32.kt        shared PRNG
@@ -31,7 +36,10 @@ map/
     CarMapController.kt  Compose state + tick driver
     CarMap.kt            FoodienodCarMap composable (MapLibre + controls)
   src/test/java/com/foodienod/map/core/CarSimulationTest.kt
-  src/test/resources/contract.json, roads.json
+  src/test/resources/contract.json, roads.json, drivers.json
+sample/
+  build.gradle.kts, src/main/java/com/foodienod/map/sample/MainActivity.kt
+    Small host app that shows FoodienodCarMap
 ```
 
 ## Use in an Android app
@@ -56,7 +64,13 @@ through the wrapper. Point `ANDROID_HOME` at the SDK or create a local
 ```bash
 cd components/map/mobile/android
 ./gradlew :map:testDebugUnitTest
+./gradlew :sample:assembleDebug      # host app APK
+./gradlew :sample:installDebug       # install on a running emulator or phone
 ```
+
+The host app starts `MainActivity`, which loads the bundled map data and shows
+`FoodienodCarMap` full screen. Tap a car to select it and see the driver and
+destination.
 
 The unit tests cover: data loading, 1,000 cars, determinism, valid bounds,
 bounded per-tick movement, respawn keeping 1,000 cars, slow-frame clamping,
@@ -67,5 +81,5 @@ speed scaling, Arrow `Either` selection errors, and GeoJSON output.
 - The board agent (pi05) wrote the first draft on the Raspberry Pi, which has
   no JDK or Android SDK. The Mac built the module and ran the tests.
 - OpenFreeMap tiles are loaded at runtime; no tile data is bundled.
-- Keep `assets/map/roads.json` and `contract.json` in step with
-  `components/map/shared/` (run the shared generator, then copy the files).
+- Keep `assets/map/roads.json`, `contract.json`, and `drivers.json` in step
+  with `components/map/shared/` (run the shared generators, then copy the files).

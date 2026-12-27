@@ -1,6 +1,7 @@
 // Typed access to the shared map contract. Every platform reads the same file.
 import contractJson from "../shared/contract.json" with { type: "json" };
 import roadsJson from "../shared/roads.json" with { type: "json" };
+import driversJson from "../shared/drivers.json" with { type: "json" };
 
 export interface MapContract {
   version: number;
@@ -29,6 +30,7 @@ export interface MapContract {
     speedScales: number[];
     defaultSpeedScale: number;
     laneOffsetDegrees: number;
+    minGapMeters: number;
     selectedCarId: string;
     prng: string;
   };
@@ -70,8 +72,40 @@ export interface RoadsData {
   roads: RoadData[];
 }
 
+export interface DriverDestination {
+  name: string;
+  address: string;
+  lng: number;
+  lat: number;
+}
+
+export interface DriverProfile {
+  carId: string;
+  name: string;
+  vehicle: string;
+  rating: number;
+  trips: number;
+  /** Self-reported destination, or null when the driver did not enter one. */
+  destination: DriverDestination | null;
+}
+
+export interface DriversData {
+  version: number;
+  city: string;
+  note: string;
+  destinationCount: number;
+  drivers: DriverProfile[];
+}
+
 export const contract = contractJson as MapContract;
 export const roadsData = roadsJson as RoadsData;
+export const driversData = driversJson as DriversData;
+
+const driverByCarId = new Map(driversData.drivers.map((driver) => [driver.carId, driver]));
+
+export function driverForCar(carId: string): DriverProfile | null {
+  return driverByCarId.get(carId) ?? null;
+}
 export type SpeedBand = "fast" | "medium" | "slow";
 
 export function speedBand(speedMps: number, rendering: MapContract["rendering"] = contract.rendering): SpeedBand {

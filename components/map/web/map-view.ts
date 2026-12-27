@@ -9,7 +9,7 @@ import {
   type MapMouseEvent,
 } from "maplibre-gl";
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { contract } from "./contract.ts";
+import { contract, driverForCar } from "./contract.ts";
 import { carIndexFromId, createSimulation, type Simulation } from "./simulation.ts";
 import { createSimulationRuntime, type SimulationRuntime } from "./effect-runtime.ts";
 
@@ -38,7 +38,7 @@ export interface LiveMapController {
 
 interface CarFeature {
   type: "Feature";
-  properties: { id: string; band: string; selected: boolean };
+  properties: { id: string; band: string; selected: boolean; heading: number };
   geometry: { type: "Point"; coordinates: [number, number] };
 }
 
@@ -47,7 +47,73 @@ interface CarCollection {
   features: CarFeature[];
 }
 
+interface DestinationFeature {
+  type: "Feature";
+  properties: { name: string };
+  geometry: { type: "Point"; coordinates: [number, number] };
+}
+
+interface DestinationCollection {
+  type: "FeatureCollection";
+  features: DestinationFeature[];
+}
+
 const FOLLOW_ZOOM = 15.2;
+const DESTINATION_COLOR = "#6a1b9a";
+const CLICK_PAD_PX = 8;
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number): void {
+  const r = Math.min(radius, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// Draws a top-down car that points north; MapLibre rotates it by heading.
+function createCarImage(color: string, size: number, selected: boolean): ImageData {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2D canvas is not available");
+  const cx = size / 2;
+  const cy = size / 2;
+  const bodyW = size * 0.46;
+  const bodyH = size * 0.82;
+  const radius = size * 0.2;
+  const left = cx - bodyW / 2;
+  const top = cy - bodyH / 2;
+  ctx.fillStyle = color;
+  roundedRect(ctx, left, top, bodyW, bodyH, radius);
+  ctx.fill();
+  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.strokeStyle = selected ? "#111111" : "#ffffff";
+  ctx.stroke();
+  // Windows and roof.
+  ctx.fillStyle = "rgba(16, 28, 40, 0.78)";
+  roundedRect(ctx, cx - bodyW * 0.32, cy - bodyH * 0.22, bodyW * 0.64, bodyH * 0.2, radius * 0.4);
+  ctx.fill();
+  roundedRect(ctx, cx - bodyW * 0.32, cy + bodyH * 0.08, bodyW * 0.64, bodyH * 0.16, radius * 0.35);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
+  roundedRect(ctx, cx - bodyW * 0.18, cy - bodyH * 0.01, bodyW * 0.36, bodyH * 0.08, radius * 0.3);
+  ctx.fill();
+  // Headlights.
+  ctx.fillStyle = "#fff6d0";
+  roundedRect(ctx, cx - bodyW * 0.38, cy - bodyH * 0.39, bodyW * 0.18, bodyH * 0.05, 1);
+  ctx.fill();
+  roundedRect(ctx, cx + bodyW * 0.2, cy - bodyH * 0.39, bodyW * 0.18, bodyH * 0.05, 1);
+  ctx.fill();
+  return ctx.getImageData(0, 0, size, size);
+}
 
 export function createLiveMap(container: HTMLElement, options: MapViewOptions = {}): LiveMapController {
   // Vite emits the MapLibre worker as a separate asset. Point MapLibre at that
@@ -65,16 +131,19 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
   // One reusable FeatureCollection: 1,000 features created once, mutated in place.
   const features: CarFeature[] = Array.from({ length: sim.carCount }, (_, index) => ({
     type: "Feature",
-    properties: { id: sim.ids[index], band: sim.bands[index], selected: false },
+    properties: { id: sim.ids[index], band: sim.bands[index], selected: false, heading: 0 },
     geometry: { type: "Point", coordinates: [sim.positions[index * 2], sim.positions[index * 2 + 1]] },
   }));
   const collection: CarCollection = { type: "FeatureCollection", features };
+  // One feature holds the selected driver's self-reported destination, if any.
+  const destinationCollection: DestinationCollection = { type: "FeatureCollection", features: [] };
 
   // Fill the initial feature values from the simulated positions.
   for (let i = 0; i < sim.carCount; i += 1) {
     const feature = features[i];
     feature.properties.band = sim.bands[i];
     feature.properties.selected = sim.ids[i] === state.selectedCarId;
+    feature.properties.heading = sim.headings[i];
     feature.geometry.coordinates[0] = sim.positions[i * 2];
     feature.geometry.coordinates[1] = sim.positions[i * 2 + 1];
   }
@@ -119,6 +188,24 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     });
   }
 
+  function updateDestination(): void {
+    const destination = driverForCar(state.selectedCarId)?.destination ?? null;
+    destinationCollection.features.length = 0;
+    if (destination) {
+      destinationCollection.features.push({
+        type: "Feature",
+        properties: { name: destination.name },
+        geometry: { type: "Point", coordinates: [destination.lng, destination.lat] },
+      });
+    }
+    if (loaded) {
+      const destinationSource = map.getSource("destination") as GeoJSONSource | undefined;
+      destinationSource?.setData(destinationCollection as unknown as GeoJSON.FeatureCollection);
+    }
+    container.dataset.mapDestination = destination ? `${destination.name}|${destination.lng},${destination.lat}` : "";
+    container.dataset.mapSelected = state.selectedCarId;
+  }
+
   function renderFrame(): void {
     if (!loaded || !source || destroyed || !visible) return;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -128,6 +215,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       const feature = features[i];
       feature.properties.band = sim.bands[i];
       feature.properties.selected = sim.ids[i] === state.selectedCarId;
+      feature.properties.heading = sim.headings[i];
       feature.geometry.coordinates[0] = sim.positions[i * 2];
       feature.geometry.coordinates[1] = sim.positions[i * 2 + 1];
     }
@@ -149,29 +237,64 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     map.addSource("cars", { type: "geojson", data: collection as unknown as GeoJSON.FeatureCollection });
     const added = map.getSource("cars") as GeoJSONSource | undefined;
     source = added ?? (map.getSource("cars") as GeoJSONSource);
+    // Top-down car icons, rotated by heading like a ride-hailing map.
+    map.addImage("car-fast", createCarImage(cfg.colors.fast, 24, false));
+    map.addImage("car-medium", createCarImage(cfg.colors.medium, 24, false));
+    map.addImage("car-slow", createCarImage(cfg.colors.slow, 24, false));
+    map.addImage("car-selected", createCarImage(cfg.colors.selected, 34, true));
     map.addLayer({
-      id: "cars-circle",
-      type: "circle",
+      id: "cars-symbol",
+      type: "symbol",
       source: "cars",
+      layout: {
+        "icon-image": [
+          "case",
+          ["==", ["get", "selected"], true],
+          "car-selected",
+          ["match", ["get", "band"], "fast", "car-fast", "medium", "car-medium", "car-slow"],
+        ],
+        "icon-rotate": ["get", "heading"],
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.5, 13.1, 0.64, 15, 0.88, 17, 1.15],
+      },
+    });
+    map.addSource("destination", {
+      type: "geojson",
+      data: destinationCollection as unknown as GeoJSON.FeatureCollection,
+    });
+    map.addLayer({
+      id: "destination-circle",
+      type: "circle",
+      source: "destination",
       paint: {
-        "circle-color": [
-          "case",
-          ["==", ["get", "selected"], true],
-          cfg.colors.selected,
-          ["match", ["get", "band"], "fast", cfg.colors.fast, "medium", cfg.colors.medium, cfg.colors.slow],
-        ],
-        "circle-radius": [
-          "case",
-          ["==", ["get", "selected"], true],
-          cfg.rendering.selectedRadiusPx,
-          cfg.rendering.circleRadiusPx,
-        ],
+        "circle-radius": 7,
+        "circle-color": DESTINATION_COLOR,
         "circle-stroke-color": cfg.colors.stroke,
-        "circle-stroke-width": cfg.rendering.strokeWidthPx,
-        "circle-opacity": 0.95,
+        "circle-stroke-width": 2,
+      },
+    });
+    map.addLayer({
+      id: "destination-label",
+      type: "symbol",
+      source: "destination",
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 12,
+        "text-offset": [0, 1.3],
+        "text-anchor": "top",
+        "text-allow-overlap": true,
+      },
+      paint: {
+        "text-color": DESTINATION_COLOR,
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5,
       },
     });
     loaded = true;
+    updateDestination();
     renderFrame();
     updateFollow();
     runtime.start();
@@ -181,9 +304,24 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
   const onLoad = () => installLayers();
   map.on("load", onLoad);
 
+  const onCarEnter = () => {
+    map.getCanvas().style.cursor = "pointer";
+  };
+  const onCarLeave = () => {
+    map.getCanvas().style.cursor = "";
+  };
+  map.on("mouseenter", "cars-symbol", onCarEnter);
+  map.on("mouseleave", "cars-symbol", onCarLeave);
+
   const onClick = (event: MapMouseEvent) => {
-    if (!loaded || !map.getLayer("cars-circle")) return;
-    const hits = map.queryRenderedFeatures(event.point, { layers: ["cars-circle"] });
+    if (!loaded || !map.getLayer("cars-symbol")) return;
+    // Car icons are small, so accept a click a few pixels around the pointer.
+    const pad = CLICK_PAD_PX;
+    const box: [[number, number], [number, number]] = [
+      [event.point.x - pad, event.point.y - pad],
+      [event.point.x + pad, event.point.y + pad],
+    ];
+    const hits = map.queryRenderedFeatures(box, { layers: ["cars-symbol"] });
     const id = hits.length ? String((hits[0].properties as { id?: string } | null)?.id ?? "") : "";
     if (!id) return;
     selectCar(id, { notify: true });
@@ -201,6 +339,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
     const index = carIndexFromId(carId, sim.carCount);
     if (index < 0) return;
     state.selectedCarId = sim.ids[index];
+    updateDestination();
     if (loaded) renderFrame();
     if (selectOptions.notify) options.onSelect?.(state.selectedCarId);
   }
@@ -221,6 +360,7 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       }
       if (typeof partial.follow === "boolean") state.follow = partial.follow;
       applyLoopState();
+      updateDestination();
       renderFrame();
       updateFollow();
     },
@@ -247,6 +387,8 @@ export function createLiveMap(container: HTMLElement, options: MapViewOptions = 
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       map.off("load", onLoad);
       map.off("click", onClick);
+      map.off("mouseenter", "cars-symbol", onCarEnter);
+      map.off("mouseleave", "cars-symbol", onCarLeave);
       map.remove();
     },
   };

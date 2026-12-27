@@ -28,6 +28,7 @@ public struct MapContract: Codable, Equatable {
         public let speedScales: [Double]
         public let defaultSpeedScale: Double
         public let laneOffsetDegrees: Double
+        public let minGapMeters: Double
         public let selectedCarId: String
         public let prng: String
     }
@@ -84,13 +85,51 @@ public struct RoadsFile: Codable, Equatable {
     public let roads: [Road]
 }
 
+/// A self-reported destination from `drivers.json`.
+public struct DriverDestination: Codable, Equatable {
+    public let name: String
+    public let address: String
+    public let lng: Double
+    public let lat: Double
+}
+
+/// One driver profile from `drivers.json`.
+public struct DriverProfile: Codable, Equatable {
+    public let carId: String
+    public let name: String
+    public let vehicle: String
+    public let rating: Double
+    public let trips: Int
+    /// Self-reported destination, or nil when the driver did not enter one.
+    public let destination: DriverDestination?
+}
+
+/// Decodable model of `drivers.json`.
+public struct DriversFile: Codable, Equatable {
+    public let version: Int
+    public let city: String
+    public let note: String?
+    public let destinationCount: Int?
+    public let drivers: [DriverProfile]
+}
+
 public struct MapData: Equatable {
     public let contract: MapContract
     public let roadsFile: RoadsFile
+    public let drivers: [DriverProfile]
+    private let driversByCarId: [String: DriverProfile]
 
-    public init(contract: MapContract, roadsFile: RoadsFile) {
+    public init(contract: MapContract, roadsFile: RoadsFile, drivers: [DriverProfile] = []) {
         self.contract = contract
         self.roadsFile = roadsFile
+        self.drivers = drivers
+        var byId: [String: DriverProfile] = [:]
+        for driver in drivers { byId[driver.carId] = driver }
+        self.driversByCarId = byId
+    }
+
+    public func driver(forCar carId: String) -> DriverProfile? {
+        return driversByCarId[carId]
     }
 }
 
@@ -121,7 +160,13 @@ public enum MapResources {
             loadRoads(bundle: bundle).fold({ error in
                 Either<MapDataError, MapData>.left(error)
             }, { roads in
-                Either<MapDataError, MapData>.right(MapData(contract: contract, roadsFile: roads))
+                loadDrivers(bundle: bundle).fold({ error in
+                    Either<MapDataError, MapData>.left(error)
+                }, { drivers in
+                    Either<MapDataError, MapData>.right(
+                        MapData(contract: contract, roadsFile: roads, drivers: drivers.drivers)
+                    )
+                })
             })
         })
     }
@@ -140,6 +185,14 @@ public enum MapResources {
 
     public static func loadRoads(bundle: Bundle) -> Either<MapDataError, RoadsFile> {
         return loadDecodable(RoadsFile.self, named: "roads", bundle: bundle)
+    }
+
+    public static func loadDrivers() -> Either<MapDataError, DriversFile> {
+        return loadDrivers(bundle: .module)
+    }
+
+    public static func loadDrivers(bundle: Bundle) -> Either<MapDataError, DriversFile> {
+        return loadDecodable(DriversFile.self, named: "drivers", bundle: bundle)
     }
 
     private static func loadDecodable<T: Decodable>(

@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import contractJson from "../components/map/shared/contract.json" with { type: "json" };
 import roadsJson from "../components/map/shared/roads.json" with { type: "json" };
+import driversJson from "../components/map/shared/drivers.json" with { type: "json" };
 import { buildRoadNetwork, pickRoadIndex, sampleRoad, positionOnRoad } from "../components/map/web/roads.ts";
 import {
   colorForSpeed,
@@ -30,11 +31,14 @@ test("shared contract and roads data match the plan", () => {
   assert.equal(contractJson.simulation.seed, 20261227);
   assert.deepEqual(contractJson.simulation.speedScales, [0.5, 1, 2, 4]);
 
-  assert.equal(roadsJson.roads.length, 67);
+  assert.equal(roadsJson.roads.length, 613);
   const points = roadsJson.roads.reduce((sum, road) => sum + road.points.length, 0);
-  assert.equal(points, 646);
+  assert.equal(points, 4914);
+  assert.equal(roadsJson.version, 2);
+  assert.match(roadsJson.note, /OpenStreetMap/);
   const network = buildRoadNetwork();
-  assert.ok(network.totalLength > 150000 && network.totalLength < 250000, `total length ${network.totalLength}`);
+  assert.ok(network.totalLength > 300000 && network.totalLength < 400000, `total length ${network.totalLength}`);
+  assert.ok(roadsJson.roads.every((road) => road.name && road.name.trim().length > 0));
   for (const road of roadsJson.roads) {
     assert.ok(road.points.length >= 2);
     for (const point of road.points) {
@@ -108,6 +112,50 @@ test("cars stay on the road network and in bounds across many ticks", () => {
   }
 });
 
+test("cars keep a minimum gap on the same road and direction", () => {
+  const sim = createSimulation();
+  const minGap = contractJson.simulation.minGapMeters;
+  assert.equal(minGap, 7);
+  for (let tick = 0; tick < 400; tick += 1) {
+    stepSimulation(sim, { speedScale: 4 });
+    const groups = new Map<string, number[]>();
+    for (let i = 0; i < sim.carCount; i += 1) {
+      const key = `${sim.roadIndex[i]}:${sim.direction[i]}`;
+      const group = groups.get(key);
+      if (group) group.push(i);
+      else groups.set(key, [i]);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => sim.distanceM[a] - sim.distanceM[b] || a - b);
+      const roadLength = sim.network.lengths[sim.roadIndex[group[0]]];
+      for (let k = 1; k < group.length; k += 1) {
+        const ahead = group[k - 1];
+        const behind = group[k];
+        // Cars held at the road end or start can be pressed by the boundary.
+        if (sim.distanceM[ahead] <= 0.001 || sim.distanceM[behind] >= roadLength - 0.001) continue;
+        const gap = sim.distanceM[behind] - sim.distanceM[ahead];
+        assert.ok(gap >= minGap - 1e-6, `tick ${tick} car ${behind} is ${gap} m from car ${ahead}`);
+      }
+    }
+  }
+});
+
+test("opposite directions use separate lanes on the same road", () => {
+  const sim = createSimulation();
+  const network = sim.network;
+  const road = 0;
+  const distance = network.lengths[road] / 2;
+  const forward = positionOnRoad(network, road, distance, 1, contractJson.simulation.laneOffsetDegrees, 1);
+  const backward = positionOnRoad(network, road, distance, -1, contractJson.simulation.laneOffsetDegrees, 1);
+  assert.notDeepEqual([forward.lng, forward.lat], [backward.lng, backward.lat]);
+  const separated = Math.hypot(
+    (forward.lng - backward.lng) * Math.cos((forward.lat * Math.PI) / 180) * 111320,
+    (forward.lat - backward.lat) * 110570,
+  );
+  assert.ok(separated > 7 && separated < 11, `lane separation ${separated} m`);
+});
+
 test("respawn keeps 1,000 cars and faster speed scale moves more", () => {
   const slow = createSimulation();
   const fast = createSimulation();
@@ -143,8 +191,10 @@ test("one tick never moves a car more than one tick of distance", () => {
   const before = Array.from(sim.positions);
   const roadsBefore = Array.from(sim.roadIndex);
   stepSimulation(sim, { speedScale: 4, dtFactor: 1 });
-  // Max speed is 15 m/s, scale 4, tick 20 Hz => 3 m. Lane offset is tiny.
-  const maxDeg = 3.5 / 110570; // ~0.000032 degrees
+  // Max speed is 15 m/s, scale 4, tick 20 Hz => 3 m. A lane offset switch at
+  // a real street corner can also move the point by at most 2 lane offsets.
+  const laneOffset = contractJson.simulation.laneOffsetDegrees;
+  const maxDeg = 3.5 / 110570 + 2 * laneOffset; // ~0.000112 degrees
   for (let i = 0; i < sim.carCount; i += 1) {
     if (sim.roadIndex[i] !== roadsBefore[i]) {
       // Respawned cars start on a new road; skip their jump.
@@ -217,6 +267,44 @@ test("map state transitions clamp speed and car ids", () => {
   assert.equal(state.mapFollow, true);
   applyMapFollow(state);
   assert.equal(state.mapFollow, false);
+});
+
+test("driver profiles cover 1000 cars and show self-reported destinations", () => {
+  assert.equal(driversJson.drivers.length, 1000);
+  assert.equal(new Set(driversJson.drivers.map((driver) => driver.carId)).size, 1000);
+  const withDestination = driversJson.drivers.filter((driver) => driver.destination !== null);
+  assert.equal(withDestination.length, driversJson.destinationCount);
+  assert.equal(withDestination.length, 402);
+  for (const driver of driversJson.drivers) {
+    assert.match(driver.carId, /^car-\d{4}$/);
+    assert.ok(driver.name && driver.vehicle);
+    assert.ok(driver.rating >= 4.5 && driver.rating <= 5, `rating ${driver.rating}`);
+    assert.ok(driver.trips >= 100 && driver.trips <= 3000, `trips ${driver.trips}`);
+    if (driver.destination) {
+      assert.ok(driver.destination.name && driver.destination.address);
+      assert.ok(driver.destination.lng >= roadsJson.bounds.west && driver.destination.lng <= roadsJson.bounds.east);
+      assert.ok(driver.destination.lat >= roadsJson.bounds.south && driver.destination.lat <= roadsJson.bounds.north);
+    }
+  }
+  const first = driversJson.drivers[0];
+  assert.equal(first.carId, "car-0001");
+  assert.ok(first.destination, "car-0001 should have a destination");
+
+  const state = createState();
+  const controls = mapControlsHtml(state);
+  assert.match(controls, /id="map-driver-card"/);
+  assert.match(controls, new RegExp(first.name));
+  assert.match(controls, new RegExp(first.vehicle));
+  assert.match(controls, /Heading to/);
+  assert.match(controls, new RegExp(first.destination.name));
+
+  const noDestination = driversJson.drivers.find((driver) => driver.destination === null);
+  assert.ok(noDestination);
+  applyMapSelect(state, noDestination.carId);
+  const updated = mapControlsHtml(state);
+  assert.match(updated, new RegExp(noDestination.name));
+  assert.match(updated, /No destination reported/);
+  assert.doesNotMatch(updated, /Heading to/);
 });
 
 test("map tab and htmx controls render in the app shell", () => {
