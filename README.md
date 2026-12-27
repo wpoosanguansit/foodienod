@@ -2,11 +2,11 @@
 
 **Where foodies, chefs, and kitchens meet.** Foodienod is a web and mobile-ready prototype plus a custom Rust graph database for a world food catalog. The browser app turns 2 or more ingredients into a dish and connects foodies, chefs, and local kitchens. The Rust database stores ingredients, dishes, recipes, metadata, and real picture URLs with indexed O(log n) graph operations, WAL persistence, and a three-node quorum-replicated cluster.
 
-![Ingredient studio graph loaded from the Rust database](doc/screenshots/graph-database.jpg)
+![Ingredient studio graph loaded from the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/graph-database.jpg)
 
-![Recipe finder searching the Rust database](doc/screenshots/search-database.jpg)
+![Recipe finder searching the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/search-database.jpg)
 
-![Selected dishes window with recipe details over the graph](doc/screenshots/graph-selected-details.jpg)
+![Selected dishes window with recipe details over the graph](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/graph-selected-details.jpg)
 
 ## What is in this version
 
@@ -24,11 +24,11 @@
 
 ### 3D graph tab (P-045, P-047 to P-053)
 
-![3D graph tab with dish plate models linked to ingredient spheres from the Rust database](doc/screenshots/3d-graph.jpg)
+![3D graph tab with dish plate models linked to ingredient spheres from the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/3d-graph.jpg)
 
 The **3D graph** tab draws the same live graph as plate models for dishes and spheres for ingredients on two shells, using an SVG pinhole projection (no WebGL). Drag a model to move it, or drag empty space to rotate the cloud. The view pad rotates, tilts, zooms, and resets. A single click only focuses or hovers. **Double-click** a dish model to add it to Selected dishes (its recipe opens in the window over the graph), or double-click an ingredient sphere to list the dishes that use it. Enter/Space on a focused model does the same, and arrow keys rotate the view. A selection swap keeps the hovered model, its magnify, and its card, so the view does not flash.
 
-![Hovering a 3D dish model scales it 1.5× and shows the summary card](doc/screenshots/3d-graph-hover.jpg)
+![Hovering a 3D dish model scales it 1.5× and shows the summary card](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/3d-graph-hover.jpg)
 
 Hovering or focusing a model scales it 1.5×, brings it and its bold label to the front, and shows the summary card without selecting it.
 
@@ -127,7 +127,7 @@ npm run db:test     # 20 Rust unit tests for the custom B-tree, store, HTTP API,
 npm run check:all   # all three above
 ```
 
-Latest results are recorded in `doc/verification.md`: 40/40 JS tests, Lean exit 0, 20/20 Rust tests, the database cluster run with failure and recovery checks, the database security checks (TLS, token, audit log, rate limits; section 20), the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks, the Effect UI port (section 21), the 3D graph tab check (section 22), the htmx server-rendered rewrite with headless Chrome checks on the offline sample and the 30-dish Pi database graph (section 23), the 3D graph spread/presentation pass (section 24), the node hover summary card (section 25), 3D hover magnification (section 26), double-click selection with the 3D click fix (section 27), the live car map (section 28), the graph flicker fix (section 29), double-click selection after a rebuild (section 30), the 3D graph docs sync (section 31), and the current-UI screenshots with the 3D graph shown in the docs (section 32).
+Latest results are recorded in `doc/verification.md`: 40/40 JS tests, Lean exit 0, 20/20 Rust tests, the database cluster run with failure and recovery checks, the database security checks (TLS, token, audit log, rate limits; section 20), the database-backed graph, recipe search, real-mouse graph click, and Selected dishes window browser checks, the Effect UI port (section 21), the 3D graph tab check (section 22), the htmx server-rendered rewrite with headless Chrome checks on the offline sample and the 30-dish Pi database graph (section 23), the 3D graph spread/presentation pass (section 24), the node hover summary card (section 25), 3D hover magnification (section 26), double-click selection with the 3D click fix (section 27), the live car map (section 28), the graph flicker fix (section 29), double-click selection after a rebuild (section 30), the 3D graph docs sync (section 31), the current-UI screenshots with the 3D graph shown in the docs (section 32), and the smaller README screenshot files (section 33).
 
 ## Project structure
 
@@ -203,14 +203,14 @@ doc/                       requirements, thinking log, assumptions, decisions,
 
 Start at [`doc/README.md`](doc/README.md). The records are sequential:
 
-- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-055, requirements R1–R80, status, and gaps.
-- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-042, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, the Raspberry Pi boards answer, the database security work (T-029), the Effect UI port (T-030), backdrop-click close (T-031), the 3D tab (T-032), the htmx rewrite (T-033), the 3D graph spacing pass (T-034), the node hover card (T-035), 3D hover magnification (T-036), double-click selection (T-037), the live car map (T-038), the flicker fix (T-039), click-pair selection after a rebuild (T-040), the 3D graph docs sync (T-041), and the current screenshots and 3D graph in the docs (T-042).
+- [`doc/requirements.md`](doc/requirements.md) — prompts P-001 to P-056, requirements R1–R81, status, and gaps.
+- [`doc/thinking-log.md`](doc/thinking-log.md) — design log T-001 to T-043, including why PostgreSQL and CockroachDB were dropped, how the graph moved onto the Rust database, recipe search, the mouse-click fix for graph nodes, the full ingredient graph, the 30-dish start graph with the Selected dishes window, highlight-in-place selection, the movable Selected dishes window, the Raspberry Pi boards answer, the database security work (T-029), the Effect UI port (T-030), backdrop-click close (T-031), the 3D tab (T-032), the htmx rewrite (T-033), the 3D graph spacing pass (T-034), the node hover card (T-035), 3D hover magnification (T-036), double-click selection (T-037), the live car map (T-038), the flicker fix (T-039), click-pair selection after a rebuild (T-040), the 3D graph docs sync (T-041), the current screenshots and 3D graph in the docs (T-042), and the smaller README screenshot files (T-043).
 - [`doc/assumptions.md`](doc/assumptions.md) — explicit assumptions A-001 to A-080.
-- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-065 and architecture.
+- [`doc/decisions.md`](doc/decisions.md) — durable decisions D-001 to D-066 and architecture.
 - [`doc/database-guide.md`](doc/database-guide.md) — keyspace, complexity, WAL/snapshots, replication, HTTP read API (graph + search), TLS/token/audit/rate-limit security, operation commands, backup/restore, scale plan.
 - [`doc/recipe-submission-spec.md`](doc/recipe-submission-spec.md) — future specs for user pictures, recipes, and procedures.
 - [`doc/task-plan.md`](doc/task-plan.md) — step-by-step plan, Phase 6 database work, owners, board lanes.
-- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (86 data rows, including DB-01 to DB-11, UX-06 to UX-16, SPA-01 to SPA-12, MAP-01 to MAP-05, HTM-01 to HTM-03, API-01 to API-05, OPS-04 to OPS-08, SEC-01).
+- [`doc/board-tasks.csv`](doc/board-tasks.csv) — import-ready board tasks (87 data rows, including DB-01 to DB-11, UX-06 to UX-16, SPA-01 to SPA-13, MAP-01 to MAP-05, HTM-01 to HTM-03, API-01 to API-05, OPS-04 to OPS-08, SEC-01).
 - [`doc/verification.md`](doc/verification.md) — checks, screenshots, cluster failure runs, and unverified items.
 
 The code is on GitHub at https://github.com/wpoosanguansit/foodienod (public, branch `main`).

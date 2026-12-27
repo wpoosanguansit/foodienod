@@ -200,3 +200,7 @@ examples/dish-example.json safe sample record for put-dish/delete-dish
 ## Current screenshots in the docs (P-055)
 
 - **D-065 (doc screenshots come from the current UI):** README images for the graph, recipe finder, Selected dishes window, and 3D graph are captured from the running htmx page at 1440 × 1000 after the change was built; old pre-htmx screenshots are not used as the current view. The 3D graph has two screenshots (`3d-graph.jpg` whole cloud, `3d-graph-hover.jpg` hover magnify and summary card) and a short section with both images in `README.md`. The recipe finder and Selected dishes screenshots (`search-database.jpg`, `graph-selected-details.jpg`) were replaced with current captures. No code changed.
+
+## README screenshots (P-056)
+
+- **D-066 (README screenshots are small and cached by GitHub):** The five README screenshots stay 1440 × 1000 JPEG but are saved at quality 70 with metadata stripped (progressive JPEG, about 110–167 kB each). README image links use the absolute `https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/...` URL so GitHub proxies them through its image cache (camo), not a direct raw redirect. The running app flows shown in the screenshots must pass before and after the change. No code changed.

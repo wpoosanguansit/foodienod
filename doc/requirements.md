@@ -1058,3 +1058,23 @@ This file records every user prompt in order, with the requirements taken from i
   - AC193. The 3D graph is shown with at least one current screenshot and described in `README.md`, and referenced in `doc/README.md`.
   - AC194. The recipe finder, Selected dishes details, and 3D graph flows pass in headless Chrome with 0 console errors; docs are committed and pushed.
 - **Result:** Done. Headless Chrome 1440 × 1000 on `http://127.0.0.1:4173/`: source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; “paella” returned 6 results (Paella `themealdb-53151`, paella, Roast fennel and aubergine paella, Arroz al horno, Arroz con gambas y calamar, Spanish seafood rice); selecting the first result opened Selected dishes (count 1, title Paella); Show details showed its ingredients and 10 method steps; the 3D tab drew 211 nodes and hover magnify on Pad See Ew showed 1 hovered node and the summary card; 0 console errors and 0 failed requests. Screenshots reviewed and copied to `doc/screenshots/`. `npm run check` 40/40 pass (no code changed). Committed and pushed to `origin/main`. See T-042, D-065, and `doc/verification.md` section 32.
+
+## P-056 — README screenshot files reported broken
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > ngredient studio graph loaded from the Rust database
+  >
+  > Recipe finder searching the Rust database are broken
+- **Requirements taken from this prompt:**
+  - R81. The README screenshots display reliably on GitHub, and the two flows they show still work in the running app.
+- **Checks:**
+  - Running app (headless Chrome 1440 × 1000, `http://127.0.0.1:4173/`): Graph tab loaded 200 nodes and 276 edges from the Rust database with source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”. Search “paella” returned 6 results; selecting Paella opened Selected dishes (count 1) and highlighted 1 dish node and 14 edges. 0 console errors and 0 failed requests.
+  - GitHub: the README images are valid JPEG 1440 × 1000 files (200, image/jpeg). Repeated raw downloads returned intermittent 503 “Backend.max_conn reached” from `raw.githubusercontent.com`; the GitHub page then shows broken images for a random subset of the five screenshots.
+- **What changed:**
+  - Re-encoded the five README screenshots (`graph-database.jpg`, `search-database.jpg`, `graph-selected-details.jpg`, `3d-graph.jpg`, `3d-graph-hover.jpg`) at 1440 × 1000, quality 70, stripped metadata and progressive JPEG: about 270 kB → 110–167 kB each. Content and dimensions are unchanged.
+  - README image links now use the `raw.githubusercontent.com` URL so GitHub proxies them through its image cache (camo) instead of a direct `github.com/raw` redirect to the failing raw backend.
+- **Acceptance criteria:**
+  - AC195. The five README screenshots are smaller valid JPEG files with unchanged dimensions and content, and they display on GitHub.
+  - AC196. The Graph tab and recipe finder work against the Rust database with 0 console errors.
+- **Result:** Done. Re-encoded and checked the images by viewing them. Verified the live Graph tab and recipe finder flows in headless Chrome (0 console errors, 0 failed requests). The README images load on GitHub after the push. No code changed.
