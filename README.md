@@ -2,11 +2,11 @@
 
 **Where foodies, chefs, and kitchens meet.** Foodienod is a web and mobile-ready prototype plus a custom Rust graph database for a world food catalog. The browser app turns 2 or more ingredients into a dish and connects foodies, chefs, and local kitchens. The Rust database stores ingredients, dishes, recipes, metadata, and real picture URLs with indexed O(log n) graph operations, WAL persistence, and a three-node quorum-replicated cluster.
 
-![Ingredient studio graph loaded from the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/graph-database.jpg)
+![Ingredient studio graph loaded from the Rust database](https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/graph-database.jpg)
 
-![Recipe finder searching the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/search-database.jpg)
+![Recipe finder searching the Rust database](https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/search-database.jpg)
 
-![Selected dishes window with recipe details over the graph](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/graph-selected-details.jpg)
+![Selected dishes window with recipe details over the graph](https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/graph-selected-details.jpg)
 
 ## What is in this version
 
@@ -24,11 +24,11 @@
 
 ### 3D graph tab (P-045, P-047 to P-053)
 
-![3D graph tab with dish plate models linked to ingredient spheres from the Rust database](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/3d-graph.jpg)
+![3D graph tab with dish plate models linked to ingredient spheres from the Rust database](https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/3d-graph.jpg)
 
 The **3D graph** tab draws the same live graph as plate models for dishes and spheres for ingredients on two shells, using an SVG pinhole projection (no WebGL). Drag a model to move it, or drag empty space to rotate the cloud. The view pad rotates, tilts, zooms, and resets. A single click only focuses or hovers. **Double-click** a dish model to add it to Selected dishes (its recipe opens in the window over the graph), or double-click an ingredient sphere to list the dishes that use it. Enter/Space on a focused model does the same, and arrow keys rotate the view. A selection swap keeps the hovered model, its magnify, and its card, so the view does not flash.
 
-![Hovering a 3D dish model scales it 1.5× and shows the summary card](https://raw.githubusercontent.com/wpoosanguansit/foodienod/main/doc/screenshots/3d-graph-hover.jpg)
+![Hovering a 3D dish model scales it 1.5× and shows the summary card](https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/3d-graph-hover.jpg)
 
 Hovering or focusing a model scales it 1.5×, brings it and its bold label to the front, and shows the summary card without selecting it.
 

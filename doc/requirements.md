@@ -1073,7 +1073,7 @@ This file records every user prompt in order, with the requirements taken from i
   - GitHub: the README images are valid JPEG 1440 × 1000 files (200, image/jpeg). Repeated raw downloads returned intermittent 503 “Backend.max_conn reached” from `raw.githubusercontent.com`; the GitHub page then shows broken images for a random subset of the five screenshots.
 - **What changed:**
   - Re-encoded the five README screenshots (`graph-database.jpg`, `search-database.jpg`, `graph-selected-details.jpg`, `3d-graph.jpg`, `3d-graph-hover.jpg`) at 1440 × 1000, quality 70, stripped metadata and progressive JPEG: about 270 kB → 110–167 kB each. Content and dimensions are unchanged.
-  - README image links now use the `raw.githubusercontent.com` URL so GitHub proxies them through its image cache (camo) instead of a direct `github.com/raw` redirect to the failing raw backend.
+  - README image links now use the jsDelivr GitHub CDN (`https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/...`), because `raw.githubusercontent.com` returned intermittent 503 errors. jsDelivr returned 200 image/jpeg for all five files on repeated requests.
 - **Acceptance criteria:**
   - AC195. The five README screenshots are smaller valid JPEG files with unchanged dimensions and content, and they display on GitHub.
   - AC196. The Graph tab and recipe finder work against the Rust database with 0 console errors.
