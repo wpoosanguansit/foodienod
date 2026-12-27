@@ -1018,3 +1018,21 @@ This file records every user prompt in order, with the requirements taken from i
   - AC187. A drag followed by a single click does not select; Enter on a focused 2D or 3D node still toggles the selection.
   - AC188. No flicker regression; `npm run check` and `npm run build` pass.
 - **Result:** Done. `clientEntry()` now follows a manifest change at once (checked by renaming the manifest entry: `/` switched to the new name, status 200, then back). Headless Chrome with real mouse input: 2D and 3D both select on two plain clicks (`clickCount` 1, no browser `dblclick`) and on a normal double-click; drag + single click selects nothing; Enter on a focused node selects in both tabs; 0 console errors. Flicker frame check still gives 0 blank frames, 0 lost hover, 0 changed view frames. `npm run check` 40/40 pass; `npm run build` passes.
+
+## P-054 — Bring the docs up to date with the 3D graph and push
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > please update the docs to be current on the 3d graph and push it
+- **Requirement taken from this prompt:**
+  - R79. The docs describe the 3D graph tab as it works now, and the update is pushed to GitHub.
+- **What changed:**
+  - Root `README.md` and `doc/README.md` now describe the current 3D graph: hover magnify (1.5×, bold 14 px label, summary card), single click only focuses or hovers, double-click selects a dish or focuses an ingredient (two clicks on the same node within 500 ms), free model drag with a 5 px threshold, view pad and arrow-key rotation, Enter/Space, and the pre-paint swap that keeps the hovered node so the view does not flash. Tracking lists P-045 and P-047 to P-053, SPA-01 to SPA-10.
+  - Index lines and counts are current: P-001 to P-054, R1–R79, T-001 to T-041, A-001 to A-080, D-001 to D-064, 85 CSV rows, 40/40 JS tests, and the htmx server-rendered UI instead of the removed Effect UI. The P-046 status no longer says 29 tests, and `doc/README.md` has one current 3D graph status line.
+  - D-060 points to D-063 for the click-pair change; D-064 records this docs baseline; A-075 no longer says Effect UI.
+  - No code changed.
+- **Acceptance criteria:**
+  - AC189. Root `README.md` and `doc/README.md` describe the 3D graph controls, hover magnify and card, double-click selection, and the no-flash swap as built.
+  - AC190. Index limits, test counts, CSV row count, and assumption/decision ranges match the current files.
+  - AC191. The docs commit is pushed to `origin/main`.
+- **Result:** Done. The docs were updated and checked against the 3D code in `src/client/main.js`, `server/render.js`, and `src/state.js`. `npm run check` 40/40 pass (no code changed). The commit was pushed to `origin/main`. See T-041, D-064, and `doc/verification.md` section 31.

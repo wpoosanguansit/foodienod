@@ -933,3 +933,11 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - Not checked: running the map UI in the iOS Simulator or on a device.
 
 **Not checked:** real phone browsers, Firefox/Safari, 1,000-car frame rate on low-end devices, MapLibre tile availability in offline mode, touch gestures in the native UIs.
+
+## 31. 3D graph docs sync (P-054, 2026-12-27)
+
+- Compared the 3D graph code (`src/client/main.js`, `server/render.js`, `src/state.js`) with `README.md`, `doc/README.md`, `doc/assumptions.md`, and `doc/decisions.md`; updated the 3D graph description and index counts.
+- CSV count: 84 data rows before this change (Done 61, Backlog 21, Blocked 2); 85 rows after adding SPA-11.
+- `npm run check`: 40/40 pass (no code changed).
+- `git push origin main`: pushed; `main` matches `origin/main`.
+- Not checked: nothing in the browser; this change touched docs only.
