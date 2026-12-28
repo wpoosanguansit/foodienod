@@ -1,14 +1,16 @@
 # Verification Record
 
-- **Date:** 2026-12-26 (updated after P-042)
+- **Date:** 2026-12-27 (updated after P-059; earlier sections keep their original dates)
 - **Environment:** macOS (darwin), Node v26.15.1, npm 11.21.3, Rust 1.100.1 / Cargo 1.100.1, Python 3.14.6, Lean 4.37.1, headless Google Chrome 159, Chrome DevTools Protocol for device emulation and scripted interaction.
-- **Local server:** `npm start` → `python3 -m http.server 4173 --bind 127.0.0.1` → HTTP 200 at `http://127.0.0.1:4173/`.
+- **Local server:** `npm start` builds and serves the Node htmx server on `http://127.0.0.1:4173/` (HTTP 200). Earlier browser checks ran `python3 -m http.server 4173 --bind 127.0.0.1` against the old static build.
 
 ## 1. Automated checks
 
 ### Syntax and unit tests — `npm run check`
 
-Result: **exit 0; 15 tests, 15 pass, 0 fail.**
+Result (P-059 run): **exit 0; 43 tests, 43 pass, 0 fail** (`tests/logic.test.js`, `tests/state.test.js`, `tests/map-web.test.ts`).
+
+Result at the first run (P-003): exit 0; 15 tests, 15 pass, 0 fail:
 
 ```text
 ✔ toggleId adds and removes an id without changing the input
@@ -45,7 +47,9 @@ The file checks these declarations:
 - `toggle_grows_by_at_most_one`
 - `search_results_satisfy_filter`
 
-See `proofs/README.md` for how each theorem maps to `src/logic.js` and where the formal model stops. `buildFlavourGraph` and `layoutFlavourGraph` are covered by unit tests; the force layout is not proved in Lean (assumption A-025). The display helpers `resolveSection`, `rankPopularDishes` (P-016), and `dishIngredientKeys` (P-022) are tested in JS only (assumption A-029).
+P-059 added the car popup toggle and fade model (web, Android, and iOS rules): `PopupState`, `PopupEvent`, `popupStep`, `autoAlpha`, `edgeAlpha`, `combinedAlpha`, `popupVisible`, and the theorems `click_other_opens`, `click_same_car_keeps_selection`, `click_selected_open_closes`, `click_selected_closed_reopens`, `programmatic_selection_opens`, `sync_same_selected_keeps_state`, `closed_popup_not_visible`, `autoAlpha_at_open`, `autoAlpha_zero_after_fade`, `autoAlpha_le_max`, `autoAlpha_antitone`, `edgeAlpha_le_max`, `combinedAlpha_le_auto`, `combinedAlpha_le_edge`, `combinedAlpha_zero_after_fade`, `combinedAlpha_full_at_open`, `reopened_popup_is_full_at_click`, and `popup_hides_after_five_seconds`.
+
+See `proofs/README.md` for how each theorem maps to `src/logic.js` and the car popup rules, and where the formal model stops. `buildFlavourGraph` and `layoutFlavourGraph` are covered by unit tests; the force layout is not proved in Lean (assumption A-025). The display helpers `resolveSection`, `rankPopularDishes` (P-016), and `dishIngredientKeys` (P-022) are tested in JS only (assumption A-029).
 
 ### PWA files and service-worker registration
 
@@ -220,6 +224,8 @@ Visual findings after the final layout tuning:
 - The Actions dropdown from P-021 was removed in P-023; the two menu screenshots were deleted.
 
 ## 5. Documentation checks
+
+(Recorded at P-036; the current record audit and counts are in section 38.)
 
 - `doc/requirements.md` has P-001 to P-036 in order with prompt quotes and R1–R52 mapped to status and evidence (R33 recorded as partial because P-023 removed the dropdown; R38, R44, R45 partial; R41 done for the local 3-node cluster; R48, R49 blocked by no running board or compute host; R50 done for database search; R51 done for mouse clicks on graph nodes; R52 done for the full graph and ingredient list).
 - `doc/thinking-log.md` has T-001 to T-023 in order.
@@ -882,6 +888,28 @@ Scripts: `/tmp/dblcheck.mjs` (single click, double-click 2D dish/ingredient, 3D 
 
 - Firefox, Safari, a real phone, and touch double-tap.
 
+## 28. Live car map component (P-051)
+
+**Shared data:** `node components/map/shared/generate-roads.mjs` → 67 roads, 646 points, 163.0 km over downtown San Francisco, bounds west −122.439847, east −122.389836, south 37.762651, north 37.804254 (clipped away from the bay shoreline and Mission Bay). Contract: 1,000 cars, 20 Hz, seed 20261227, speed 6–15 m/s, scale `[0.5, 1, 2, 4]`, OpenFreeMap style `https://tiles.openfreemap.org/styles/liberty`.
+
+**Board distribution:** pi03 wrote the web component and `#map` tab on branch `map/pi03-web`; pi10 wrote the iOS package on branch `map/pi10-ios`. Both boards committed but could not push (no HTTPS credential), so the Mac fetched each branch with `git bundle` over SSH. pi05 started the Android component, then stopped answering SSH/Tailscale during the run; the Mac implemented `components/map/mobile/android` from the shared contract.
+
+**Web (Effect-TS 4.2.2 + htmx + MapLibre GL JS 6.23.1 + OpenFreeMap):**
+- `npm install`; `npm run check` → 40/40 tests pass (31 existing + 9 map tests covering contract/roads, mulberry32, road picking, 1,000-car determinism, movement bounds over many ticks, respawn count, slow-frame clamp, speed bands, Effect runtime ticking/pause/stop, map state transitions, map tab shell render).
+- `npm run build` → passes; emits `assets/maplibre-gl-worker-*.mjs`, `assets/maplibre-gl.css`, `assets/map.css`. Fixes made on Mac: point MapLibre at the Vite worker asset with `setWorkerUrl(workerUrl)`; restart the Node server after a build so its cached manifest entry matches the new bundle.
+- Headless Chrome (real page `http://127.0.0.1:4173/#map`): tab active, panel visible, MapLibre canvas 852×601, OpenFreeMap tiles rendered, speed-colored car markers visible; `#map-canvas` telemetry ticks 83 → 102 → 121 over 2 s with the first car's latitude changing (37.791781 → 37.791654 → 37.791528); clicking Pause (htmx) set `data-paused="true"`, text “Paused”, tick stayed 121; Resume + 2×/4× changed speed and tick rate; selecting `car-0500` via the htmx form updated `data-selected` and the selected label; Follow set `data-follow="true"` and moved the camera to the blue selected car. 0 console errors and 0 failed resource loads. Screenshots reviewed: `/tmp/foodienod-map.png`, `/tmp/foodienod-map-follow.png`.
+
+**Android (Arrow-KT 2.0.0 + MapLibre Android SDK 11.8.0 + Compose):**
+- `./gradlew :map:testDebugUnitTest :map:assembleDebug` with JDK 27 and Android SDK 34 → BUILD SUCCESSFUL; 7/7 tests pass; `map/build/outputs/aar/map-debug.aar` built. Tests cover data loading, 1,000 ids, determinism, valid bounds, bounded movement, respawn count, slow-frame clamp, speed scaling, Arrow `Either` selection errors, and GeoJSON output.
+- Not checked: running the Compose map on an emulator or phone (no emulator/device run).
+
+**iOS (Bow 0.8.0 + MapLibre Native 6.31.0 + SwiftUI):**
+- `xcodebuild -scheme FoodienodMap-Package -destination 'platform=iOS Simulator,id=…iPhone 15' test` → **TEST SUCCEEDED**, 12/12 tests pass, iOS Simulator target builds the core and the MapLibre UI. Fixes made on Mac: replaced `Bundle.module` default arguments with overloads; marked throwing `MLNShape(data:encoding:)` calls with `try?`; split road summary expectations after regeneration.
+- `swift test` on macOS is not applicable because MapLibre's xcframework in the package has no macOS slice; use the iOS Simulator scheme or `swift build --target FoodienodMapCore`.
+- Not checked: running the map UI in the iOS Simulator or on a device.
+
+**Not checked:** real phone browsers, Firefox/Safari, 1,000-car frame rate on low-end devices, MapLibre tile availability in offline mode, touch gestures in the native UIs.
+
 ## 29. Graph flicker fix on node selection (P-052, 2026-12-27)
 
 Section 28 is reserved for the live car map (P-051) merge record.
@@ -912,28 +940,6 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - **Flicker frame check (`/tmp/flicker.mjs`):** still 0 blank 3D frames, 0 lost hover, 0 lost magnify, 0 changed 2D view frames; selection applied; 0 console errors.
 - Not checked: Firefox, Safari, touch double-tap, a real trackpad.
 
-## 28. Live car map component (P-051)
-
-**Shared data:** `node components/map/shared/generate-roads.mjs` → 67 roads, 646 points, 163.0 km over downtown San Francisco, bounds west −122.439847, east −122.389836, south 37.762651, north 37.804254 (clipped away from the bay shoreline and Mission Bay). Contract: 1,000 cars, 20 Hz, seed 20261227, speed 6–15 m/s, scale `[0.5, 1, 2, 4]`, OpenFreeMap style `https://tiles.openfreemap.org/styles/liberty`.
-
-**Board distribution:** pi03 wrote the web component and `#map` tab on branch `map/pi03-web`; pi10 wrote the iOS package on branch `map/pi10-ios`. Both boards committed but could not push (no HTTPS credential), so the Mac fetched each branch with `git bundle` over SSH. pi05 started the Android component, then stopped answering SSH/Tailscale during the run; the Mac implemented `components/map/mobile/android` from the shared contract.
-
-**Web (Effect-TS 4.2.2 + htmx + MapLibre GL JS 6.23.1 + OpenFreeMap):**
-- `npm install`; `npm run check` → 40/40 tests pass (31 existing + 9 map tests covering contract/roads, mulberry32, road picking, 1,000-car determinism, movement bounds over many ticks, respawn count, slow-frame clamp, speed bands, Effect runtime ticking/pause/stop, map state transitions, map tab shell render).
-- `npm run build` → passes; emits `assets/maplibre-gl-worker-*.mjs`, `assets/maplibre-gl.css`, `assets/map.css`. Fixes made on Mac: point MapLibre at the Vite worker asset with `setWorkerUrl(workerUrl)`; restart the Node server after a build so its cached manifest entry matches the new bundle.
-- Headless Chrome (real page `http://127.0.0.1:4173/#map`): tab active, panel visible, MapLibre canvas 852×601, OpenFreeMap tiles rendered, speed-colored car markers visible; `#map-canvas` telemetry ticks 83 → 102 → 121 over 2 s with the first car's latitude changing (37.791781 → 37.791654 → 37.791528); clicking Pause (htmx) set `data-paused="true"`, text “Paused”, tick stayed 121; Resume + 2×/4× changed speed and tick rate; selecting `car-0500` via the htmx form updated `data-selected` and the selected label; Follow set `data-follow="true"` and moved the camera to the blue selected car. 0 console errors and 0 failed resource loads. Screenshots reviewed: `/tmp/foodienod-map.png`, `/tmp/foodienod-map-follow.png`.
-
-**Android (Arrow-KT 2.0.0 + MapLibre Android SDK 11.8.0 + Compose):**
-- `./gradlew :map:testDebugUnitTest :map:assembleDebug` with JDK 27 and Android SDK 34 → BUILD SUCCESSFUL; 7/7 tests pass; `map/build/outputs/aar/map-debug.aar` built. Tests cover data loading, 1,000 ids, determinism, valid bounds, bounded movement, respawn count, slow-frame clamp, speed scaling, Arrow `Either` selection errors, and GeoJSON output.
-- Not checked: running the Compose map on an emulator or phone (no emulator/device run).
-
-**iOS (Bow 0.8.0 + MapLibre Native 6.31.0 + SwiftUI):**
-- `xcodebuild -scheme FoodienodMap-Package -destination 'platform=iOS Simulator,id=…iPhone 15' test` → **TEST SUCCEEDED**, 12/12 tests pass, iOS Simulator target builds the core and the MapLibre UI. Fixes made on Mac: replaced `Bundle.module` default arguments with overloads; marked throwing `MLNShape(data:encoding:)` calls with `try?`; split road summary expectations after regeneration.
-- `swift test` on macOS is not applicable because MapLibre's xcframework in the package has no macOS slice; use the iOS Simulator scheme or `swift build --target FoodienodMapCore`.
-- Not checked: running the map UI in the iOS Simulator or on a device.
-
-**Not checked:** real phone browsers, Firefox/Safari, 1,000-car frame rate on low-end devices, MapLibre tile availability in offline mode, touch gestures in the native UIs.
-
 ## 31. 3D graph docs sync (P-054, 2026-12-27)
 
 - Compared the 3D graph code (`src/client/main.js`, `server/render.js`, `src/state.js`) with `README.md`, `doc/README.md`, `doc/assumptions.md`, and `doc/decisions.md`; updated the 3D graph description and index counts.
@@ -954,16 +960,13 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - `npm run check`: 40/40 pass at the time of this docs change (no code changed). A later run failed the map test `one tick never moves a car more than one tick of distance` while unrelated `components/map` files were being changed by another worker; this docs change does not touch them.
 - Not checked: Firefox, Safari, and mobile screenshots.
 
-## 37. Simulators and browsers run; real roads, drivers, icons, spacing (P-054)
+## 33. README screenshots (P-056, 2026-12-27)
 
-- **Prompts (2026-12-27):** run the map in simulators and browsers; click a car to see the driver and self-reported destination; cars ran into buildings, not only on roads; replace the dot with a car icon; avoid collisions.
-- **Shared data:** `generate-roads.mjs` now builds `roads.json` from real OpenStreetMap streets (Overpass API): 613 roads, 4,914 points, 346.8 km. `generate-drivers.mjs` builds `drivers.json`: 1,000 profiles, 402 with a self-reported destination. Contract adds `minGapMeters: 7`. Files copied to Android and iOS resources.
-- **Web:** `npm run check` 43/43 pass; `npm run build` passes. Headless Chrome and Brave on `http://127.0.0.1:4173/#map`: ticks advanced (77 → 113), Pause/Resume and 2× worked, selecting `car-0500` showed driver Diego Reyes, map clicks selected `car-0372` (Chrome) and `car-0570` (Brave) with their drivers, destination pin and label rendered (Japantown Peace Plaza), 0 console errors and 0 log errors after adding the `Noto Sans Regular` font to the destination label. Screenshots: `/tmp/chrome-run4-map.png`, `/tmp/brave-run4-map-click.png`.
-- **Safari:** opened `http://127.0.0.1:4173/#map`; page URL and title confirmed with AppleScript. Runtime checks and screenshots were not possible: "Allow JavaScript from Apple Events" is off and screen capture is not permitted.
-- **Android (emulator Pixel_7_Pro_API_34):** `./gradlew :map:testDebugUnitTest` 9/9 pass; `:sample:assembleDebug` passes; sample APK installed and started. Screenshot shows 1,000 car icons on real streets plus card "Maya Chen · ★ 4.57 · 1069 trips · Black Ford Escape · Heading to Japantown Peace Plaza". `adb shell input tap 720 1100` selected `car-0219` and showed "Hana Garcia · ★ 4.94 · Heading to Coit Tower". Screenshots: `/tmp/android-map3.png`, `/tmp/android-map-tap.png`.
-- **iOS (Simulator iPhone 15, iOS 17):** `xcodebuild -scheme FoodienodMap-Package test` 14/14 pass; `Example/generate.sh` + `xcodebuild -scheme FoodienodMapExample build` passes; app installed and launched on the booted simulator. Screenshot shows car icons on real streets and card "Maya Chen ★ 4.57 · 1,069 trips · Black Ford Escape · Heading to Japantown Peace Plaza". Screenshot: `/tmp/ios-map3.png`.
-- **Automated checks for the new rules:** web, Android and iOS tests cover minimum 7 m gap on the same road and direction, separate lanes for opposite directions, driver data, destination data and destination GeoJSON.
-- **Not checked:** tapping the iOS simulator UI (no automated tap), Firefox, real phones, head-on collisions at street intersections (the gap rule covers cars on the same road and direction; crossing streets are not signal-controlled).
+- **Prompt:** “ngredient studio graph loaded from the Rust database” and “Recipe finder searching the Rust database” reported broken.
+- **Running app:** headless Chrome 1440 × 1000 on `http://127.0.0.1:4173/` (current build): Graph tab had 200 nodes and 276 edges, source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; search “paella” returned 6 results (Paella `themealdb-53151` first); selecting Paella opened Selected dishes (count 1) and highlighted 1 dish node and 14 edges; 0 console errors and 0 failed requests.
+- **README images:** all five files are valid JPEG 1440 × 1000. A GitHub page check in headless Chrome showed all five images with `naturalWidth` 1440 after loading. Repeated raw downloads returned intermittent 503 “Backend.max_conn reached” (for example `graph-database.jpg` 2 of 6 tries), which shows as broken images on a page load.
+- **Change:** re-encoded `graph-database.jpg` (272 kB → 167 kB), `search-database.jpg` (269 kB → 164 kB), `graph-selected-details.jpg` (185 kB → 111 kB), `3d-graph.jpg` (215 kB → 129 kB), `3d-graph-hover.jpg` (210 kB → 126 kB) with `magick -strip -interlace Plane -sampling-factor 4:2:0 -quality 70`; viewed the images to confirm content and labels are intact. README image links now use the jsDelivr GitHub CDN URL (`https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/...`): three requests per file all returned 200 image/jpeg with the right byte sizes (166541, 164386, 110599, 129378, 125889).
+- **Not checked:** live GitHub rendering after the push in a normal browser; no code changed, so no test suite run.
 
 ## 34. Zoom controls and car-following driver popup (P-054 follow-up, 2026-12-27)
 
@@ -973,14 +976,6 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - **iOS (Simulator iPhone 15, iOS 17):** floating + / − buttons at the top right (visible in the launch screenshot). A new Example UI test (`FoodienodMapExampleUITests.MapUITests.testTapCarSelectsCarAndShowsPopup`) launched the app, tapped map points until the selected car changed to `car-0340`, attached a screenshot and passed (1/1, 11.4 s); the screenshot shows the popup "Diego Martinez ★ 4.64 · Black Hyundai Ioniq · 176 trips · No destination reported" above the blue selected car. The popup is a subview of `MLNMapView` and is not exposed in the accessibility tree (the test checks selection instead). `FoodienodMap-Package` tests 14/14 pass; `generate.sh` + Example scheme test/build pass; `static-check.mjs` passes.
 - **Auto-fade rules:** on all three platforms the popup is anchored in screen space above the selected car; opacity stays 1 in the central area and ramps linearly to 0 over the last 80 px before the map edge. Web and iOS also update the fade on map pan/zoom while paused; Android polls the projection every 50 ms.
 - **Not checked:** iOS visual fade during a swipe (same edge-fade code as web/Android, not captured in the UI test), Firefox, real phones, head-on crossings at intersections.
-
-## 33. README screenshots (P-056, 2026-12-27)
-
-- **Prompt:** “ngredient studio graph loaded from the Rust database” and “Recipe finder searching the Rust database” reported broken.
-- **Running app:** headless Chrome 1440 × 1000 on `http://127.0.0.1:4173/` (current build): Graph tab had 200 nodes and 276 edges, source note “Rust database · 30 dishes and 170 ingredients shown · search all 8,771 dishes and 1,003 ingredients”; search “paella” returned 6 results (Paella `themealdb-53151` first); selecting Paella opened Selected dishes (count 1) and highlighted 1 dish node and 14 edges; 0 console errors and 0 failed requests.
-- **README images:** all five files are valid JPEG 1440 × 1000. A GitHub page check in headless Chrome showed all five images with `naturalWidth` 1440 after loading. Repeated raw downloads returned intermittent 503 “Backend.max_conn reached” (for example `graph-database.jpg` 2 of 6 tries), which shows as broken images on a page load.
-- **Change:** re-encoded `graph-database.jpg` (272 kB → 167 kB), `search-database.jpg` (269 kB → 164 kB), `graph-selected-details.jpg` (185 kB → 111 kB), `3d-graph.jpg` (215 kB → 129 kB), `3d-graph-hover.jpg` (210 kB → 126 kB) with `magick -strip -interlace Plane -sampling-factor 4:2:0 -quality 70`; viewed the images to confirm content and labels are intact. README image links now use the jsDelivr GitHub CDN URL (`https://cdn.jsdelivr.net/gh/wpoosanguansit/foodienod@main/doc/screenshots/...`): three requests per file all returned 200 image/jpeg with the right byte sizes (166541, 164386, 110599, 129378, 125889).
-- **Not checked:** live GitHub rendering after the push in a normal browser; no code changed, so no test suite run.
 
 ## 35. Car popup toggles on a second click (P-057, 2026-12-27)
 
@@ -1000,10 +995,22 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - **Parity:** all three platforms use the same rules: tap a car = popup opens at once at full opacity near the center; opacity = smaller of edge fade and `1 - elapsed / 5000`; tap another car = new car and a fresh 5 s fade; tap the selected car during the fade = popup closes at once; tap the selected car after it fades = popup opens again; the timer runs while the simulation is paused.
 - **Not checked:** iOS opacity values during the fade on screen (the UI test checks the popup visibility state and screenshots; the same `min(edge, auto)` formula is used), Firefox, real phones.
 
+## 37. Simulators and browsers run; real roads, drivers, icons, spacing (P-054)
+
+- **Prompts (2026-12-27):** run the map in simulators and browsers; click a car to see the driver and self-reported destination; cars ran into buildings, not only on roads; replace the dot with a car icon; avoid collisions.
+- **Shared data:** `generate-roads.mjs` now builds `roads.json` from real OpenStreetMap streets (Overpass API): 613 roads, 4,914 points, 346.8 km. `generate-drivers.mjs` builds `drivers.json`: 1,000 profiles, 402 with a self-reported destination. Contract adds `minGapMeters: 7`. Files copied to Android and iOS resources.
+- **Web:** `npm run check` 43/43 pass; `npm run build` passes. Headless Chrome and Brave on `http://127.0.0.1:4173/#map`: ticks advanced (77 → 113), Pause/Resume and 2× worked, selecting `car-0500` showed driver Diego Reyes, map clicks selected `car-0372` (Chrome) and `car-0570` (Brave) with their drivers, destination pin and label rendered (Japantown Peace Plaza), 0 console errors and 0 log errors after adding the `Noto Sans Regular` font to the destination label. Screenshots: `/tmp/chrome-run4-map.png`, `/tmp/brave-run4-map-click.png`.
+- **Safari:** opened `http://127.0.0.1:4173/#map`; page URL and title confirmed with AppleScript. Runtime checks and screenshots were not possible: "Allow JavaScript from Apple Events" is off and screen capture is not permitted.
+- **Android (emulator Pixel_7_Pro_API_34):** `./gradlew :map:testDebugUnitTest` 9/9 pass; `:sample:assembleDebug` passes; sample APK installed and started. Screenshot shows 1,000 car icons on real streets plus card "Maya Chen · ★ 4.57 · 1069 trips · Black Ford Escape · Heading to Japantown Peace Plaza". `adb shell input tap 720 1100` selected `car-0219` and showed "Hana Garcia · ★ 4.94 · Heading to Coit Tower". Screenshots: `/tmp/android-map3.png`, `/tmp/android-map-tap.png`.
+- **iOS (Simulator iPhone 15, iOS 17):** `xcodebuild -scheme FoodienodMap-Package test` 14/14 pass; `Example/generate.sh` + `xcodebuild -scheme FoodienodMapExample build` passes; app installed and launched on the booted simulator. Screenshot shows car icons on real streets and card "Maya Chen ★ 4.57 · 1,069 trips · Black Ford Escape · Heading to Japantown Peace Plaza". Screenshot: `/tmp/ios-map3.png`.
+- **Automated checks for the new rules:** web, Android and iOS tests cover minimum 7 m gap on the same road and direction, separate lanes for opposite directions, driver data, destination data and destination GeoJSON.
+- **Not checked:** tapping the iOS simulator UI (no automated tap), Firefox, real phones, head-on collisions at street intersections (the gap rule covers cars on the same road and direction; crossing streets are not signal-controlled).
+
 ## 38. Proof check of Lean and documentation (P-059, 2026-12-27)
 
 - **Prompt:** “please prove that everything is correct so far in both lean and documentation”.
 - **Commands:** `npm run check:all` exit 0. JS `node --test` 43 tests, 43 pass, 0 fail. `lean proofs/Foodienod.lean` exit 0 on Lean 4.37.1 (arm64-apple-darwin24.6.0); no errors or warnings printed. `cargo test` 20 passed, 0 failed.
-- **Record audit (Python):** requirements P 1–58 (58, no gaps), R 1–83 (83, no gaps); thinking log T 1–45; decisions D 1–68; assumptions A 1–82; CSV 89 rows (Done 66, Backlog 21, Blocked 2); plan steps 1–92 (now 93); verification sections 1–37 had one duplicate (two "31" headings).
-- **Fixes:** README `sw.js` v18 → v19 (3 places), `npm run check` description adds `tests/map-web.test.ts`, "85-row CSV" → "89-row CSV" with SPA-13/MAP-06/MAP-07 ranges; `doc/README.md` "sections 8–33" → "sections 8–37", P-051 web tests 40/40 → 43/43; `doc/task-plan.md` Done lane 64 → 66 (added MAP-06, MAP-07), total 87 → 89 rows; `doc/verification.md` duplicate "31. Simulators and browsers run..." → 37.
-- **Not checked:** Lean does not model Rust, browser DOM, or CSS; those stay on Rust tests and browser checks. Docs were re-read as text, not rendered on GitHub.
+- **Lean popup proofs added:** before P-059 the Lean file covered only `src/logic.js` rules. It now also models the P-057/P-058 popup rules shared by web, Android, and iOS: `PopupState`, `PopupEvent`, `popupStep`, `popupFadeMs`, `edgeAlpha`, `autoAlpha`, `combinedAlpha`, and `popupVisible`, with 18 theorems. They prove: a click on another car selects it and opens its popup; a second click on the selected car closes the popup and keeps the selection; a click after the fade reopens it with a full-opacity popup and a new timer; an explicit programmatic selection opens the popup; a web sync for the same selected car keeps a closed popup closed; a closed popup is not visible; the auto fade starts at 5000/5000 and is 0 at 5 s, never above full, and never increases with time; the edge fade is at most 80/80; combined opacity is the smaller of the edge fade and the auto fade, is 0 after 5 s, and is full at open when the car is at least 120 px from the edge; and the popup is not visible once 5 s have passed since it opened. `proofs/README.md` maps each theorem to the code and to the browser, emulator, and UI checks; A-083 records that timers, frames, DOM, MapLibre placement, hit testing, and the car simulation are not in the Lean model.
+- **Record audit:** requirements P 1–59 (59, no gaps), R 1–85 (85, no gaps); thinking log T 1–46 (46); decisions D 1–69 (69); assumptions A 1–83 (83); CSV 90 rows (Done 67, Backlog 21, Blocked 2); plan steps 1–93; verification sections 1–38 in ascending order with unique numbers (the map simulator run is now section 37; the earlier duplicate heading 31 is gone).
+- **Fixes:** README `sw.js` v18 → v19 (3 places), `npm run check` description adds `tests/map-web.test.ts`, "85-row CSV" → "89-row CSV" with task ranges (now 90 data rows), assumptions A-082 → A-083, popup proof note; `doc/README.md` "sections 8–33" → "sections 8–38", P-051 web tests 40/40 → 43/43, P-046 40 → 43 tests and `sw.js` v18 → v19, A-082 → A-083, popup and proof status; `doc/task-plan.md` Done lane 64 → 67 (added MAP-06 to MAP-07 and SPA-14), total 87 → 90 rows; `components/map/shared/README.md` adds the popup toggle and 5-second fade rules; `components/map/README.md` points at sections 28 and 34–38. Earlier dated entries stay as written at their date.
+- **Not checked:** Lean does not model Rust, browser DOM, CSS, timers, map placement, or the car simulation; those stay on Rust tests and browser/emulator/UI checks. Docs were re-read as text, not rendered on GitHub.

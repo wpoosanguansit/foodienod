@@ -104,3 +104,12 @@ equirectangular metres; local metres are enough: `dx = dLng * 111320 * cos(midLa
   rating, trips) and the self-reported destination when there is one, in a popup
   that follows the car and fades as it nears the edge of the map. A purple pin
   marks the selected driver's destination on the map.
+- The popup opens at once on a click and fades linearly to 0 over 5 seconds if
+  no car is clicked again: opacity is `min(edgeAlpha, 1 - elapsed / 5000)`,
+  where `edgeAlpha` fades over the last 80 px before the map edge. Clicking the
+  selected car again closes the popup at once and keeps that car selected;
+  clicking another car opens that car's popup with a fresh 5-second fade;
+  clicking the selected car after the fade opens it again. The timer runs while
+  the simulation is paused. Web (`map-view.ts`), Android (`CarMapController.kt`),
+  and iOS (`FoodienodMapController.swift`) use the same rules; the Lean model in
+  `proofs/Foodienod.lean` proves the toggle and fade bounds.

@@ -142,3 +142,9 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | ID | Assumption | Why | If wrong |
 | --- | --- | --- | --- |
 | A-082 | “fade out in 5 secs if nothing else is click” means the popup fades linearly from full opacity to 0 over 5 seconds starting when it opens, and only a click on a car restarts the timer. | The prompt names 5 seconds and a click condition; a linear 5-second fade matches the existing gradual edge fade. | If the popup should stay fully visible for 5 s and then fade, add a 5 s hold before the 5 s fade in the shared popup fade helpers. |
+
+## Assumption tied to P-059 (proof check)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-083 | The Lean popup model (`PopupState`, `popupStep`, `autoAlpha`, `edgeAlpha`, `combinedAlpha`) follows the rules written in the web, Android, and iOS map code, using natural numbers scaled by 5000 and 80 instead of floating-point time and pixels. Lean does not model the DOM, timers, animation frames, MapLibre popup placement, touch hit testing, or the car simulation. | The popup rules are small and pure, so they can be proved once for all three platforms; timers and rendering are covered by the browser, emulator, and UI checks in `doc/verification.md` sections 34–36. | If the popup constants or click rules change, update the Lean model and re-run `npm run proof`; if formal timer or geometry proofs are needed, a larger model and Mathlib would be required. |

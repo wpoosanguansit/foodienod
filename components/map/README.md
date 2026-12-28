@@ -65,9 +65,11 @@ xcodebuild -scheme FoodienodMap-Package \
 
 ## Checks and records
 
-Results and limits are in `doc/verification.md` section 28. The plan and work
-distribution are in `doc/map-plan.md`; requirements P-051 and decisions D-061
-record the scope.
+Results and limits are in `doc/verification.md` sections 28 and 34–36; the Lean
+proofs for the popup toggle and 5-second fade are mapped in `proofs/README.md`
+(verification section 38). The plan and work distribution are in
+`doc/map-plan.md`; requirements P-051, P-057, P-058, decisions D-061, D-067,
+D-068, and assumption A-083 record the scope.
 
 Keep the copies of `contract.json`, `roads.json`, and `drivers.json` inside
 the mobile resources in step with `shared/` after running the generators.
