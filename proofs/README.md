@@ -2,16 +2,25 @@
 
 `Foodienod.lean` is a Lean 4 model (Lean 4.37.1, no Mathlib) of the pure rules
 in `src/logic.js`, `src/state.js`, `src/view-helpers.js`, the shared car map
-contract and simulation rules, and the car popup toggle and fade rules shared
-by the web, Android, and iOS maps. Run it with:
+contract and simulation rules, the layout branch and clamp, and the car popup
+toggle and fade rules shared by the web, Android, and iOS maps. `SeedData.lean`
+is generated from the live seed data in `src/` by `scripts/lean-data.mjs` and
+proves the seed recipe and starter pairing invariants. Run the proofs with:
 
 ```bash
 npm run proof
 # or
+node scripts/lean-data.mjs
+lean proofs/SeedData.lean
 lean proofs/Foodienod.lean
+node scripts/check-proof-map.mjs
 ```
 
-The file has 224 theorems and compiles with no errors or warnings.
+The proofs have 252 theorems (246 in `Foodienod.lean` and 6 in `SeedData.lean`)
+and compile with no errors or warnings. `npm run proof` regenerates
+`SeedData.lean`, checks both Lean files, and checks this map. `npm run build`
+runs `npm run proof` first, so the build stops with a non-zero exit when Lean
+or the proof map fails.
 
 ## What is proved
 
@@ -19,7 +28,7 @@ The file has 224 theorems and compiles with no errors or warnings.
 | --- | --- | --- | --- |
 | `findDishMatches` | `Dish`, `MatchEntry`, `dishMatches`, `findMatches`, `insertEntry`, `sortEntries`, `findSorted`, `OrderedByMissing` | `match_has_valid_size`, `match_uses_every_pick`, `four_picks_can_match`, `no_match_under_two`, `findMatches_too_few`, `findMatches_entry_in_dishes`, `findMatches_valid`, `findMatches_has_valid_size`, `findMatches_uses_every_pick`, `findMatches_matched_length`, `findMatches_complete`, `insertEntry_mem`, `insertEntry_ordered`, `sortEntries_ordered`, `sortEntries_mem`, `findSorted_ordered`, `findSorted_mem`, `findSorted_valid`, `findSorted_complete`, `starter_pairing_finds_dish` | “findDishMatches requires at least 2 picks and uses every pick”, starter pairing test |
 | `sanitizeIds` | `addUniqueEnd`, `sanitizeStep`, `sanitize` | `addUniqueEnd_mem`, `addUniqueEnd_nodup`, `addUniqueEnd_length_le`, `filter_nodup`, `map_nodup`, `sanitize_foldl_aux`, `sanitize_members_are_original_and_allowed`, `sanitize_nodup`, `sanitize_subset_allowed`, `sanitize_foldl_length_le`, `sanitize_does_not_grow` | “sanitizeIds keeps only known, unique ids” |
-| `normalizeIngredient` | `lowerChar`, `isSpaceC`, `isAllowedC`, `sanitizeChar`, `collapseSpaces`, `dropWhileC`, `trimTail`, `trimEnds`, `cleanChars`, `endsWith`, `aliases`, `lookupAlias`, `stripPlural`, `normalize` | `length_dropWhileC_le`, `length_trimTail_le`, `length_trimEnds_le`, `length_collapseSpaces_le`, `length_cleanChars_le`, `isAllowedC_sanitizeChar`, `normalize_tomatoes`, `normalize_black_beans`, `normalize_ramen_noodles`, `normalize_peaches_punctuation`, `normalize_couscous`, `normalize_empty`, `normalize_chillies`, `normalize_ies_plural`, `normalize_keeps_ss`, `normalize_keeps_us`, `normalize_basil` | “normalizeIngredient lowercases, trims, maps aliases, and strips plurals” |
+| `normalizeIngredient` | `lowerChar`, `isSpaceC`, `isAllowedC`, `sanitizeChar`, `collapseSpaces`, `dropWhileC`, `trimTail`, `trimEnds`, `cleanTextField`, `cleanChars`, `endsWith`, `aliases`, `lookupAlias`, `stripPlural`, `normalize` | `length_dropWhileC_le`, `length_trimTail_le`, `length_trimEnds_le`, `length_collapseSpaces_le`, `cleanTextField_length_le`, `cleanTextField_length_le_input`, `length_cleanChars_le`, `cleanChars_length_le_60`, `isAllowedC_sanitizeChar`, `mem_of_find?_eq_some`, `lookupAlias_length_le`, `stripPlural_length_le`, `normalize_length_le_60`, `normalize_tomatoes`, `normalize_black_beans`, `normalize_ramen_noodles`, `normalize_peaches_punctuation`, `normalize_couscous`, `normalize_empty`, `normalize_chillies`, `normalize_ies_plural`, `normalize_keeps_ss`, `normalize_keeps_us`, `normalize_basil`, `cleanTextField_limit_example`, `cleanTextField_trim_after_limit`, `normalize_clamps_length` | “normalizeIngredient lowercases, trims, maps aliases, and strips plurals” |
 | `cleanText` (length limit) | `clamp n xs = xs.take n` | `clamp_respects_limit` | “text helpers trim, limit, and capitalize safely” |
 | `titleCase` | `titleCaseChars` (take 60, upper-case each character) | `titleCaseChars_limit`, `titleCaseChars_keeps_length` | “text helpers trim, limit, and capitalize safely” |
 | `truncateLabel` | `truncateLabel`, `trimTail` | `truncateLabel_length_le`, `truncateLabel_short` | “text helpers trim, limit, and capitalize safely” |
@@ -28,7 +37,7 @@ The file has 224 theorems and compiles with no errors or warnings.
 | `pluralize` | `pluralizeText` | `pluralize_one`, `pluralize_many` | “text helpers trim, limit, and capitalize safely” |
 | `toggleId` | `toggle id xs` | `toggle_grows_by_at_most_one`, `toggle_removes_when_present`, `toggle_adds_when_absent`, `toggle_mem_iff`, `toggle_preserves_nodup`, `toggle_twice_mem_iff` | “toggleId adds and removes an id without changing the input” |
 | `dishIngredientKeys` deduplication | `dedupKeys`, `dishKeys` | `foldl_addUniqueEnd_mem`, `dedupKeys_mem`, `foldl_addUniqueEnd_nodup`, `dedupKeys_nodup`, `foldl_addUniqueEnd_length_le`, `dedupKeys_length_le`, `dishKeys_nodup`, `dishKeys_mem`, `dishKeys_are_normalized_unique` | “dishIngredientKeys returns normalized unique keys for a dish” |
-| `buildFlavourGraph` edges | `buildEdges`, `ValidDishes`, `allKeys`, `countKeys` | `buildEdges_dish_mem`, `buildEdges_nodup`, `buildEdges_source_mem`, `buildEdges_target_mem`, `buildEdges_endpoints_registered`, `buildEdges_length` | “buildFlavourGraph links every sample dish and ingredient” |
+| `buildFlavourGraph` edges and nodes | `buildEdges`, `ValidDishes`, `allKeys`, `countKeys`, `dishNodeIds`, `ingredientNodeIds` | `buildEdges_dish_mem`, `buildEdges_nodup`, `buildEdges_source_mem`, `buildEdges_target_mem`, `buildEdges_endpoints_registered`, `buildEdges_length`, `dishNodeIds_length`, `allKeys_mem_has_edge`, `ingredientNode_has_edge`, `dishNode_has_edge`, `buildEdges_nodes_registered` | “buildFlavourGraph links every sample dish and ingredient” |
 | `searchDishes` filter | `search`, `tokenMatch`, `searchTokens`, `searchQuery` | `search_results_satisfy_filter`, `search_does_not_grow`, `search_keeps_nodup`, `searchTokens_tokens_present`, `searchTokens_complete`, `searchTokens_rejects_missing_token`, `searchTokens_empty_tokens`, `searchTokens_does_not_grow`, `searchQuery_empty_tokens`, `searchQuery_tokens_present`, `searchQuery_does_not_grow` | “searchDishes finds names, countries, and ingredients” |
 | `searchDishes` score order | `matchBaseScore`, `relevanceScore` | `matchBaseScore_exact`, `matchBaseScore_pref`, `matchBaseScore_contains`, `matchBaseScore_none`, `matchBaseScore_le_hundred`, `matchBaseScore_ordered`, `relevanceScore_hits_monotone`, `relevanceScore_exact_at_least_other` | “searchDishes finds names, countries, and ingredients” |
 | `rankPopularDishes` | `FeedItem`, `itemScore`, `sumTarget`, `RankedDish`, `insertRanked`, `sortRanked`, `keepPositive`, `rankDishes`, `Descending` | `itemScore_supported`, `itemScore_unsupported`, `sumTarget_empty`, `sumTarget_same`, `sumTarget_other`, `insertRanked_mem`, `insertRanked_descending`, `sortRanked_descending`, `sortRanked_mem`, `keepPositive_mem`, `mem_take`, `take_pairwise`, `rankDishes_descending`, `rankDishes_positive`, `rankDishes_length_le` | “rankPopularDishes ranks by current feed activity and local support” |
@@ -36,6 +45,8 @@ The file has 224 theorems and compiles with no errors or warnings.
 | `parseStepLines` | `parseSteps` | `parseSteps_no_empty_line`, `parseSteps_from_input`, `parseSteps_does_not_grow` | “recipe line parsing keeps labels, amounts, and steps” |
 | `parseIngredientLines` | `ParsedIngredient`, `parseIngredients` | `parseIngredients_nonempty`, `parseIngredients_does_not_grow`, `parseIngredients_fields_from_input` | “recipe line parsing keeps labels, amounts, and steps” |
 | `moveSpatialNode` edge clamp | `clampTo` | `clampTo_bounds` | “moveSpatialNode moves a node freely and stops at the view edge” |
+| Layout branch and clamp | `compactLayout`, `LayoutMode`, `layoutMode`, `clampInset` | `compact_phone`, `compact_desktop`, `layoutMode_empty`, `layoutMode_dense`, `layoutMode_force`, `layoutMode_cases`, `clampInset_bounds` | “layoutFlavourGraph is deterministic and keeps nodes inside the stage”, “layoutFlavourGraph uses the dense layout for the full database graph” |
+| Seed data (P-062) | `SeedData.lean`: `SeedDish`, `dishes`, `pairings`, `dishMatches` | `seed_dishes_at_least_ten`, `seed_dish_ids_unique`, `seed_dishes_complete`, `seed_dish_keys_unique`, `seed_dish_keys_present`, `every_starter_pairing_has_dish` | “seed recipes carry complete detail for every dish”, “every starter pairing has at least one real dish”, “buildFlavourGraph links every sample dish and ingredient” |
 | Picker order (`state.js`) | `pickerAll` | `picker_selected_present`, `picker_rest_present`, `picker_selected_and_rest_disjoint`, `picker_nodup` | Picker tests in `tests/state.test.js` |
 | Recipe validation | `RecipeDraft`, `AcceptableRecipe` | `acceptable_recipe_has_name_country_story`, `acceptable_recipe_has_two_ingredients`, `acceptable_recipe_has_three_steps` | “recipe submission validates” tests |
 | Local feed rules | `submitPost`, `feedTop4` | `submitPost_valid_caps_feed`, `submitPost_invalid_keeps_feed`, `feedTop4_length_le` | “community feed keeps local posts” and “local feed shows up to four items” tests |
@@ -48,7 +59,7 @@ The file has 224 theorems and compiles with no errors or warnings.
 | Minimum gap on one road | `Gapped`, `enforceDown`, `GappedUp`, `reflect`, `enforceUp` | `min_gap_step`, `enforceDown_gapped_some`, `enforceDown_gapped`, `reflect_reflect`, `enforceDown_all_le`, `gapped_reflect_up`, `reflect_all_le`, `enforceDown_all_le_of_none`, `enforceUp_gapped` | 7 m spacing and opposite-lane tests |
 | Weighted road picking | `pickIdx` | `pickIdx_eq_length_of_all_lt`, `pickIdx_sound` | Road choice tests |
 | Car popup toggle (P-057) | `PopupState`, `PopupEvent`, `popupStep` | `click_other_opens`, `click_same_car_keeps_selection`, `click_selected_visible_closes`, `click_selected_open_closes`, `click_selected_closed_reopens`, `click_selected_after_fade_reopens`, `programmatic_selection_opens`, `sync_same_selected_keeps_state`, `sync_other_selected_opens`, `closed_popup_not_visible`, `click_other_resets_timer`, `click_selected_open_hides_popup`, `popup_visible_at_open`, `click_close_then_reopen` | Browser checks on web and Android, iOS UI test (verification sections 35–36) |
-| Car popup fade (P-058) | `popupFadeMs`, `edgeAlpha`, `autoAlpha`, `combinedAlpha`, `popupVisible` | `autoAlpha_at_open`, `autoAlpha_zero_after_fade`, `autoAlpha_pos_iff`, `autoAlpha_eq_sub`, `autoAlpha_step`, `autoAlpha_le_max`, `autoAlpha_antitone`, `autoAlpha_positive_before_fade`, `autoAlpha_at_one_three_five_six_seconds`, `edgeAlpha_le_max`, `edgeAlpha_monotone`, `edgeAlpha_antitone`, `edgeAlpha_zero_of_le`, `edgeAlpha_full_of_ge`, `edgeAlpha_zero_iff`, `edgeAlpha_at_forty`, `edgeAlpha_saturates`, `combinedAlpha_le_auto`, `combinedAlpha_le_edge`, `combinedAlpha_le_max`, `combinedAlpha_zero_after_fade`, `combinedAlpha_full_at_open`, `combinedAlpha_zero_iff`, `combinedAlpha_monotone_edge`, `combinedAlpha_antitone_elapsed`, `combinedAlpha_antitone_edge`, `reopened_popup_is_full_at_click`, `popup_hides_after_five_seconds`, `popupVisible_iff`, `popupVisible_time_iff`, `click_selected_faded_reopens_full` | Opacity readings in Chrome and Brave (section 36); no JS unit test for the popup state machine |
+| Car popup fade (P-058) | `popupFadeMs`, `edgeAlpha`, `autoAlpha`, `combinedAlpha`, `popupVisible` | `autoAlpha_at_open`, `autoAlpha_zero_after_fade`, `autoAlpha_pos_iff`, `autoAlpha_zero_iff`, `autoAlpha_eq_sub`, `autoAlpha_step`, `autoAlpha_le_max`, `autoAlpha_antitone`, `autoAlpha_positive_before_fade`, `autoAlpha_at_one_three_five_six_seconds`, `edgeAlpha_le_max`, `edgeAlpha_monotone`, `edgeAlpha_antitone`, `edgeAlpha_zero_of_le`, `edgeAlpha_full_of_ge`, `edgeAlpha_zero_iff`, `edgeAlpha_at_forty`, `edgeAlpha_saturates`, `combinedAlpha_le_auto`, `combinedAlpha_le_edge`, `combinedAlpha_le_max`, `combinedAlpha_zero_after_fade`, `combinedAlpha_full_at_open`, `combinedAlpha_zero_iff`, `combinedAlpha_monotone_edge`, `combinedAlpha_antitone_elapsed`, `combinedAlpha_antitone_edge`, `reopened_popup_is_full_at_click`, `popup_hides_after_five_seconds`, `popupVisible_iff`, `popupVisible_time_iff`, `click_selected_faded_reopens_full` | Opacity readings in Chrome and Brave (section 36); no JS unit test for the popup state machine |
 
 The popup model matches the rules in `components/map/web/map-view.ts`,
 `components/map/mobile/android/.../CarMapController.kt`, and
@@ -70,13 +81,26 @@ are not allowed, drops duplicates, and never grows the input. The sanitize
 model matches the JS rule `typeof id === 'string' && allowed.has(id)` because
 the type of the id is fixed by the Lean type.
 
-The normalization model works on `List Char`: it lowercases ASCII letters,
-turns disallowed characters into spaces, collapses spaces, trims both ends,
-looks up aliases, and applies the `ies` and `s` plural rules. The concrete
-examples `normalize_*` match the ASCII cases in `tests/logic.test.js`. The
-`truncateLabel` model takes at most `maxLen` characters and appends `…` when it
-cuts, with the trailing trim on the prefix. The `esc` model expands the five
-special characters and never shortens the text.
+The normalization model works on `List Char`: it cleans the text with the
+60-character limit and trim, lowercases ASCII letters, turns disallowed
+characters into spaces, collapses spaces, trims both ends, looks up aliases,
+and applies the `ies` and `s` plural rules. It also proves the normalized text
+stays at most 60 characters long. The concrete examples `normalize_*` match the
+ASCII cases in `tests/logic.test.js`. The `truncateLabel` model takes at most
+`maxLen` characters and appends `…` when it cuts, with the trailing trim on the
+prefix. The `esc` model expands the five special characters and never shortens
+the text.
+
+The graph node model proves every edge joins a registered ingredient node and
+a registered dish node, every ingredient node has at least one edge, and every
+dish with at least one key has at least one edge. `SeedData.lean` is generated
+from the live seed data before Lean runs: it proves every seed dish has a
+country, origin, story, at least 2 ingredients, and at least 3 steps; dish ids
+are unique; dish keys are unique and present (at least 2); there are at least
+10 dishes; and every starter pairing has at least 2 keys and matches a real
+dish. The layout model proves the compact threshold, the empty/dense/force
+branch choice, and the final inset clamp bounds; it does not prove the
+floating-point force or grid steps.
 
 The car map models use natural numbers, integers, and lists: speed bands have
 the expected thresholds and are monotone; car ids round-trip and reject `0` or
@@ -94,10 +118,9 @@ list.
 These helpers have concrete unit tests in `tests/logic.test.js` but are not
 fully modelled in Lean:
 
-- `normalizeIngredient`: the regex whitespace and Unicode handling and the
-  exact 60-character `cleanText` step before punctuation cleanup are tested in
-  JS; the Lean model covers ASCII case, allowed characters, space collapse and
-  trim, aliases, and plural branches.
+- `normalizeIngredient`: the regex whitespace and Unicode handling are tested
+  in JS; the Lean model covers the 60-character clean step, ASCII case, allowed
+  characters, space collapse and trim, aliases, and plural branches.
 - `searchDishes`: the exact substring matching and ranking score formula are
   modelled as abstract booleans and hit counts; the string search itself is
   tested in JS.
@@ -110,15 +133,16 @@ fully modelled in Lean:
   and the five character escapes are modelled; HTML parsing and full XSS
   resistance are not.
 - `buildFlavourGraph`: node fields, labels, emoji choice, and catalog lookup
-  are not modelled; only the edge list uniqueness and endpoints are proved.
-- `layoutFlavourGraph`: deterministic force layout, bounds, and compact mode.
-  The layout algorithm itself is not proved in Lean (assumption A-025).
+  are not modelled; the edge list uniqueness, endpoints, and node registration
+  are proved.
+- `layoutFlavourGraph`: the deterministic force and grid layout algorithm and
+  the fitted spread step are not proved in Lean (assumption A-025); the branch
+  choice, compact threshold, and final clamp bounds are proved.
 - `rankPopularDishes`: the tie-break by dish name and id is tested in JS; the
   Lean model proves positive scores, descending order, and the limit.
-- Data invariants: every starter pairing matches a real dish; every seed
-  recipe has country, origin, story, at least 2 ingredients, and at least 3
-  steps. The Lean `AcceptableRecipe` predicate covers the shape, not the seed
-  data itself.
+- Seed data: the recipe fields, ids, ingredient keys, and starter pairing
+  matches are proved against the live generated seed data in `SeedData.lean`;
+  the generator and normalization examples are still the bridge from JS.
 - Car map simulation: road geometry and the weighted road table, lanes,
   drivers, destination data, the 1,000-car deterministic integration, map
   projection to screen space, and the Effect/Arrow-KT/Bow runtimes are tested
@@ -138,5 +162,5 @@ fully modelled in Lean:
 
 Those parts are checked by the headless Chrome/Brave runs, the Android emulator
 run, the iOS UI test, and the screenshots in `doc/verification.md`. The scope
-choice is recorded as assumptions A-014, A-015, A-083, A-084, and A-085 in
-`doc/assumptions.md`.
+choice is recorded as assumptions A-014, A-015, A-083, A-084, A-085, and A-086
+in `doc/assumptions.md`.

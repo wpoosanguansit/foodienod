@@ -598,6 +598,64 @@ theorem clampTo_bounds (lo hi x : Nat) (h : lo ≤ hi) :
     exact ⟨h, Nat.le_max_left lo x⟩
   · exact Nat.min_le_left hi (max lo x)
 
+/-! ## Layout branch and bounds -/
+
+/-- Compact layout threshold used by `layoutFlavourGraph`. -/
+def compactLayout (w : Nat) : Bool := w < 600
+
+theorem compact_phone : compactLayout 390 = true := by decide
+
+theorem compact_desktop : compactLayout 1200 = false := by decide
+
+/-- Layout branch chosen for a node count: empty, dense ellipse, or force. -/
+inductive LayoutMode where
+  | empty
+  | dense
+  | force
+  deriving Repr, DecidableEq
+
+def layoutMode (count : Nat) : LayoutMode :=
+  if count = 0 then .empty else if 320 < count then .dense else .force
+
+theorem layoutMode_empty (count : Nat) (h : count = 0) :
+    layoutMode count = .empty := by
+  unfold layoutMode
+  simp [h]
+
+theorem layoutMode_dense (count : Nat) (h : 320 < count) :
+    layoutMode count = .dense := by
+  unfold layoutMode
+  have hnz : count ≠ 0 := by omega
+  simp [hnz, h]
+
+theorem layoutMode_force (count : Nat) (h0 : count ≠ 0) (h1 : ¬ 320 < count) :
+    layoutMode count = .force := by
+  unfold layoutMode
+  simp [h0, h1]
+
+theorem layoutMode_cases (count : Nat) :
+    layoutMode count = .empty ∨ layoutMode count = .dense ∨ layoutMode count = .force := by
+  unfold layoutMode
+  by_cases h0 : count = 0
+  · simp [h0]
+  · by_cases h1 : 320 < count
+    · simp [h0, h1]
+    · simp [h0, h1]
+
+/-- Final layout clamp used for each node in both layouts. -/
+def clampInset (padding radius total x : Nat) : Nat :=
+  min (total - padding - radius) (max (padding + radius) x)
+
+theorem clampInset_bounds (padding radius total x : Nat)
+    (h : padding + radius ≤ total - padding - radius) :
+    padding + radius ≤ clampInset padding radius total x ∧
+    clampInset padding radius total x ≤ total - padding - radius := by
+  unfold clampInset
+  constructor
+  · rw [Nat.le_min]
+    exact ⟨h, Nat.le_max_left _ _⟩
+  · exact Nat.min_le_left _ _
+
 /-! ## Duplicate-free keys -/
 
 /-- Model of `dishIngredientKeys` deduplication: keep the first occurrence. -/
@@ -769,6 +827,78 @@ theorem buildEdges_length (dishes : List (Nat × List Nat)) :
   | cons pair rest ih =>
       obtain ⟨dishId, keys⟩ := pair
       simp [buildEdges, countKeys, List.length_append, List.length_map, ih]
+
+/-- Dish node ids shown by `buildFlavourGraph`. -/
+def dishNodeIds (dishes : List (Nat × List Nat)) : List Nat :=
+  dishes.map (fun dish => dish.1)
+
+/-- Ingredient node keys shown by `buildFlavourGraph`. -/
+def ingredientNodeIds (dishes : List (Nat × List Nat)) : List Nat :=
+  dedupKeys (allKeys dishes)
+
+theorem dishNodeIds_length (dishes : List (Nat × List Nat)) :
+    (dishNodeIds dishes).length = dishes.length := by
+  unfold dishNodeIds
+  rw [List.length_map]
+
+/-- Every ingredient key appears as the source of at least one edge. -/
+theorem allKeys_mem_has_edge : ∀ {dishes : List (Nat × List Nat)} {key : Nat},
+    key ∈ allKeys dishes → ∃ edge ∈ buildEdges dishes, edge.1 = key := by
+  intro dishes
+  induction dishes with
+  | nil =>
+      intro key hkey
+      simp [allKeys] at hkey
+  | cons pair rest ih =>
+      intro key hkey
+      obtain ⟨dishId, keys⟩ := pair
+      simp only [allKeys, List.mem_append] at hkey
+      cases hkey with
+      | inl hkeys =>
+          refine ⟨(key, dishId), ?_, rfl⟩
+          simp only [buildEdges, List.mem_append]
+          exact Or.inl (List.mem_map.mpr ⟨key, hkeys, rfl⟩)
+      | inr hrest =>
+          obtain ⟨edge, hedge, hfirst⟩ := ih hrest
+          exact ⟨edge, by simp [buildEdges, hedge], hfirst⟩
+
+/-- Every ingredient node has at least one edge to a dish. -/
+theorem ingredientNode_has_edge {dishes : List (Nat × List Nat)} {key : Nat}
+    (hkey : key ∈ ingredientNodeIds dishes) :
+    ∃ edge ∈ buildEdges dishes, edge.1 = key :=
+  allKeys_mem_has_edge ((dedupKeys_mem key (allKeys dishes)).mp hkey)
+
+/-- Every dish with at least one key has at least one edge from an ingredient. -/
+theorem dishNode_has_edge : ∀ {dishes : List (Nat × List Nat)} {dish : Nat × List Nat},
+    dish ∈ dishes → dish.2 ≠ [] → ∃ edge ∈ buildEdges dishes, edge.2 = dish.1 := by
+  intro dishes
+  induction dishes with
+  | nil =>
+      intro dish hdish
+      cases hdish
+  | cons pair rest ih =>
+      intro dish hdish hkeys
+      rw [List.mem_cons] at hdish
+      cases hdish with
+      | inl hpair =>
+          subst hpair
+          cases hk : dish.2 with
+          | nil => contradiction
+          | cons key ks =>
+              refine ⟨(key, dish.1), ?_, rfl⟩
+              simp only [buildEdges, List.mem_append]
+              exact Or.inl (List.mem_map.mpr ⟨key, by simp [hk], rfl⟩)
+      | inr hrest =>
+          obtain ⟨edge, hedge, hsecond⟩ := ih hrest hkeys
+          exact ⟨edge, by simp [buildEdges, hedge], hsecond⟩
+
+/-- Edges join a registered ingredient node and a registered dish node. -/
+theorem buildEdges_nodes_registered {dishes : List (Nat × List Nat)} {edge : Nat × Nat}
+    (he : edge ∈ buildEdges dishes) :
+    edge.1 ∈ ingredientNodeIds dishes ∧ edge.2 ∈ dishNodeIds dishes := by
+  constructor
+  · exact (dedupKeys_mem edge.1 (allKeys dishes)).mpr (buildEdges_source_mem he)
+  · exact buildEdges_target_mem he
 
 /-! ## Search -/
 
@@ -1302,8 +1432,48 @@ def collapseSpaces : List Char → List Char
         | rest => ' ' :: rest
       else c :: collapseSpaces cs
 
+theorem length_collapseSpaces_le : ∀ xs : List Char,
+    (collapseSpaces xs).length ≤ xs.length
+  | [] => by simp [collapseSpaces]
+  | c :: cs => by
+      have ih := length_collapseSpaces_le cs
+      unfold collapseSpaces
+      split
+      · rename_i h
+        cases hcs : collapseSpaces cs with
+        | nil => simp
+        | cons x rest =>
+            simp only [hcs, List.length_cons] at ih ⊢
+            omega
+      · simp only [List.length_cons]
+        omega
+
+/-- Model of `cleanText`: collapse spaces, trim, take the limit, trim again. -/
+def cleanTextField (maxLen : Nat) (xs : List Char) : List Char :=
+  trimEnds ((trimEnds (collapseSpaces xs)).take maxLen)
+
+theorem cleanTextField_length_le (maxLen : Nat) (xs : List Char) :
+    (cleanTextField maxLen xs).length ≤ maxLen := by
+  unfold cleanTextField
+  have h1 := length_trimEnds_le ((trimEnds (collapseSpaces xs)).take maxLen)
+  have h2 : ((trimEnds (collapseSpaces xs)).take maxLen).length ≤ maxLen := by
+    rw [List.length_take]
+    exact Nat.min_le_left _ _
+  omega
+
+theorem cleanTextField_length_le_input (maxLen : Nat) (xs : List Char) :
+    (cleanTextField maxLen xs).length ≤ xs.length := by
+  unfold cleanTextField
+  calc (trimEnds ((trimEnds (collapseSpaces xs)).take maxLen)).length
+      ≤ ((trimEnds (collapseSpaces xs)).take maxLen).length := length_trimEnds_le _
+    _ ≤ (trimEnds (collapseSpaces xs)).length := by
+        rw [List.length_take]
+        exact Nat.min_le_right _ _
+    _ ≤ (collapseSpaces xs).length := length_trimEnds_le _
+    _ ≤ xs.length := length_collapseSpaces_le xs
+
 def cleanChars (xs : List Char) : List Char :=
-  trimEnds (collapseSpaces (xs.map lowerChar |>.map sanitizeChar))
+  trimEnds (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar))
 
 def endsWith (suf xs : List Char) : Bool :=
   let n := suf.length
@@ -1343,34 +1513,90 @@ def normalize (xs : List Char) : List Char :=
       | some a => a
       | none => stripped
 
+theorem mem_of_find?_eq_some {α : Type} {p : α → Bool} : ∀ {xs : List α} {x : α},
+    xs.find? p = some x → x ∈ xs := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro x h
+      simp at h
+  | cons a rest ih =>
+      intro x h
+      by_cases hp : p a = true
+      · simp [List.find?, hp] at h
+        subst h
+        simp
+      · simp [List.find?, hp] at h
+        exact List.mem_cons_of_mem a (ih h)
+
+theorem lookupAlias_length_le (xs a : List Char)
+    (h : lookupAlias xs = some a) : a.length ≤ 60 := by
+  unfold lookupAlias at h
+  cases hfind : aliases.find? (fun p => p.1 == xs) with
+  | none => simp [hfind] at h
+  | some p =>
+      simp [hfind] at h
+      have hmem : p ∈ aliases := mem_of_find?_eq_some hfind
+      have hall : ∀ q ∈ aliases, q.2.length ≤ 60 := by decide
+      have hp := hall p hmem
+      rw [← h]
+      exact hp
+
+theorem stripPlural_length_le (xs : List Char) :
+    (stripPlural xs).length ≤ xs.length := by
+  unfold stripPlural
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [List.length_append, List.length_take, List.length_singleton,
+      Nat.min_eq_left (Nat.sub_le _ _)]
+    omega
+  · split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      rw [List.length_take, Nat.min_eq_left (Nat.sub_le _ _)]
+      omega
+    · simp
 
 /-- Concrete normalization examples that match `tests/logic.test.js`. -/
-
-theorem length_collapseSpaces_le : ∀ xs : List Char,
-    (collapseSpaces xs).length ≤ xs.length
-  | [] => by simp [collapseSpaces]
-  | c :: cs => by
-      have ih := length_collapseSpaces_le cs
-      unfold collapseSpaces
-      split
-      · rename_i h
-        cases hcs : collapseSpaces cs with
-        | nil => simp
-        | cons x rest =>
-            simp only [hcs, List.length_cons] at ih ⊢
-            omega
-      · simp only [List.length_cons]
-        omega
 
 theorem length_cleanChars_le (xs : List Char) :
     (cleanChars xs).length ≤ xs.length := by
   unfold cleanChars
-  calc (trimEnds (collapseSpaces (xs.map lowerChar |>.map sanitizeChar))).length
-      ≤ (collapseSpaces (xs.map lowerChar |>.map sanitizeChar)).length :=
+  calc (trimEnds (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar))).length
+      ≤ (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar)).length :=
         length_trimEnds_le _
-    _ ≤ (xs.map lowerChar |>.map sanitizeChar).length :=
+    _ ≤ ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar).length :=
         length_collapseSpaces_le _
-    _ = xs.length := by simp
+    _ = (cleanTextField 60 xs).length := by simp
+    _ ≤ xs.length := cleanTextField_length_le_input 60 xs
+
+theorem cleanChars_length_le_60 (xs : List Char) : (cleanChars xs).length ≤ 60 := by
+  unfold cleanChars
+  calc (trimEnds (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar))).length
+      ≤ (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar)).length :=
+        length_trimEnds_le _
+    _ ≤ ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar).length :=
+        length_collapseSpaces_le _
+    _ = (cleanTextField 60 xs).length := by simp
+    _ ≤ 60 := cleanTextField_length_le 60 xs
+
+theorem normalize_length_le_60 (xs : List Char) :
+    (normalize xs).length ≤ 60 := by
+  unfold normalize
+  dsimp only
+  by_cases h : (cleanChars xs).isEmpty = true
+  · simp [h]
+  · rw [ite_eq_right h]
+    cases h1 : lookupAlias (cleanChars xs) with
+    | some a =>
+        exact lookupAlias_length_le _ _ h1
+    | none =>
+        cases h2 : lookupAlias (stripPlural (cleanChars xs)) with
+        | some a => exact lookupAlias_length_le _ _ h2
+        | none =>
+            exact Nat.le_trans (stripPlural_length_le (cleanChars xs))
+              (cleanChars_length_le_60 xs)
 
 theorem isAllowedC_sanitizeChar (c : Char) : isAllowedC (sanitizeChar c) = true := by
   unfold sanitizeChar
@@ -1390,6 +1616,15 @@ theorem normalize_ies_plural : normalize "cookies".toList = "cooky".toList := by
 theorem normalize_keeps_ss : normalize "class".toList = "class".toList := by decide
 theorem normalize_keeps_us : normalize "bus".toList = "bus".toList := by decide
 theorem normalize_basil : normalize "basil".toList = "basil".toList := by decide
+
+theorem cleanTextField_limit_example :
+    cleanTextField 4 "abcdef".toList = "abcd".toList := by decide
+
+theorem cleanTextField_trim_after_limit :
+    cleanTextField 3 "ab  c".toList = "ab".toList := by decide
+
+theorem normalize_clamps_length :
+    (normalize (List.replicate 80 'a')).length = 60 := by decide
 
 def truncateLabel (maxLen : Nat) (xs : List Char) : List Char :=
   if xs.length > maxLen then

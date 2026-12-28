@@ -1164,3 +1164,21 @@ This file records every user prompt in order, with the requirements taken from i
   - AC208. `lean proofs/Foodienod.lean` exits 0 on Lean 4.37.1 with no errors or warnings and has 224 theorems; `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
   - AC209. `proofs/README.md` maps every new model and theorem to the code and tests, states what is still tested only in JS, and the record counts in README and the doc index match the files.
 - **Result:** Done. `lean proofs/Foodienod.lean` exits 0 with no output (Lean 4.37.1); `npm run check:all` exit 0 (43/43 JS, Lean, 20/20 Rust). `proofs/README.md` updated; records P-061/R87, T-048, D-071, A-085, verification section 40, plan step 95, and CSV row SPA-16 added. No app code changed. See `doc/verification.md` section 40.
+
+## P-062 — Prove the live seed data and the remaining pure rules, and stop the build when Lean fails
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > prove everything in lean and make it count.  stop the build if lean doesn't pass
+- **Requirement taken from this prompt:**
+  - R88. The Lean proofs cover the live seed-data invariants, the full 60-character normalization step and its length bound, graph node registration, and the layout branch and clamp bounds. `npm run build` runs `npm run proof` first and stops with a non-zero exit when Lean or the proof map fails.
+- **What changed:**
+  - Extended `proofs/Foodienod.lean` from 224 to 246 theorems (22 added): full `cleanText` field model with 60-character clamp (`cleanTextField`), `cleanChars_length_le_60`, `normalize_length_le_60`, alias and plural length lemmas, and extra concrete text examples; graph node ids and theorems (`dishNodeIds_length`, `allKeys_mem_has_edge`, `ingredientNode_has_edge`, `dishNode_has_edge`, `buildEdges_nodes_registered`); layout branch and bounds (`compactLayout`, `LayoutMode`, `layoutMode`, `clampInset`, 7 theorems).
+  - Added `scripts/lean-data.mjs` and generated `proofs/SeedData.lean` (6 theorems) from the live `src/data.js` + `src/logic.js`: seed dish count, unique ids, complete fields (country, origin, story, at least 2 ingredients, at least 3 steps), unique keys of at least 2, and every starter pairing has at least 2 keys and matches a real dish. `npm run proof` regenerates the data file before Lean checks it.
+  - Added `scripts/check-proof-map.mjs` to count the theorems in both Lean files, require every theorem name in `proofs/README.md`, and require the stated count to match (252). Updated `proofs/README.md`.
+  - Changed `package.json`: `proof` runs the generator, both Lean files, and the map check; `build` runs `proof` before `vite build`; `start` and `dev` call `npm run build`, so the app server does not start if Lean fails.
+- **Acceptance criteria:**
+  - AC210. `npm run proof` exits 0 on Lean 4.37.1 with no warnings and reports 252 theorems; `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
+  - AC211. `npm run build` exits non-zero and does not run Vite when Lean fails.
+  - AC212. `proofs/README.md` maps every theorem and the record counts in README and the doc index match the files.
+- **Result:** Done. `npm run proof` exit 0: `SeedData.lean` regenerated (11 dishes, 3 pairings), both Lean files exit 0 with no warnings, and the map check reports 252 theorems. `npm run check:all` exit 0: 43/43 JS, Lean exit 0, 20/20 Rust. `npm run build` exit 0 (proof then Vite); with a failing `lean` on `PATH`, `npm run build` exit 1 before Vite. Records added P-062/R88, T-049, D-072, A-086, verification section 41, plan step 96, and CSV row SPA-17. No app code changed. See `doc/verification.md` section 41.

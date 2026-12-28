@@ -475,6 +475,12 @@ Each entry links to its prompt in `doc/requirements.md` and names the assumption
 - **Prompt:** "work more on the proofs in lean. prove all aspects and make sure they pass those proofs before commit".
 - **Choice:** model the remaining pure helpers from `src/logic.js` and the graph edge rules with simple Lean types (natural numbers for keys and ids, strings or char lists for tokens and lines). Add complete matching and sorted order, sanitize deduplication, toggle membership and uniqueness, deduplicated keys, graph edges and endpoints, search tokens and blank query, score order, ranking order and limit, section hash fallback, step and ingredient parsing, title-case length, pluralize branches, drag clamp bounds, and extra popup fade and timer rules. Keep floating-point layout/projection, regex/Unicode normalization, DOM, timers, and the car simulation out of Lean and listed in `proofs/README.md`. Run `lean proofs/Foodienod.lean` before every commit; it exits 0 with no output and 126 theorems (100 added). Record P-060/R86, T-047, D-070, A-084, verification section 39, plan step 94, and CSV row SPA-15. No app code change.
 
+## T-049 — Prove the live seed data and gate the build on Lean (P-062)
+
+- **Prompt:** "prove everything in lean and make it count.  stop the build if lean doesn't pass".
+- **Options:** (1) keep proofs as a separate check and only add more abstractions; (2) generate the seed data into Lean before each proof run and gate the build on the proof chain; (3) drop non-pure code from the proof scope.
+- **Choice:** option 2. "Make it count" means the proofs check the live seed data and every theorem is mapped. `scripts/lean-data.mjs` regenerates `proofs/SeedData.lean` from `src/data.js` and `src/logic.js`; `scripts/check-proof-map.mjs` checks theorem coverage and count. `package.json` runs `proof` first in `build`, and `start`/`dev` call `build`. Add P-062/R88, T-049, D-072, A-086, verification section 41, plan step 96, and CSV row SPA-17.
+
 ## T-048 — Complete Lean proofs for normalization, helpers, state, and car map rules (P-061)
 
 - **Prompt:** "work more on the proofs in lean.  prove all aspects and make sure they pass those proofs before commit".
