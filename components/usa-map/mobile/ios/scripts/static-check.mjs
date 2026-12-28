@@ -33,7 +33,7 @@ const regions = readJson(join(root, resources, "regions.json"), "bundled regions
 const places = readJson(join(root, resources, "places.json"), "bundled places.json");
 
 if (contract) {
-  check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/liberty", "style URL matches OpenFreeMap");
+  check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/bright", "style URL matches OpenFreeMap Bright");
   check(contract.board?.radiusMeters === 150, "board radius is 150 m");
   check(contract.board?.cellDegrees === 0.0015, "board cell is 0.0015 degrees");
   check(contract.board?.maxTextLength === 280, "max text length is 280");

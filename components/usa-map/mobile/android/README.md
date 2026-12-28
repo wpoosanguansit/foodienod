@@ -8,8 +8,10 @@ to the board of their current location (within 150 m of its center). Posts are
 either public or sealed on the device with a passphrase (zero-knowledge).
 
 - **Functional core:** Kotlin + Arrow-KT `2.0.0` (`Either`, `Raise`).
-- **Map:** MapLibre Android SDK `11.8.0` with OpenFreeMap Liberty tiles
-  (`https://tiles.openfreemap.org/styles/liberty`).
+- **Map:** MapLibre Android SDK `11.8.0` with the OpenFreeMap Bright style
+  (`https://tiles.openfreemap.org/styles/bright`), the most detailed and colorful
+  free OpenFreeMap style. Other OpenFreeMap styles: `liberty`, `positron`,
+  `dark`, `fiord`.
 - **UI:** Jetpack Compose wrapper around `MapView`.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay

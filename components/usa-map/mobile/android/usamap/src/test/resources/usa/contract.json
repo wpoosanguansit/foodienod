@@ -4,7 +4,7 @@
   "provider": {
     "map": "MapLibre",
     "tiles": "OpenFreeMap",
-    "styleUrl": "https://tiles.openfreemap.org/styles/liberty",
+    "styleUrl": "https://tiles.openfreemap.org/styles/bright",
     "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
     "geocoder": "https://nominatim.openstreetmap.org"
   },

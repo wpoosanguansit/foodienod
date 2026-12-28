@@ -25,7 +25,7 @@ final class UsaMapCoreTests: XCTestCase {
     func testSharedContractAndDataMatchLeanSeedProofs() throws {
         let data = try loadData()
         let c = data.contract
-        XCTAssertEqual(c.provider.styleUrl, "https://tiles.openfreemap.org/styles/liberty")
+        XCTAssertEqual(c.provider.styleUrl, "https://tiles.openfreemap.org/styles/bright")
         XCTAssertEqual(c.board.radiusMeters, 150, accuracy: 0)
         XCTAssertEqual(c.board.cellDegrees, 0.0015, accuracy: 0)
         XCTAssertEqual(c.board.maxTextLength, 280)

@@ -73,7 +73,7 @@ test("USA shared contract and data match the plan and the Lean seed proofs", () 
   assert.equal(contractJson.zk.keyBits, 256);
   assert.equal(contractJson.view.fallbackZoom, 3.2);
   assert.equal(contractJson.view.locationZoom, 16);
-  assert.equal(contractJson.provider.styleUrl, "https://tiles.openfreemap.org/styles/liberty");
+  assert.equal(contractJson.provider.styleUrl, "https://tiles.openfreemap.org/styles/bright");
   assert.deepEqual(contractJson.drill.levels, ["country", "state", "city", "address"]);
 
   assert.equal(regionsJson.states.length, 51);

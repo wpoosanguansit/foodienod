@@ -1259,3 +1259,19 @@ This file records every user prompt in order, with the requirements taken from i
   - AC225. Android unit tests 13/13 and debug APK build pass; iOS Simulator core tests 14/14 and generic Simulator build pass; static and Pi checks pass on pi03, pi05, pi10.
   - AC226. `components/usa-map/README.md` documents how to integrate the component into any web, Android, or iOS project, including the Freenet node bridge steps and the security/privacy limits.
 - **Result:** Done. `npm run proof` exit 0 (444 theorems, no warnings, no escapes). `npm run check` 59/59 pass (16 USA web tests). `npm run build` exit 0. Headless Chrome flow passed in SwiftShader WebGL2. Android 13/13 tests and sample APK built. iOS 14/14 tests and Simulator build passed. Pi checks passed (web 103, proofs 50, android 97, ios 83). Commits pushed: `613c53b` (shared data + Lean proofs), `1d9c750` (web component + app wiring), `236817c` (Android + iOS + Pi check script + relay id decoding). Remaining limits: live Freenet node contract/bridge is not implemented (relay keeps a local mirror), mobile UI screens were compiled but not run on a device/emulator, and browser media upload was not exercised in the headless flow. See `doc/verification.md` section 45 and `components/usa-map/README.md`.
+
+## P-067 — Use the OpenFreeMap Bright style for the USA map
+
+- **Prompt:** Switch the USA map to the OpenFreeMap Bright style, then "get things done and push the commit".
+- **Requirement taken from this prompt:**
+  - R93. The USA map shared contract and its Android and iOS copies use `https://tiles.openfreemap.org/styles/bright` for `provider.styleUrl`; the web, Android, and iOS tests, the Pi check script, and the docs match; all checks pass and the change is pushed.
+- **What changed:**
+  - `components/usa-map/shared/contract.json` and the copied contracts in the Android main assets, Android test resources, and iOS resources now set `provider.styleUrl` to `https://tiles.openfreemap.org/styles/bright` (was `.../liberty`).
+  - `tests/usa-map-web.test.ts`, `UsaRulesTest.kt`, `UsaMapCoreTests.swift`, `components/usa-map/mobile/ios/scripts/static-check.mjs`, and `scripts/usa-map-pi-check.mjs` check the Bright URL and label.
+  - `components/usa-map/README.md` and the Android and iOS READMEs describe the Bright style and list the other OpenFreeMap styles (`liberty`, `positron`, `dark`, `fiord`).
+  - Records: this section P-067/R93, T-054, D-077, verification section 46, plan step 108, CSV row USA-09, and README and doc index counts. T-053 is added to the thinking log for the earlier P-066 USA map work it was referenced from.
+- **Acceptance criteria:**
+  - AC227. All four `contract.json` copies contain the Bright style URL and no USA map file mentions the Liberty URL.
+  - AC228. `npm run check:all` passes (59/59 JS, Lean gate exit 0 with 444 theorems, 20/20 Rust) and `npm run build` exits 0.
+  - AC229. The change is committed and pushed to `origin/main`.
+- **Result:** Done. `npm run check:all` exit 0 (59/59 JS, Lean exit 0 with 444 theorems, 20/20 Rust) and `npm run build` exit 0. Records added P-067/R93, T-053, T-054, D-077, verification section 46, plan step 108, and CSV row USA-09. No Lean files or app logic changed. See `doc/verification.md` section 46.

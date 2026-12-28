@@ -28,7 +28,7 @@ class UsaRulesTest {
     fun sharedContractAndDataMatchLeanSeedProofs() {
         val data = loadData()
         val c = data.contract
-        assertEquals("https://tiles.openfreemap.org/styles/liberty", c.provider.styleUrl)
+        assertEquals("https://tiles.openfreemap.org/styles/bright", c.provider.styleUrl)
         assertEquals(150.0, c.board.radiusMeters, 0.0)
         assertEquals(0.0015, c.board.cellDegrees, 0.0)
         assertEquals(280, c.board.maxTextLength)

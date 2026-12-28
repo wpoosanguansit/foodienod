@@ -9,8 +9,10 @@ public or sealed on the device with a passphrase (zero-knowledge).
 
 - **Functional core:** Swift + Bow `0.8.0` (`Either`, `Option`).
 - **Map:** MapLibre Native iOS SDK via
-  `maplibre-gl-native-distribution` (6.31.0 resolved) with OpenFreeMap Liberty
-  tiles (`https://tiles.openfreemap.org/styles/liberty`).
+  `maplibre-gl-native-distribution` (6.31.0 resolved) with the OpenFreeMap
+  Bright style (`https://tiles.openfreemap.org/styles/bright`), the most
+  detailed and colorful free OpenFreeMap style. Other OpenFreeMap styles:
+  `liberty`, `positron`, `dark`, `fiord`.
 - **UI:** SwiftUI wrapper (`FoodienodUsaMapScreen` / `FoodienodUsaMapView`)
   around `MLNMapView`.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the

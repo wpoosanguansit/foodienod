@@ -11,9 +11,9 @@ The same rules and data run on three platforms:
 
 | Platform | Folder | Stack | Tests |
 | --- | --- | --- | --- |
-| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap | `tests/usa-map-web.test.ts` (16), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
-| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose | `UsaRulesTest.kt` (13), sample APK |
-| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI | `UsaMapCoreTests.swift` (14), Simulator build |
+| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (16), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
+| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (13), sample APK |
+| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (14), Simulator build |
 | Proofs | `../../proofs/UsaMap.lean`, `UsaSeedData.lean` | Lean 4 (51 + 20 = 71 theorems) | `npm run proof` |
 
 ---
@@ -48,6 +48,15 @@ The same rules and data run on three platforms:
 ---
 
 ## 2. Shared data and contract
+
+**Map style:** `provider.styleUrl` is OpenFreeMap **Bright**
+(`https://tiles.openfreemap.org/styles/bright`), the richest free OpenFreeMap
+style (about 119 layers: all road classes, places, POIs, land use, water, and
+buildings). MapLibre renders it on web, Android, and iOS. OpenFreeMap also
+serves `liberty`, `positron`, `dark`, and `fiord` at
+`https://tiles.openfreemap.org/styles/<name>`. To change the look, edit
+`styleUrl` in `shared/contract.json`, copy the file to the Android and iOS
+resource folders, and rerun `npm run proof`.
 
 Everything platform-specific reads these three files from `shared/`:
 

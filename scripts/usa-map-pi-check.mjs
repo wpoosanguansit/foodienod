@@ -65,7 +65,7 @@ const regions = checkJson("components/usa-map/shared/regions.json", "shared regi
 const places = checkJson("components/usa-map/shared/places.json", "shared places");
 
 if (contract) {
-  check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/liberty", "contract style URL is OpenFreeMap Liberty");
+  check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/bright", "contract style URL is OpenFreeMap Bright");
   check(contract.provider?.geocoder === "https://nominatim.openstreetmap.org", "contract geocoder is Nominatim");
   check(contract.board?.radiusMeters === 150, "contract posting radius is 150 m");
   check(contract.board?.cellDegrees === 0.0015, "contract board cell is 0.0015 degrees");
