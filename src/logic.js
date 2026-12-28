@@ -154,7 +154,8 @@ export function dishIngredientKeys(dish) {
 // live car map tab through APP_SECTION_IDS.
 export const SECTION_IDS = ['studio', '3d', 'community', 'local'];
 export const MAP_SECTION_ID = 'map';
-export const APP_SECTION_IDS = ['studio', '3d', 'community', 'local', 'map'];
+export const USA_SECTION_ID = 'usa';
+export const APP_SECTION_IDS = ['studio', '3d', 'community', 'local', 'map', 'usa'];
 
 // Map a URL hash such as "#community" to a known section id.
 // Unknown or empty hashes fall back to the first section.

@@ -32,7 +32,7 @@
     { "code": "NE", "name": "Nebraska", "lng": -99.8, "lat": 41.54, "bounds": { "west": -104.05, "east": -95.31, "south": 40.0, "north": 43.0 } },
     { "code": "NV", "name": "Nevada", "lng": -116.66, "lat": 39.33, "bounds": { "west": -120.01, "east": -114.04, "south": 35.0, "north": 42.0 } },
     { "code": "NH", "name": "New Hampshire", "lng": -71.57, "lat": 43.68, "bounds": { "west": -72.56, "east": -70.61, "south": 42.7, "north": 45.3 } },
-    { "code": "NJ", "name": "New Jersey", "lng": -74.68, "lat": 40.19, "bounds": { "west": -75.56, "east": -73.9, "south": 38.93, "north": 41.36 } },
+    { "code": "NJ", "name": "New Jersey", "lng": -74.68, "lat": 40.19, "bounds": { "west": -75.56, "east": -74.02, "south": 38.93, "north": 41.36 } },
     { "code": "NM", "name": "New Mexico", "lng": -106.1, "lat": 34.4, "bounds": { "west": -109.05, "east": -103.0, "south": 31.78, "north": 37.0 } },
     { "code": "NY", "name": "New York", "lng": -75.5, "lat": 42.95, "bounds": { "west": -79.76, "east": -71.86, "south": 40.5, "north": 45.01 } },
     { "code": "NC", "name": "North Carolina", "lng": -79.4, "lat": 35.55, "bounds": { "west": -84.32, "east": -75.46, "south": 33.84, "north": 36.59 } },

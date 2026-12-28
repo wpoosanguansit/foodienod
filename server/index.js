@@ -7,12 +7,25 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanText } from "../src/logic.js";
 import {
+  canAddPost,
+  canPostToBoard,
+  cleanPost,
+  contract as usaContract,
+  isZkEnvelope,
+  isValidBoardId,
+  postKindForMime,
+  validatePost,
+} from "../components/usa-map/web/rules.ts";
+import {
   applyCustomIngredient,
   applyDishToggle,
   applyMapFollow,
   applyMapPause,
   applyMapSelect,
   applyMapSpeed,
+  applyUsaDrill,
+  applyUsaLocation,
+  resetUsaDrill,
   applyLoadedGraph,
   applyMatchesLoaded,
   applyPairing,
@@ -29,7 +42,8 @@ import {
   EMPTY_SUBMIT,
 } from "../src/state.js";
 import { loadGraphFromApi, loadMatchesFromApi, searchFromApi } from "./api.js";
-import { mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml } from "./render.js";
+import { mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml, usaControlsHtml } from "./render.js";
+import { createUsaStore } from "./usa-store.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DIST = join(ROOT, "dist");
@@ -37,6 +51,7 @@ const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || "127.0.0.1";
 const COOKIE_NAME = "foodienod_sid";
 const sessions = new Map();
+const usaStore = createUsaStore({ dir: join(ROOT, ".data", "usa-map", "freenet") });
 
 const MIME = {
   ".js": "text/javascript; charset=utf-8",
@@ -319,6 +334,113 @@ function send(res, status, type, body, extraHeaders = {}) {
   res.end(body);
 }
 
+function sendJson(res, status, data) {
+  send(res, status, MIME[".json"], JSON.stringify(data));
+}
+
+// ---------------------------------------------------------------------------
+// USA map and location boards
+// ---------------------------------------------------------------------------
+
+function refreshUsaBoard(state) {
+  state.usa.posts = state.usa.boardId ? usaStore.getBoard(state.usa.boardId).posts : [];
+}
+
+async function readRawBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Validate and publish one post to the board of the user's current cell. */
+async function applyUsaPost(state, params) {
+  const usa = state.usa;
+  usa.postError = "";
+  usa.notice = "";
+  const lng = Number(params.get("lng"));
+  const lat = Number(params.get("lat"));
+  // The board is always the cell of the reported current location.
+  if (Number.isFinite(lng) && Number.isFinite(lat)) applyUsaLocation(state, lng, lat);
+  const user = usa.userLng !== null && usa.userLat !== null ? { lng: usa.userLng, lat: usa.userLat } : null;
+  const center = usa.boardLng !== null && usa.boardLat !== null ? { lng: usa.boardLng, lat: usa.boardLat } : null;
+  if (!usa.boardId || !center || !user || !canPostToBoard(user, center, usaContract.board.radiusMeters)) {
+    usa.postError = `You can only post to the board at your current location (within ${usaContract.board.radiusMeters} m of its center). Allow location and try again.`;
+    usa.notice = "";
+    return;
+  }
+  const count = usaStore.getBoard(usa.boardId).posts.length;
+  if (!canAddPost(count, usaContract)) {
+    usa.postError = "This board is full. It holds 200 posts.";
+    return;
+  }
+  const visibility = params.get("visibility") === "zk" ? "zk" : "public";
+  const createdAt = Date.now();
+  const id = `p-${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  let post;
+  if (visibility === "zk") {
+    let envelope = null;
+    try {
+      envelope = JSON.parse(params.get("payload") || "null");
+    } catch {
+      envelope = null;
+    }
+    if (!isZkEnvelope(envelope)) {
+      usa.postError = "The sealed post is not valid. Enter a passphrase of at least 8 characters and try again.";
+      return;
+    }
+    if (JSON.stringify(envelope).length > 20000) {
+      usa.postError = "The sealed post is too large.";
+      return;
+    }
+    post = { id, boardId: usa.boardId, createdAt, author: "Neighbor", visibility: "zk", payload: envelope };
+  } else {
+    const rawKind = params.get("kind");
+    const kind = rawKind === "snapshot" || rawKind === "video" ? rawKind : "note";
+    const text = cleanText(params.get("text") || "", usaContract.board.maxTextLength);
+    let media = null;
+    try {
+      media = JSON.parse(params.get("media") || "null");
+    } catch {
+      media = null;
+    }
+    let mediaType = null;
+    let mediaId = "";
+    if (kind !== "note" && media && typeof media === "object") {
+      const stored = usaStore.getMedia(String(media.id || ""));
+      if (stored && !stored.meta.encrypted) {
+        mediaType = stored.meta.mime;
+        mediaId = stored.meta.id;
+      }
+    }
+    const draft = {
+      kind,
+      text,
+      media: kind === "note" ? null : mediaType ? { type: mediaType, size: usaStore.getMedia(mediaId).meta.size } : null,
+    };
+    const check = validatePost(draft, usaContract);
+    if (!check.ok) {
+      usa.postError = check.errors[0];
+      return;
+    }
+    const payload = { kind, text };
+    if (kind !== "note") {
+      const stored = usaStore.getMedia(mediaId);
+      payload.media = { id: stored.meta.id, mime: stored.meta.mime, size: stored.meta.size };
+    }
+    post = { id, boardId: usa.boardId, createdAt, author: "Neighbor", visibility: "public", payload };
+  }
+  const published = usaStore.publish(usa.boardId, post);
+  usa.posts = published.posts;
+  usa.notice = visibility === "zk" ? "Sealed post added to your board." : "Post added to your board.";
+  usa.postError = "";
+  state.announcement = usa.notice;
+}
+
 async function serveStatic(res, pathname) {
   const relative = normalize(pathname).replace(/^(\.\.[/\\])+/, "").replace(/^[/\\]+/, "");
   if (!relative || relative.startsWith(".")) return false;
@@ -348,6 +470,112 @@ const server = createServer(async (req, res) => {
       const session = await ensureSession(req, res);
       const html = renderPage(session.state, {}, await clientEntry());
       send(res, 200, MIME[".html"], html);
+      return;
+    }
+
+    // Freenet relay: board contract state merge (GET current, POST publish).
+    if (pathname.startsWith("/api/usa/freenet/")) {
+      const boardId = pathname.slice("/api/usa/freenet/".length);
+      if (!isValidBoardId(boardId)) {
+        send(res, 400, "text/plain; charset=utf-8", "Bad board id");
+        return;
+      }
+      if (req.method === "GET") {
+        sendJson(res, 200, usaStore.getBoard(boardId));
+        return;
+      }
+      if (req.method === "POST") {
+        const raw = await readRawBody(req, 60000);
+        if (raw === null) {
+          send(res, 413, "text/plain; charset=utf-8", "Board update too large");
+          return;
+        }
+        let data = null;
+        try {
+          data = JSON.parse(raw.toString("utf8"));
+        } catch {
+          data = null;
+        }
+        const rawPosts = Array.isArray(data?.posts) ? data.posts : data?.post ? [data.post] : [data];
+        const incoming = rawPosts
+          .map((item) => cleanPost(item))
+          .filter((post) => post && post.boardId === boardId);
+        if (incoming.length === 0) {
+          send(res, 400, "text/plain; charset=utf-8", "No valid post");
+          return;
+        }
+        sendJson(res, 200, usaStore.publish(boardId, incoming));
+        return;
+      }
+      send(res, 405, "text/plain; charset=utf-8", "Method not allowed");
+      return;
+    }
+
+    // Media upload (raw bytes) and read. Zero-knowledge media is ciphertext.
+    if (pathname === "/api/usa/media" && req.method === "POST") {
+      const mime = String(req.headers["x-media-mime"] || "application/octet-stream").toLowerCase();
+      const kind = postKindForMime(mime, usaContract);
+      if (!kind) {
+        send(res, 415, "text/plain; charset=utf-8", "Unsupported media type");
+        return;
+      }
+      const id = String(req.headers["x-media-id"] || "");
+      if (!/^[a-z0-9]{6,40}$/.test(id)) {
+        send(res, 400, "text/plain; charset=utf-8", "Bad media id");
+        return;
+      }
+      const limit = kind === "video" ? usaContract.board.maxVideoBytes : usaContract.board.maxSnapshotBytes;
+      const raw = await readRawBody(req, limit);
+      if (raw === null) {
+        send(res, 413, "text/plain; charset=utf-8", "Media too large");
+        return;
+      }
+      if (raw.length === 0) {
+        send(res, 400, "text/plain; charset=utf-8", "Empty media");
+        return;
+      }
+      const meta = usaStore.saveMedia(raw, {
+        id,
+        mime,
+        encrypted: req.headers["x-media-encrypted"] === "1",
+      });
+      sendJson(res, 201, meta);
+      return;
+    }
+
+    if (pathname.startsWith("/api/usa/media/") && req.method === "GET") {
+      const item = usaStore.getMedia(pathname.slice("/api/usa/media/".length));
+      if (!item) {
+        send(res, 404, "text/plain; charset=utf-8", "Media not found");
+        return;
+      }
+      send(res, 200, item.meta.encrypted ? "application/octet-stream" : item.meta.mime, item.bytes);
+      return;
+    }
+
+    // USA map htmx fragments: location, breadcrumb drill, reset, refresh, post.
+    if (pathname.startsWith("/htmx/usa-") && (req.method === "POST" || req.method === "GET")) {
+      const session = await ensureSession(req, res);
+      const params = await readParams(req, url);
+      const action = pathname.slice("/htmx/usa-".length);
+      if (action === "location") {
+        applyUsaLocation(session.state, params.get("lng"), params.get("lat"));
+        refreshUsaBoard(session.state);
+      } else if (action === "drill") {
+        applyUsaDrill(session.state, params);
+      } else if (action === "reset") {
+        resetUsaDrill(session.state);
+      } else if (action === "refresh") {
+        refreshUsaBoard(session.state);
+      } else if (action === "post") {
+        await applyUsaPost(session.state, params);
+      } else {
+        send(res, 404, "text/plain; charset=utf-8", "Unknown action");
+        return;
+      }
+      session.state.hydrated = true;
+      refreshUsaBoard(session.state);
+      send(res, 200, MIME[".html"], usaControlsHtml(session.state));
       return;
     }
 

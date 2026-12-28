@@ -10,6 +10,16 @@ import {
 } from "./data.js";
 import driversFile from "../components/map/shared/drivers.json" with { type: "json" };
 import {
+  boardCenterFor,
+  boardIdFor,
+  contract as usaContract,
+  haversineMeters,
+  isValidLocation,
+  nearestCity,
+  stateAt,
+  stateByCode,
+} from "../components/usa-map/web/rules.ts";
+import {
   buildFlavourGraph,
   cleanText,
   findDishMatches,
@@ -99,7 +109,94 @@ export function createState() {
     mapFollow: false,
     layout: null,
     layoutKey: "",
+    usa: createUsaState(),
   };
+}
+
+export function createUsaState() {
+  return {
+    level: "country",
+    stateCode: "",
+    stateName: "",
+    city: "",
+    address: "",
+    userLng: null,
+    userLat: null,
+    boardId: "",
+    boardLng: null,
+    boardLat: null,
+    distanceMeters: null,
+    canPost: false,
+    posts: [],
+    notice: "",
+    postError: "",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// USA map and location boards
+// ---------------------------------------------------------------------------
+
+/** Reports the user's location, picks the board of the current cell, and
+ * sets the breadcrumb from the location when the view is at country level. */
+export function applyUsaLocation(state, lng, lat) {
+  const point = { lng: Number(lng), lat: Number(lat) };
+  if (!isValidLocation(point)) {
+    state.usa.notice = "Location is not valid.";
+    return false;
+  }
+  const center = boardCenterFor(point.lng, point.lat);
+  const boardId = boardIdFor(point.lng, point.lat);
+  const distance = haversineMeters(point, center);
+  const usa = state.usa;
+  usa.userLng = point.lng;
+  usa.userLat = point.lat;
+  usa.boardId = boardId;
+  usa.boardLng = center.lng;
+  usa.boardLat = center.lat;
+  usa.distanceMeters = Math.round(distance);
+  usa.canPost = distance <= usaContract.board.radiusMeters;
+  if (usa.level === "country") {
+    const region = stateAt(point.lng, point.lat);
+    const city = region ? nearestCity(point.lng, point.lat, region.code, 1.5) : null;
+    usa.level = city ? "city" : region ? "state" : "country";
+    usa.stateCode = region?.code ?? "";
+    usa.stateName = region?.name ?? "";
+    usa.city = city?.name ?? "";
+    usa.address = "";
+  }
+  usa.notice = `Board ${boardId} · ${usa.distanceMeters} m from its center.`;
+  usa.postError = "";
+  state.announcement = usa.notice;
+  return true;
+}
+
+/** Updates the breadcrumb reported by the map after a drill-down click. */
+export function applyUsaDrill(state, params) {
+  const level = ["country", "state", "city", "address"].includes(params.get("level")) ? params.get("level") : "country";
+  const code = String(params.get("stateCode") || "").toUpperCase().slice(0, 2);
+  const region = stateByCode(code);
+  const usa = state.usa;
+  usa.level = level;
+  usa.stateCode = region?.code ?? "";
+  usa.stateName = region?.name ?? "";
+  usa.city = level === "country" ? "" : String(params.get("city") || "").slice(0, 60);
+  usa.address = level === "address" ? String(params.get("address") || "").slice(0, 200) : "";
+  usa.postError = "";
+  state.announcement = level === "country" ? "USA overview." : `Viewing ${[usa.address, usa.city, usa.stateName].filter(Boolean).join(", ") || "USA"}.`;
+  return usa;
+}
+
+/** Clears the breadcrumb back to the USA overview. */
+export function resetUsaDrill(state) {
+  state.usa.level = "country";
+  state.usa.stateCode = "";
+  state.usa.stateName = "";
+  state.usa.city = "";
+  state.usa.address = "";
+  state.usa.postError = "";
+  state.announcement = "USA overview.";
+  return state.usa;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // Server-side HTML rendering for the htmx app. Every dynamic value is escaped.
 // Markup and class names follow the existing stylesheets.
 import { cleanText, pluralize, SECTION_IDS } from "../src/logic.js";
+import { contract as usaContract } from "../components/usa-map/web/rules.ts";
 import {
   AREAS,
   allDishes,
@@ -41,6 +42,7 @@ export const SECTION_TABS = [
   { id: "community", label: "Community" },
   { id: "local", label: "Local offers" },
   { id: "map", label: "Live map" },
+  { id: "usa", label: "USA map" },
 ];
 
 const cls = (...parts) => parts.filter(Boolean).join(" ");
@@ -757,6 +759,142 @@ function mapSection(m) {
 </section>`;
 }
 
+function usaPostHtml(post) {
+  const when = Number.isFinite(Number(post.createdAt))
+    ? `${new Date(Number(post.createdAt)).toISOString().replace("T", " ").slice(0, 16)} UTC`
+    : "";
+  const sealed = post.visibility === "zk" || post.payload?.kind === "zk";
+  if (sealed) {
+    return `<article class="usa-post usa-post--zk" data-post-id="${esc(post.id)}" data-envelope="${esc(JSON.stringify(post.payload))}">
+        <p class="usa-post-head"><strong>Sealed post</strong><span class="usa-badge usa-badge--zk">Zero-knowledge</span></p>
+        <p class="usa-post-when">${esc(when)}</p>
+        <details class="usa-zk-open">
+          <summary>Enter the passphrase to open</summary>
+          <label class="usa-field" for="usa-pass-${esc(post.id)}"><span>Passphrase</span><input id="usa-pass-${esc(post.id)}" type="password" data-zk-pass autocomplete="off"></label>
+          <button class="usa-btn" type="button" data-zk-open>Open sealed post</button>
+          <div class="usa-zk-output" data-zk-output></div>
+        </details>
+      </article>`;
+  }
+  const payload = post.payload ?? {};
+  const text = typeof payload.text === "string" ? esc(payload.text) : "";
+  let media = "";
+  if (payload.media && typeof payload.media.id === "string") {
+    const src = `/api/usa/media/${encodeURIComponent(payload.media.id)}`;
+    media =
+      payload.kind === "video"
+        ? `<video class="usa-post-video" controls preload="metadata" src="${esc(src)}"></video>`
+        : `<img class="usa-post-image" src="${esc(src)}" alt="Snapshot posted on this board" loading="lazy">`;
+  }
+  const kindLabel = payload.kind === "snapshot" ? "Snapshot" : payload.kind === "video" ? "Video" : "Note";
+  return `<article class="usa-post" data-post-id="${esc(post.id)}">
+        <p class="usa-post-head"><strong>${kindLabel}</strong><span class="usa-badge">Public</span></p>
+        ${media}${text ? `<p class="usa-post-text">${text}</p>` : ""}
+        <p class="usa-post-when">${esc(when)}</p>
+      </article>`;
+}
+
+function usaControlsHtml(m) {
+  const u = m.usa;
+  const posts = Array.isArray(u.posts) ? u.posts : [];
+  const hasLocation = u.userLng !== null && u.userLat !== null;
+  const canPost = Boolean(u.canPost && hasLocation && u.boardId);
+  const crumbs = [
+    `<button class="${cls("usa-crumb", u.level === "country" && "is-current")}" type="button" data-usa-reset${u.level === "country" ? ' aria-current="location"' : ""}>USA</button>`,
+    u.stateName ? `<span class="usa-crumb-sep" aria-hidden="true">›</span><span class="usa-crumb">${esc(u.stateName)}</span>` : "",
+    u.city ? `<span class="usa-crumb-sep" aria-hidden="true">›</span><span class="usa-crumb">${esc(u.city)}</span>` : "",
+    u.address
+      ? `<span class="usa-crumb-sep" aria-hidden="true">›</span><span class="usa-crumb usa-crumb--address">${esc(truncateLabel(u.address, 70))}</span>`
+      : "",
+  ].join("");
+  const postCards = posts.map(usaPostHtml).join("\n        ");
+  const boardData = {
+    boardId: u.boardId || "",
+    center: hasLocation ? { lng: u.boardLng, lat: u.boardLat } : null,
+    posts,
+  };
+  const rule = canPost
+    ? `You are ${u.distanceMeters ?? 0} m from this board’s center. You can post here.`
+    : hasLocation
+      ? `You are ${u.distanceMeters ?? "?"} m from the board center. Posting needs you within ${usaContract.board.radiusMeters} m.`
+      : "Posting is off until your location is known.";
+  return `<div class="usa-controls" id="usa-controls" data-level="${esc(u.level)}" data-state-code="${esc(u.stateCode)}" data-city="${esc(u.city)}" data-address="${esc(u.address)}" data-board="${esc(u.boardId)}" data-can-post="${ariaBool(canPost)}">
+    <nav class="usa-breadcrumb" aria-label="Map location">${crumbs}</nav>
+    <form class="usa-search-form" id="usa-search-form" role="search" autocomplete="off">
+      <label class="sr-only" for="usa-search-input">Search a restaurant, city, or address in the USA</label>
+      <input id="usa-search-input" name="q" type="search" placeholder="Restaurant, city, or street address in the USA" spellcheck="false">
+      <button class="usa-btn" type="submit">Search</button>
+    </form>
+    <p class="usa-search-status" id="usa-search-status" role="status">${esc(u.notice || "")}</p>
+    <div class="usa-map-actions" role="group" aria-label="Map controls">
+      <button class="usa-btn usa-btn--primary" type="button" data-usa-locate>Use my location</button>
+      <button class="usa-btn" type="button" data-usa-zoom="in" aria-label="Zoom in">+</button>
+      <button class="usa-btn" type="button" data-usa-zoom="out" aria-label="Zoom out">−</button>
+    </div>
+    <section class="usa-board" aria-labelledby="usa-board-title">
+      <div class="usa-board-head">
+        <h3 id="usa-board-title">Your location board</h3>
+        <span class="usa-board-count">${posts.length} ${posts.length === 1 ? "post" : "posts"}</span>
+      </div>
+      ${u.boardId
+        ? `<p class="usa-board-meta">${esc(u.boardId)} · one board per map cell. You can post only within ${usaContract.board.radiusMeters} m of its center.</p>`
+        : `<p class="usa-board-meta">Allow location to find the board where you are.</p>`}
+      <p class="${cls("usa-board-rule", canPost ? "is-allowed" : "is-blocked")}" id="usa-board-rule">${esc(rule)}</p>
+      ${u.postError ? `<p class="usa-post-error" id="usa-post-error" role="alert">${esc(u.postError)}</p>` : ""}
+      <form class="usa-post-form" id="usa-post-form">
+        <label class="usa-field" for="usa-kind"><span>Post type</span>
+          <select id="usa-kind" name="kind">
+            <option value="note">Short note</option>
+            <option value="snapshot">Snapshot (photo)</option>
+            <option value="video">Short video</option>
+          </select>
+        </label>
+        <label class="usa-field" for="usa-note"><span>Note (up to ${usaContract.board.maxTextLength} characters)</span>
+          <textarea id="usa-note" name="text" rows="2" maxlength="${usaContract.board.maxTextLength}" placeholder="What should people nearby know?"></textarea>
+        </label>
+        <label class="usa-field" for="usa-media"><span>Snapshot (up to 5 MB) or video (up to 25 MB)</span>
+          <input id="usa-media" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+        </label>
+        <fieldset class="usa-visibility">
+          <legend>Who can read it?</legend>
+          <label><input type="radio" name="visibility" value="public" checked> Public — stored as plaintext on the board</label>
+          <label><input type="radio" name="visibility" value="zk"> Zero-knowledge — sealed on your device; only people with the passphrase can open it</label>
+        </fieldset>
+        <label class="usa-field" for="usa-passphrase"><span>Passphrase for zero-knowledge (8 or more characters)</span>
+          <input id="usa-passphrase" name="passphrase" type="password" minlength="8" autocomplete="new-password" placeholder="Share it only with people you trust">
+        </label>
+        <input type="hidden" id="usa-user-lng" name="lng" value="${u.userLng ?? ""}">
+        <input type="hidden" id="usa-user-lat" name="lat" value="${u.userLat ?? ""}">
+        <p class="usa-post-status" id="usa-post-status" role="status"></p>
+        <button class="usa-btn usa-btn--primary" type="submit" id="usa-post-submit"${canPost ? "" : " disabled"}>Post to my board</button>
+      </form>
+      <h4 class="usa-posts-title">Posts on this board</h4>
+      <div class="usa-posts" id="usa-posts">${postCards || `<p class="usa-posts-empty">No posts on this board yet.</p>`}</div>
+    </section>
+    <script type="application/json" id="usa-board-data">${jsonForScript(boardData)}</script>
+  </div>`;
+}
+
+function usaSection(m) {
+  return `<section class="section usa-section section-panel" id="usa" role="tabpanel" aria-labelledby="tab-usa" data-section-panel hidden>
+  <div class="container">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">USA map and location boards</p>
+        <h2 id="usa-title">Find any address, then post to the board where you stand.</h2>
+        <p>The map opens at your current location. Zoom out for the USA, pick a state, a city, or a restaurant, and drill down to an address. Each small map cell has one board; you can post only to the board of the cell you are in.</p>
+      </div>
+      <span class="section-count"><strong>51</strong> regions · 18 places</span>
+    </div>
+    <div class="usa-shell">
+      <div class="usa-canvas" id="usa-canvas" role="application" aria-label="Interactive map of the USA with restaurants and location boards"></div>
+      ${usaControlsHtml(m)}
+    </div>
+    <p class="usa-help">Click a state to zoom in, a city dot to open the city, or a restaurant pin for its address. Search a street address to go to it. Public posts are stored as plaintext. Zero-knowledge posts are sealed on your device with your passphrase. Board data is shared through the Freenet relay.</p>
+  </div>
+</section>`;
+}
+
 function spatialData(m) {
   const scene = spatialScene(m);
   return {
@@ -1181,7 +1319,7 @@ export function renderApp(m, opts = {}) {
   ]
     .filter(Boolean)
     .join(" ");
-  return `<div ${attrs}>${skipLink()}${header(m)}<main id="main">${studioSection(m, m.layout)}${spatialSection(m)}${communitySection(m)}${localSection(m)}${mapSection(m)}</main>${footer()}${submitDialog(m)}${liveRegion(m)}${persistData(m)}<script type="application/json" id="node-summaries">${jsonForScript(nodeSummaries(m))}</script></div>`;
+  return `<div ${attrs}>${skipLink()}${header(m)}<main id="main">${studioSection(m, m.layout)}${spatialSection(m)}${communitySection(m)}${localSection(m)}${mapSection(m)}${usaSection(m)}</main>${footer()}${submitDialog(m)}${liveRegion(m)}${persistData(m)}<script type="application/json" id="node-summaries">${jsonForScript(nodeSummaries(m))}</script></div>`;
 }
 
 export function renderPage(m, opts = {}, entry = "assets/main.js") {
@@ -1203,6 +1341,7 @@ export function renderPage(m, opts = {}, entry = "assets/main.js") {
   <link rel="stylesheet" href="./assets/sections.css">
   <link rel="stylesheet" href="./assets/maplibre-gl.css">
   <link rel="stylesheet" href="./assets/map.css">
+  <link rel="stylesheet" href="./assets/usa-map.css">
 </head>
 <body id="top">
   <div id="app">${renderApp(m, opts)}</div>
@@ -1212,4 +1351,4 @@ export function renderPage(m, opts = {}, entry = "assets/main.js") {
 </html>`;
 }
 
-export { SECTION_IDS, mapControlsHtml, mapSection };
+export { SECTION_IDS, mapControlsHtml, mapSection, usaControlsHtml, usaSection };

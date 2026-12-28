@@ -1,0 +1,439 @@
+// Tests for the USA map and location boards: shared data, pure rules that
+// mirror proofs/UsaMap.lean, zero-knowledge sealing, the Freenet relay
+// transport, the relay store, and the htmx fragment rendering.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Effect } from "effect";
+import contractJson from "../components/usa-map/shared/contract.json" with { type: "json" };
+import regionsJson from "../components/usa-map/shared/regions.json" with { type: "json" };
+import placesJson from "../components/usa-map/shared/places.json" with { type: "json" };
+import {
+  appendPost,
+  boardCenterFor,
+  boardIdFor,
+  canAddPost,
+  canPostToBoard,
+  cleanPost,
+  clampZoom,
+  contract,
+  drillNext,
+  emptyDrill,
+  haversineMeters,
+  initialView,
+  isSealedPost,
+  isValidBoardId,
+  levelForZoom,
+  makePostId,
+  mergePosts,
+  nearestCity,
+  nearestPlace,
+  parseBoardId,
+  pickNewerPost,
+  places,
+  postsForBoard,
+  searchLocal,
+  stateAt,
+  stateByCode,
+  states,
+  validatePost,
+  zoomForState,
+  type BoardPost,
+} from "../components/usa-map/web/rules.ts";
+import { createRelayTransport, freenetBoardAddress } from "../components/usa-map/web/freenet.ts";
+import { decryptBytes, encryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../components/usa-map/web/zk.ts";
+import { createUsaStore } from "../server/usa-store.js";
+import { createState, applyUsaDrill, applyUsaLocation, createUsaState } from "../src/state.js";
+import { SECTION_TABS, renderApp, renderPage, usaControlsHtml } from "../server/render.js";
+import { APP_SECTION_IDS } from "../src/logic.js";
+
+const SF = { lng: -122.4194, lat: 37.7749 };
+const NYC = { lng: -74.006, lat: 40.7128 };
+
+function post(id: string, createdAt: number, boardId = boardIdFor(SF.lng, SF.lat), text = id): BoardPost {
+  return {
+    id,
+    boardId,
+    createdAt,
+    author: "Neighbor",
+    visibility: "public",
+    payload: { kind: "note", text },
+  };
+}
+
+test("USA shared contract and data match the plan and the Lean seed proofs", () => {
+  assert.equal(contract.version, 1);
+  assert.equal(contractJson.board.radiusMeters, 150);
+  assert.equal(contractJson.board.maxTextLength, 280);
+  assert.equal(contractJson.board.maxSnapshotBytes, 5242880);
+  assert.equal(contractJson.board.maxVideoBytes, 26214400);
+  assert.equal(contractJson.zk.iterations, 210000);
+  assert.equal(contractJson.zk.keyBits, 256);
+  assert.equal(contractJson.view.fallbackZoom, 3.2);
+  assert.equal(contractJson.view.locationZoom, 16);
+  assert.equal(contractJson.provider.styleUrl, "https://tiles.openfreemap.org/styles/liberty");
+  assert.deepEqual(contractJson.drill.levels, ["country", "state", "city", "address"]);
+
+  assert.equal(regionsJson.states.length, 51);
+  assert.equal(states.length, 51);
+  const codes = states.map((state) => state.code);
+  assert.equal(new Set(codes).size, 51);
+  for (const state of states) {
+    const b = state.bounds;
+    assert.ok(state.lng >= b.west && state.lng <= b.east && state.lat >= b.south && state.lat <= b.north, state.code);
+    assert.ok(state.lng >= -180 && state.lng <= -60 && state.lat >= 15 && state.lat <= 75, state.code);
+  }
+  assert.equal(regionsJson.cities.length, 80);
+  for (const city of regionsJson.cities) {
+    assert.ok(codes.includes(city.state), `${city.name} state ${city.state}`);
+    assert.ok(city.lng >= -180 && city.lng <= -60 && city.lat >= 15 && city.lat <= 75);
+  }
+  assert.equal(placesJson.places.length, 18);
+  assert.equal(new Set(places.map((place) => place.id)).size, 18);
+  for (const place of places) {
+    assert.ok(codes.includes(place.state), place.id);
+    assert.ok(contractJson.places.categories.includes(place.category), place.id);
+    assert.ok(place.lng >= -180 && place.lng <= -60 && place.lat >= 15 && place.lat <= 75);
+  }
+});
+
+test("default view is the user location, with the USA as fallback", () => {
+  const located = initialView(SF);
+  assert.equal(located.source, "location");
+  assert.deepEqual(located.center, [SF.lng, SF.lat]);
+  assert.equal(located.zoom, 16);
+  const fallback = initialView(null);
+  assert.equal(fallback.source, "usa");
+  assert.deepEqual(fallback.center, contract.view.fallbackCenter);
+  assert.equal(fallback.zoom, contract.view.fallbackZoom);
+  assert.equal(initialView({ lng: 500, lat: 0 }).source, "usa");
+});
+
+test("drill levels follow zoom thresholds and drill country to address", () => {
+  assert.equal(levelForZoom(2.5), "country");
+  assert.equal(levelForZoom(4.99), "country");
+  assert.equal(levelForZoom(5), "state");
+  assert.equal(levelForZoom(9.99), "state");
+  assert.equal(levelForZoom(10), "city");
+  assert.equal(levelForZoom(14.99), "city");
+  assert.equal(levelForZoom(15), "address");
+  assert.equal(levelForZoom(18), "address");
+  assert.equal(drillNext("country"), "state");
+  assert.equal(drillNext("state"), "city");
+  assert.equal(drillNext("city"), "address");
+  assert.equal(drillNext("address"), "address");
+  assert.equal(clampZoom(1), contract.view.minZoom);
+  assert.equal(clampZoom(99), contract.view.maxZoom);
+  assert.equal(clampZoom(12.5), 12.5);
+  assert.deepEqual(emptyDrill(), { level: "country", stateCode: "", stateName: "", city: "", address: "" });
+});
+
+test("distance and the 150 m board posting radius hold at the boundary", () => {
+  assert.equal(haversineMeters(SF, SF), 0);
+  const near = { lng: SF.lng, lat: SF.lat + 0.0005 }; // about 55.6 m
+  const far = { lng: SF.lng, lat: SF.lat + 0.002 }; // about 222 m
+  assert.ok(Math.abs(haversineMeters(SF, near) - 55.6) < 1.5);
+  assert.equal(canPostToBoard(SF, SF), true);
+  assert.equal(canPostToBoard(near, SF), true);
+  assert.equal(canPostToBoard(far, SF), false);
+  assert.equal(canPostToBoard(null, SF), false);
+  // Near the boundary: just under 150 m is allowed, just over 151 m is not.
+  const meterInLat = 1 / 111194.93;
+  assert.equal(canPostToBoard({ lng: SF.lng, lat: SF.lat + 149.9 * meterInLat }, SF), true);
+  assert.equal(canPostToBoard({ lng: SF.lng, lat: SF.lat + 150.1 * meterInLat }, SF), false);
+});
+
+test("board cells are stable and every point can post to the board of its own cell", () => {
+  const id = boardIdFor(SF.lng, SF.lat);
+  assert.match(id, /^b:-?\d+:-?\d+$/);
+  assert.equal(isValidBoardId(id), true);
+  assert.equal(isValidBoardId("bad"), false);
+  assert.equal(isValidBoardId("b:1:x"), false);
+  const parsed = parseBoardId(id);
+  assert.ok(parsed);
+  const center = boardCenterFor(SF.lng, SF.lat);
+  assert.equal(boardIdFor(center.lng, center.lat), id);
+  assert.equal(boardIdFor(SF.lng + 0.0002, SF.lat + 0.0002), id);
+  assert.notEqual(boardIdFor(SF.lng + 0.01, SF.lat), id);
+  // A user in the cell of their current location is within the 150 m radius.
+  assert.equal(canPostToBoard(SF, center), true);
+});
+
+test("state, city, and restaurant lookup drills from country to address", () => {
+  assert.equal(stateAt(SF.lng, SF.lat)?.code, "CA");
+  assert.equal(stateAt(NYC.lng, NYC.lat)?.code, "NY");
+  assert.equal(stateAt(-40, 30), null);
+  assert.equal(stateByCode("TX")?.name, "Texas");
+  assert.equal(stateByCode("ZZ"), null);
+  const ca = stateByCode("CA");
+  assert.ok(ca);
+  const zoom = zoomForState(ca);
+  assert.ok(zoom >= contract.view.minZoom && zoom <= contract.view.stateFitMaxZoom);
+  const city = nearestCity(SF.lng, SF.lat, "CA");
+  assert.equal(city?.name, "San Francisco");
+  const tartine = places.find((place) => place.id === "pl-tartine");
+  assert.ok(tartine);
+  assert.equal(nearestPlace(tartine.lng, tartine.lat)?.id, "pl-tartine");
+  assert.equal(nearestPlace(0, 0), null);
+  const local = searchLocal("Tartine");
+  assert.equal(local[0]?.kind, "place");
+  assert.equal(local[0]?.placeId, "pl-tartine");
+  assert.ok(searchLocal("San Francisco").some((item) => item.kind === "city"));
+  assert.deepEqual(searchLocal(""), []);
+});
+
+test("post validation mirrors the Lean draft rules", () => {
+  assert.equal(validatePost({ kind: "note", text: "" }).ok, false);
+  assert.equal(validatePost({ kind: "note", text: "   " }).ok, false);
+  assert.equal(validatePost({ kind: "note", text: "a".repeat(280) }).ok, true);
+  assert.equal(validatePost({ kind: "note", text: "a".repeat(281) }).ok, false);
+  assert.equal(validatePost({ kind: "snapshot", text: "" }).ok, false);
+  assert.equal(validatePost({ kind: "snapshot", text: "", media: { type: "text/plain", size: 10 } }).ok, false);
+  assert.equal(validatePost({ kind: "snapshot", text: "", media: { type: "image/png", size: 0 } }).ok, false);
+  assert.equal(validatePost({ kind: "snapshot", text: "", media: { type: "image/png", size: 5242880 } }).ok, true);
+  assert.equal(validatePost({ kind: "snapshot", text: "", media: { type: "image/png", size: 5242881 } }).ok, false);
+  assert.equal(validatePost({ kind: "video", text: "", media: { type: "video/mp4", size: 26214400 } }).ok, true);
+  assert.equal(validatePost({ kind: "video", text: "", media: { type: "video/mp4", size: 26214401 } }).ok, false);
+  assert.equal(validatePost({ kind: "video", text: "", media: { type: "image/png", size: 100 } }).ok, false);
+  assert.equal(validatePost({ kind: "snapshot", text: "x".repeat(281), media: { type: "image/jpeg", size: 10 } }).ok, false);
+  assert.equal(validatePost({ kind: "bogus" as never, text: "hello" }).ok, false);
+});
+
+test("boards hold at most 200 posts and boards separate by cell", () => {
+  assert.equal(canAddPost(199), true);
+  assert.equal(canAddPost(200), false);
+  let list: BoardPost[] = [];
+  for (let i = 0; i < 205; i += 1) list = appendPost(list, post(`p${i}`, 1000 + i));
+  assert.equal(list.length, 200);
+  assert.equal(list[0].id, "p204");
+  assert.equal(list[199].id, "p5");
+  const otherBoard = boardIdFor(NYC.lng, NYC.lat);
+  const merged = mergePosts(list, [post("nyc", 5000, otherBoard)]);
+  assert.equal(postsForBoard(merged, boardIdFor(SF.lng, SF.lat)).length, 200);
+  assert.equal(postsForBoard(merged, otherBoard).length, 1);
+});
+
+test("Freenet board state merge is commutative, idempotent, and keeps the newest post", () => {
+  const a = [post("p1", 100), post("p2", 300), post("p3", 200)];
+  const b = [post("p2", 250, undefined, "old"), post("p4", 400), post("p1", 100, undefined, "same")];
+  const ab = mergePosts(a, b);
+  const ba = mergePosts(b, a);
+  assert.deepEqual(ab.map((item) => [item.id, item.createdAt]), ba.map((item) => [item.id, item.createdAt]));
+  assert.deepEqual(mergePosts(ab, ab), ab);
+  assert.deepEqual(a, [post("p1", 100), post("p2", 300), post("p3", 200)]);
+  const p2 = ab.find((item) => item.id === "p2");
+  assert.equal(p2?.createdAt, 300);
+  assert.equal((p2?.payload as { text: string }).text, "p2");
+  assert.equal(pickNewerPost(post("x", 5), post("y", 5)).id, "y");
+  assert.equal(pickNewerPost(post("y", 5), post("x", 5)).id, "y");
+  assert.match(makePostId(1), /^[a-z0-9]{16}$/);
+  assert.notEqual(makePostId(1), makePostId(2));
+});
+
+test("cleanPost accepts only well-formed public and sealed posts", () => {
+  const good = post("p1", 1234);
+  assert.deepEqual(cleanPost(good as unknown as Record<string, unknown>), good);
+  assert.equal(cleanPost({ ...good, boardId: "bad" } as unknown as Record<string, unknown>), null);
+  assert.equal(cleanPost({ ...good, payload: { kind: "zk", v: 1 } } as unknown as Record<string, unknown>), null);
+  assert.equal(
+    cleanPost({ ...good, visibility: "secret" } as unknown as Record<string, unknown>),
+    null,
+  );
+  const sealed = {
+    ...good,
+    visibility: "zk",
+    payload: {
+      v: 1,
+      kind: "zk",
+      kdf: "PBKDF2-SHA256",
+      iterations: 210000,
+      salt: "c2FsdA==",
+      iv: "aXY=",
+      ciphertext: "Y2lwaGVy",
+    },
+  };
+  const cleanSealed = cleanPost(sealed as unknown as Record<string, unknown>);
+  assert.ok(cleanSealed);
+  assert.equal(isSealedPost(cleanSealed), true);
+  assert.equal(isSealedPost(good), false);
+});
+
+test("zero-knowledge sealing hides the note and media, and opens only with the passphrase", async () => {
+  const payload = { kind: "note" as const, text: "Secret ramen at 9 pm" };
+  const prepared = await prepareKey("correct horse battery", 10000);
+  const envelope = await sealWithPreparedKey(prepared, payload);
+  assert.equal(envelope.kind, "zk");
+  assert.equal(envelope.iterations, 10000);
+  assert.equal(envelope.kdf, "PBKDF2-SHA256");
+  const serialized = JSON.stringify(envelope);
+  assert.equal(serialized.includes("Secret ramen"), false);
+  assert.equal(serialized.includes("ramen"), false);
+
+  const opened = await Effect.runPromise(openPost("correct horse battery", envelope));
+  assert.deepEqual(opened.payload, payload);
+  await assert.rejects(() => Effect.runPromise(openPost("wrong passphrase", envelope)));
+
+  const bytes = new TextEncoder().encode("snapshot bytes");
+  const encrypted = await encryptBytes(prepared.key, bytes);
+  assert.notDeepEqual(Array.from(encrypted.bytes), Array.from(bytes));
+  const decrypted = await decryptBytes(prepared.key, encrypted.iv, encrypted.bytes);
+  assert.deepEqual(Array.from(decrypted), Array.from(bytes));
+});
+
+test("Freenet relay transport publishes and fetches board state", async () => {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+  const state = {
+    version: 1,
+    boardId: "b:1:2",
+    updatedAt: 99,
+    transport: "local-mirror",
+    posts: [post("remote", 10, "b:1:2")],
+  };
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : undefined });
+    if ((init?.method ?? "GET") === "GET") {
+      return new Response(JSON.stringify(state), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const incoming = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ ...state, posts: mergePosts(state.posts, [incoming]) }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  const transport = createRelayTransport({ fetchImpl });
+  const fetched = await Effect.runPromise(transport.fetchBoard("b:1:2"));
+  assert.equal(fetched.ok, true);
+  assert.equal(fetched.mode, "local-mirror");
+  assert.equal(fetched.state?.posts.length, 1);
+  const published = await Effect.runPromise(transport.publishPost(post("new", 20, "b:1:2")));
+  assert.equal(published.ok, true);
+  assert.equal(published.state?.posts.length, 2);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(calls[1].method, "POST");
+  assert.match(calls[0].url, /\/api\/usa\/freenet\/b%3A1%3A2$/);
+  assert.equal(freenetBoardAddress("b:1:2"), "local:b:1:2");
+  assert.equal(freenetBoardAddress("b:1:2", "3ZZ98ojKWUJsixNyJsgRwkBZhLxN4CV2Z5AT8dVWJh48"), "freenet:3ZZ98ojKWUJsixNyJsgRwkBZhLxN4CV2Z5AT8dVWJh48/b:1:2");
+
+  const failed = createRelayTransport({
+    fetchImpl: (async () => new Response("nope", { status: 503 })) as unknown as typeof fetch,
+  });
+  const fetchResult = await Effect.runPromise(failed.fetchBoard("b:1:2"));
+  assert.equal(fetchResult.ok, false);
+  assert.equal(fetchResult.state, null);
+});
+
+test("relay store merges boards and keeps media bytes on disk", () => {
+  const dir = mkdtempSync(join(tmpdir(), "usa-store-"));
+  try {
+    const store = createUsaStore({ dir });
+    const boardId = boardIdFor(SF.lng, SF.lat);
+    const first = store.publish(boardId, post("a", 100, boardId, "first"));
+    assert.equal(first.posts.length, 1);
+    const second = store.publish(boardId, [post("a", 50, boardId, "older"), post("b", 200, boardId, "second")]);
+    assert.equal(second.posts.length, 2);
+    assert.equal((second.posts.find((item: BoardPost) => item.id === "a")?.payload as { text: string }).text, "first");
+    assert.equal(second.boardId, boardId);
+    assert.equal(store.transport, "local-mirror");
+
+    const media = store.saveMedia(Buffer.from("hello-media"), { id: "mtestsave01", mime: "image/png", encrypted: false });
+    assert.equal(media.size, 11);
+    const stored = store.getMedia("mtestsave01");
+    assert.ok(stored);
+    assert.equal(stored.bytes.toString("utf8"), "hello-media");
+    assert.equal(stored.meta.mime, "image/png");
+    assert.equal(store.getMedia("../etc/passwd"), null);
+
+    // A fresh store instance reads the same state back from disk.
+    const reloaded = createUsaStore({ dir });
+    assert.equal(reloaded.getBoard(boardId).posts.length, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("USA state transitions pick the current-location board and drill breadcrumb", () => {
+  const state = createState();
+  assert.equal(applyUsaLocation(state, SF.lng, SF.lat), true);
+  assert.equal(state.usa.boardId, boardIdFor(SF.lng, SF.lat));
+  assert.equal(state.usa.canPost, true);
+  assert.equal(state.usa.level, "city");
+  assert.equal(state.usa.stateCode, "CA");
+  assert.equal(state.usa.city, "San Francisco");
+  assert.ok(state.usa.distanceMeters <= 150);
+  assert.equal(applyUsaLocation(state, "abc", 2), false);
+
+  applyUsaDrill(state, new URLSearchParams({ level: "address", stateCode: "ny", city: "New York", address: "205 E Houston St, New York, NY" }));
+  assert.equal(state.usa.level, "address");
+  assert.equal(state.usa.stateName, "New York");
+  assert.equal(state.usa.address, "205 E Houston St, New York, NY");
+  // Drilling elsewhere never moves the posting board away from the current location.
+  assert.equal(state.usa.boardId, boardIdFor(SF.lng, SF.lat));
+  assert.equal(state.usa.canPost, true);
+});
+
+test("USA htmx section, controls, and page shell render", () => {
+  assert.ok(APP_SECTION_IDS.includes("usa"));
+  assert.ok(SECTION_TABS.some((tab: { id: string }) => tab.id === "usa"));
+  const state = createState();
+  applyUsaLocation(state, SF.lng, SF.lat);
+  const controls = usaControlsHtml(state);
+  assert.match(controls, /id="usa-controls"/);
+  assert.match(controls, /data-can-post="true"/);
+  assert.match(controls, /data-board="b:-?\d+:-?\d+"/);
+  assert.match(controls, /id="usa-search-form"/);
+  assert.match(controls, /id="usa-post-form"/);
+  assert.match(controls, /value="zk"/);
+  assert.match(controls, /id="usa-board-data"/);
+  assert.match(controls, /You can post here/);
+
+  const blocked = createUsaState();
+  const blockedHtml = usaControlsHtml({ usa: blocked });
+  assert.match(blockedHtml, /data-can-post="false"/);
+  assert.match(blockedHtml, /Posting is off until your location is known/);
+  assert.match(blockedHtml, /id="usa-post-submit" disabled/);
+
+  const app = renderApp(state, {});
+  assert.match(app, /id="usa"/);
+  assert.match(app, /id="usa-canvas"/);
+  assert.match(app, /USA map/);
+  const page = renderPage(state, {}, "assets/main.js");
+  assert.match(page, /assets\/usa-map\.css/);
+  assert.match(page, /usa-canvas/);
+});
+
+test("public and sealed posts render safely in the board panel", () => {
+  const boardId = boardIdFor(SF.lng, SF.lat);
+  const center = boardCenterFor(SF.lng, SF.lat);
+  const state = createState();
+  applyUsaLocation(state, SF.lng, SF.lat);
+  state.usa.posts = [
+    {
+      id: "pub-1",
+      boardId,
+      createdAt: 1767000000000,
+      author: "Neighbor",
+      visibility: "public",
+      payload: { kind: "note", text: "<script>alert(1)</script> Tacos here" },
+    },
+    {
+      id: "pub-2",
+      boardId,
+      createdAt: 1767000001000,
+      author: "Neighbor",
+      visibility: "public",
+      payload: { kind: "snapshot", text: "", media: { id: "mabc123456", mime: "image/png", size: 1234 } },
+    },
+    post("fine", 10, boardId),
+  ];
+  state.usa.boardLng = center.lng;
+  state.usa.boardLat = center.lat;
+  state.usa.canPost = true;
+  const html = usaControlsHtml(state);
+  assert.equal(html.includes("<script>alert(1)</script>"), false);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; Tacos here/);
+  assert.match(html, /src="\/api\/usa\/media\/mabc123456"/);
+  assert.match(html, /3 posts/);
+});

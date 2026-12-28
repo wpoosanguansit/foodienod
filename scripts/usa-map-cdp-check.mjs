@@ -1,0 +1,203 @@
+// Headless Chrome (CDP) check for the USA map tab: geolocation start, board
+// panel, search drill-down, public post, sealed post, and sealed post opening.
+// Usage: node scripts/usa-map-cdp-check.mjs [baseUrl]
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const base = process.argv[2] || "http://127.0.0.1:4199";
+const port = 9333;
+const profile = mkdtempSync(join(tmpdir(), "usa-cdp-"));
+const chrome =
+  process.env.CHROME ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const browser = spawn(
+  chrome,
+  [
+    "--headless=new",
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader",
+    "--ignore-gpu-blocklist",
+    "--no-first-run",
+    "--no-default-browser-check",
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    "--window-size=1440,1000",
+    "about:blank",
+  ],
+  { stdio: "ignore" },
+);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const errors = [];
+
+async function getWsUrl() {
+  for (let i = 0; i < 40; i += 1) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const list = await res.json();
+      const page = list.find((item) => item.type === "page");
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error("Chrome did not start");
+}
+
+let ws;
+let seq = 0;
+const pending = new Map();
+function send(method, params = {}) {
+  const id = ++seq;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (pending.has(id)) {
+        pending.delete(id);
+        reject(new Error(`CDP timeout: ${method}`));
+      }
+    }, 20000);
+  });
+}
+async function evaluate(expression) {
+  const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || "evaluate failed");
+  return result.result?.value;
+}
+async function waitFor(expression, label, timeout = 15000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const value = await evaluate(expression);
+    if (value) return value;
+    await sleep(200);
+  }
+  throw new Error(`Timed out waiting for: ${label}`);
+}
+function check(condition, label) {
+  if (!condition) throw new Error(`Check failed: ${label}`);
+  console.log(`ok - ${label}`);
+}
+
+try {
+  ws = new WebSocket(await getWsUrl());
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      const item = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) item.reject(new Error(msg.error.message));
+      else item.resolve(msg.result);
+    } else if (msg.method === "Runtime.exceptionThrown") {
+      errors.push(msg.params.exceptionDetails.text || "exception");
+    } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+      errors.push(msg.params.args.map((a) => a.value ?? a.description ?? "").join(" "));
+    } else if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error") {
+      errors.push(msg.params.entry.text);
+    }
+  };
+
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Browser.grantPermissions", {
+    origin: base,
+    permissions: ["geolocation"],
+  });
+  await send("Emulation.setGeolocationOverride", { latitude: 37.7749, longitude: -122.4194, accuracy: 20 });
+  await send("Page.navigate", { url: `${base}/#usa` });
+  await sleep(1200);
+
+  await waitFor(`document.querySelector('#usa-canvas .maplibregl-canvas') !== null`, "map canvas");
+  console.log("ok - MapLibre canvas is in the USA section");
+  await waitFor(`document.getElementById('usa-canvas')?.dataset.usaStart === "location"`, "start at user location");
+  check(true, "default view starts at the user's current location");
+  await waitFor(`document.getElementById('usa-canvas')?.dataset.usaBoard && document.getElementById('usa-controls')?.dataset.canPost === "true"`, "location board synced", 10000);
+  const first = await evaluate(`(() => {
+    const c = document.getElementById('usa-canvas');
+    const ctr = document.getElementById('usa-controls');
+    return { level: c.dataset.usaLevel, loc: c.dataset.usaLocation, board: c.dataset.usaBoard, canPost: ctr?.dataset.canPost, places: c.dataset.usaPlaces, states: c.dataset.usaStates, cities: c.dataset.usaCities };
+  })()`);
+  check(first.places === "18" && first.states === "51" && first.cities === "80", "map data counts load (18 places, 51 states, 80 cities)");
+  check(/^b:-?\d+:-?\d+$/.test(first.board || ""), `board follows the current cell (${first.board})`);
+  check(first.canPost === "true", "posting is enabled for the current-location board");
+  check((first.loc || "").startsWith("-122.4194"), "user location was reported to the server");
+
+  // Search a restaurant and drill to its address.
+  await waitFor(`document.getElementById('usa-search-form') !== null`, "usa controls");
+  await evaluate(`(() => {
+    const input = document.getElementById('usa-search-input');
+    input.value = 'Tartine';
+    document.getElementById('usa-search-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.getElementById('usa-canvas')?.dataset.usaAddress?.includes('Tartine') === true`, "address drill");
+  const afterSearch = await evaluate(`(() => ({
+    level: document.getElementById('usa-canvas').dataset.usaLevel,
+    address: document.getElementById('usa-canvas').dataset.usaAddress,
+    picked: document.getElementById('usa-canvas').dataset.usaPicked,
+    crumb: document.querySelector('.usa-crumb--address')?.textContent || ''
+  }))()`);
+  check(afterSearch.level === "address", "search drills down to the address level");
+  check(afterSearch.address.includes("600 Guerrero St"), "address text shows the restaurant street address");
+  check(afterSearch.crumb.includes("Tartine"), "breadcrumb shows the drilled address");
+  check(/^-122\.42/.test(afterSearch.picked || ""), "address pin is placed at the restaurant");
+
+  // Post a public note to the current-location board.
+  const publicText = `Public note ${Date.now()}`;
+  await evaluate(`(() => {
+    document.getElementById('usa-kind').value = 'note';
+    document.getElementById('usa-note').value = ${JSON.stringify(publicText)};
+    document.querySelector('input[name="visibility"][value="public"]').checked = true;
+    document.getElementById('usa-post-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.getElementById('usa-posts')?.textContent.includes(${JSON.stringify(publicText)}) === true`, "public post rendered", 8000);
+  console.log("ok - public note posts to the current-location board and renders");
+
+  // Post a sealed note, then open it in place with the passphrase.
+  const sealedText = `Sealed note ${Date.now()}`;
+  const pass = "taco-night-2026";
+  await evaluate(`(() => {
+    document.getElementById('usa-kind').value = 'note';
+    document.getElementById('usa-note').value = ${JSON.stringify(sealedText)};
+    document.querySelector('input[name="visibility"][value="zk"]').checked = true;
+    document.getElementById('usa-passphrase').value = ${JSON.stringify(pass)};
+    document.getElementById('usa-post-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.querySelector('.usa-post--zk') !== null`, "sealed post rendered", 12000);
+  const sealedLeak = await evaluate(`document.getElementById('usa-posts').textContent.includes(${JSON.stringify(sealedText)})`);
+  check(sealedLeak === false, "sealed post does not show its plaintext in the board panel");
+  await evaluate(`(() => {
+    const card = document.querySelector('.usa-post--zk');
+    card.querySelector('details').open = true;
+    card.querySelector('[data-zk-pass]').value = ${JSON.stringify(pass)};
+    card.querySelector('[data-zk-open]').click();
+  })()`);
+  await waitFor(`document.querySelector('.usa-post--zk [data-zk-output]')?.dataset.opened === 'true'`, "sealed post opened", 10000);
+  const opened = await evaluate(`document.querySelector('.usa-post--zk [data-zk-output]').textContent`);
+  check(opened.includes(sealedText), "sealed post opens with the passphrase");
+
+  const boardData = await evaluate(`(() => { const el = document.getElementById('usa-board-data'); return el ? JSON.parse(el.textContent) : null; })()`);
+  check(boardData && boardData.posts.length >= 2, `relay board keeps both posts (${boardData?.posts.length})`);
+
+  check(errors.length === 0, `zero console errors (${errors.length})`);
+  if (errors.length) console.log(errors.join("\n"));
+  console.log("USA map CDP check passed");
+} catch (error) {
+  console.error("USA map CDP check failed:", error.message);
+  if (errors.length) console.error("Console errors:\n" + errors.join("\n"));
+  process.exitCode = 1;
+} finally {
+  try {
+    ws?.close();
+  } catch {}
+  browser.kill("SIGKILL");
+  await sleep(200);
+  try {
+    rmSync(profile, { recursive: true, force: true });
+  } catch {}
+}

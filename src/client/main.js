@@ -6,6 +6,11 @@ import htmx from "htmx.org";
 import { APP_SECTION_IDS, moveSpatialNode, projectSpatialScene, resolveSection } from "../logic.js";
 import { ariaBool, edgeGeometry, esc, truncateLabel } from "../view-helpers.js";
 import { createLiveMap } from "../../components/map/web/map-view.ts";
+import { createUsaMap } from "../../components/usa-map/web/map-view.ts";
+import { searchPlaces, uploadMedia } from "../../components/usa-map/web/geo-runtime.ts";
+import { decryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../../components/usa-map/web/zk.ts";
+import { validatePost } from "../../components/usa-map/web/rules.ts";
+import { Effect } from "effect";
 
 window.htmx = htmx;
 
@@ -47,6 +52,8 @@ const client = {
   resizedStage: null,
   liveMap: null,
   mapHost: null,
+  usaMap: null,
+  usaHost: null,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -232,6 +239,300 @@ function updateMapForSection(section) {
 }
 
 // ---------------------------------------------------------------------------
+// USA map and location boards (components/usa-map/web)
+// ---------------------------------------------------------------------------
+
+function readUsaBoardData() {
+  const el = document.getElementById("usa-board-data");
+  if (!el) return null;
+  try {
+    return JSON.parse(el.textContent || "null");
+  } catch {
+    return null;
+  }
+}
+
+function syncUsaControls() {
+  if (!client.usaMap) return;
+  const data = readUsaBoardData();
+  if (data && data.boardId && data.center) {
+    client.usaMap.setBoard({
+      boardId: data.boardId,
+      center: data.center,
+      posts: Array.isArray(data.posts) ? data.posts : [],
+    });
+  } else {
+    client.usaMap.setBoard(null);
+  }
+}
+
+function destroyUsaMap() {
+  if (client.usaMap) {
+    try {
+      client.usaMap.destroy();
+    } catch {
+      // The container may already be gone after an htmx swap.
+    }
+  }
+  client.usaMap = null;
+  client.usaHost = null;
+}
+
+// htmx swaps of #usa-controls run one at a time, so a fast drill click and a
+// location report cannot replace each other's result with an older fragment.
+let usaRequestChain = Promise.resolve();
+function queueUsaRequest(url, values) {
+  usaRequestChain = usaRequestChain
+    .then(() => Promise.resolve(htmx.ajax("POST", url, { target: "#usa-controls", swap: "outerHTML", values })))
+    .catch(() => {});
+  return usaRequestChain;
+}
+
+function reportUsaLocation(location) {
+  queueUsaRequest("/htmx/usa-location", { lng: location.lng, lat: location.lat });
+}
+
+function reportUsaDrill(drill) {
+  queueUsaRequest("/htmx/usa-drill", {
+    level: drill.level,
+    stateCode: drill.stateCode || "",
+    city: drill.city || "",
+    address: drill.address || "",
+  });
+}
+
+function setUsaStatus(text) {
+  const el = document.getElementById("usa-search-status");
+  if (el) el.textContent = text;
+}
+
+function ensureUsaMap() {
+  const host = document.getElementById("usa-canvas");
+  if (!host) {
+    destroyUsaMap();
+    return;
+  }
+  if (client.usaMap && client.usaHost === host) {
+    syncUsaControls();
+    return;
+  }
+  destroyUsaMap();
+  try {
+    client.usaMap = createUsaMap(host, {
+      onLocation: (location) => reportUsaLocation(location),
+      onDrill: (drill) => reportUsaDrill(drill),
+      onNotice: (message) => setUsaStatus(message),
+    });
+    client.usaHost = host;
+    syncUsaControls();
+    // Default view: the user's current location, with the USA as fallback.
+    client.usaMap.locateMe();
+  } catch (error) {
+    client.usaMap = null;
+    client.usaHost = null;
+    host.dataset.usaError = error instanceof Error ? error.message : String(error);
+  }
+}
+
+function updateUsaForSection(section) {
+  if (section === "usa") {
+    ensureUsaMap();
+    client.usaMap?.setVisible(true);
+  } else if (client.usaMap) {
+    client.usaMap.setVisible(false);
+  }
+}
+
+async function runUsaSearch() {
+  const input = document.getElementById("usa-search-input");
+  const query = (input?.value || "").trim();
+  if (!query) return;
+  setUsaStatus("Searching…");
+  const results = await Effect.runPromise(searchPlaces(query, client.usaMap?.getUserLocation() ?? null));
+  if (!results.length) {
+    setUsaStatus(`No place or address found for “${query}”.`);
+    return;
+  }
+  const first = results[0];
+  setUsaStatus(`Showing ${first.label}`);
+  client.usaMap?.flyToAddress({
+    lng: first.lng,
+    lat: first.lat,
+    address: first.label,
+    stateCode: first.stateCode,
+    city: first.city,
+  });
+}
+
+async function submitUsaPost(form) {
+  const status = document.getElementById("usa-post-status");
+  const setStatus = (text) => {
+    if (status) status.textContent = text;
+  };
+  const kind = document.getElementById("usa-kind")?.value || "note";
+  const text = (document.getElementById("usa-note")?.value || "").trim();
+  const visibility = form.querySelector('input[name="visibility"]:checked')?.value === "zk" ? "zk" : "public";
+  const passphrase = document.getElementById("usa-passphrase")?.value || "";
+  const file = document.getElementById("usa-media")?.files?.[0] ?? null;
+  const location = client.usaMap?.getUserLocation() ?? null;
+  if (!location) {
+    setStatus("Allow location first. You can post only to the board where you are.");
+    return;
+  }
+  const check = validatePost({
+    kind,
+    text,
+    media: kind === "note" ? null : file ? { type: file.type, size: file.size } : null,
+  });
+  if (!check.ok) {
+    setStatus(check.errors[0]);
+    return;
+  }
+  if (visibility === "zk" && passphrase.length < 8) {
+    setStatus("Use a passphrase of at least 8 characters for a sealed post.");
+    return;
+  }
+  setStatus("Preparing your post…");
+  const mediaId = kind !== "note" && file ? `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}` : "";
+  let payloadValue = "";
+  try {
+    if (visibility === "zk") {
+      const prepared = await prepareKey(passphrase);
+      let sealedMedia = null;
+      if (kind !== "note" && file) {
+        const uploaded = await uploadMedia(file, { key: prepared.key, mediaId });
+        if (!uploaded.ok) {
+          setStatus(uploaded.error || "Upload failed.");
+          return;
+        }
+        sealedMedia = { id: mediaId, mime: file.type, size: file.size, encrypted: true, iv: uploaded.iv };
+      }
+      const payload = { kind, text, ...(sealedMedia ? { media: sealedMedia } : {}) };
+      payloadValue = JSON.stringify(await sealWithPreparedKey(prepared, payload));
+    } else if (kind !== "note" && file) {
+      const uploaded = await uploadMedia(file, { mediaId });
+      if (!uploaded.ok) {
+        setStatus(uploaded.error || "Upload failed.");
+        return;
+      }
+    }
+  } catch (error) {
+    setStatus(error instanceof Error ? error.message : "Could not prepare the post.");
+    return;
+  }
+  queueUsaRequest("/htmx/usa-post", {
+    kind,
+    text,
+    visibility,
+    lng: String(location.lng),
+    lat: String(location.lat),
+    payload: payloadValue,
+    media:
+      visibility === "public" && kind !== "note" && file
+        ? JSON.stringify({ id: mediaId, mime: file.type, size: file.size })
+        : "",
+  });
+}
+
+async function openSealedPost(button) {
+  const article = button.closest(".usa-post");
+  const output = article?.querySelector("[data-zk-output]");
+  const passphrase = article?.querySelector("[data-zk-pass]")?.value || "";
+  if (!article || !output) return;
+  output.replaceChildren();
+  let envelope = null;
+  try {
+    envelope = JSON.parse(article.dataset.envelope || "null");
+  } catch {
+    envelope = null;
+  }
+  if (!envelope) {
+    output.textContent = "This sealed post is damaged.";
+    return;
+  }
+  if (!passphrase) {
+    output.textContent = "Enter the passphrase first.";
+    return;
+  }
+  output.textContent = "Opening…";
+  try {
+    const { payload, key } = await Effect.runPromise(openPost(passphrase, envelope));
+    output.replaceChildren();
+    const line = document.createElement("p");
+    line.className = "usa-zk-text";
+    line.textContent = payload.text || "(no note)";
+    output.append(line);
+    if (payload.media?.id) {
+      const response = await fetch(`/api/usa/media/${encodeURIComponent(payload.media.id)}`);
+      if (response.ok) {
+        let bytes = new Uint8Array(await response.arrayBuffer());
+        if (payload.media.iv) bytes = await decryptBytes(key, payload.media.iv, bytes);
+        const url = URL.createObjectURL(new Blob([bytes], { type: payload.media.mime || "application/octet-stream" }));
+        if (payload.kind === "video") {
+          const video = document.createElement("video");
+          video.controls = true;
+          video.src = url;
+          video.className = "usa-post-video";
+          output.append(video);
+        } else {
+          const image = document.createElement("img");
+          image.src = url;
+          image.alt = "Decrypted snapshot";
+          image.className = "usa-post-image";
+          output.append(image);
+        }
+      }
+    }
+    output.dataset.opened = "true";
+  } catch {
+    output.textContent = "Could not open this post. Check the passphrase.";
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const locateBtn = target.closest("[data-usa-locate]");
+  if (locateBtn) {
+    client.usaMap?.locateMe();
+    return;
+  }
+  const zoomBtn = target.closest("[data-usa-zoom]");
+  if (zoomBtn) {
+    if (zoomBtn.dataset.usaZoom === "in") client.usaMap?.zoomIn();
+    else client.usaMap?.zoomOut();
+    return;
+  }
+  const resetBtn = target.closest("[data-usa-reset]");
+  if (resetBtn) {
+    if (client.usaMap) client.usaMap.showCountry();
+    else queueUsaRequest("/htmx/usa-reset", {});
+    return;
+  }
+  const openBtn = target.closest("[data-zk-open]");
+  if (openBtn) {
+    event.preventDefault();
+    openSealedPost(openBtn);
+  }
+});
+
+document.addEventListener(
+  "submit",
+  (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.id === "usa-search-form") {
+      event.preventDefault();
+      runUsaSearch();
+    } else if (form.id === "usa-post-form") {
+      event.preventDefault();
+      submitUsaPost(form);
+    }
+  },
+  true,
+);
+
+// ---------------------------------------------------------------------------
 // Sections and tabs
 // ---------------------------------------------------------------------------
 
@@ -251,6 +552,7 @@ function applySection(section, { push = false, scroll = false, focusTab = false 
   if (panel && host && panel.parentElement !== host) host.appendChild(panel);
   applyPanelPos();
   updateMapForSection(section);
+  updateUsaForSection(section);
   if (scroll) {
     const target = document.getElementById(section);
     if (target) {
@@ -824,6 +1126,7 @@ document.addEventListener("htmx:beforeSwap", (event) => {
 document.addEventListener("htmx:afterSwap", (event) => {
   const target = event.detail.target;
   if (target && target.id === "app") initView();
+  else if (target && target.id === "usa-controls") syncUsaControls();
 });
 
 document.addEventListener("htmx:afterSettle", (event) => {
@@ -1388,6 +1691,7 @@ window.addEventListener("resize", () => {
     renderSpatial();
     applyPanelPos();
     client.liveMap?.resize();
+    client.usaMap?.resize();
   }, 180);
 });
 

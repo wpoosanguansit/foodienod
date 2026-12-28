@@ -9,7 +9,7 @@
     "dev": "npm run build && node server/index.js",
     "build": "npm run proof && vite build",
     "preview": "node server/index.js",
-    "check": "node --test tests/logic.test.js tests/state.test.js tests/map-web.test.ts",
+    "check": "node --test tests/logic.test.js tests/state.test.js tests/map-web.test.ts tests/usa-map-web.test.ts",
     "check:all": "npm run check && npm run proof && npm run db:test",
     "proof": "node scripts/lean-data.mjs && node scripts/lean-usa-data.mjs && node scripts/run-lean.mjs && node scripts/check-proof-map.mjs",
     "catalog:fetch": "node scripts/fetch-catalog.mjs",
