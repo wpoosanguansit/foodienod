@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lean = process.env.LEAN || 'lean';
-const files = ['proofs/Foodienod.lean', 'proofs/SeedData.lean'];
+const files = ['proofs/Foodienod.lean', 'proofs/SeedData.lean', 'proofs/UsaMap.lean', 'proofs/UsaSeedData.lean'];
 const buildDir = mkdtempSync(join(tmpdir(), 'foodienod-lean-'));
 let failed = false;
 
@@ -21,9 +21,8 @@ try {
       continue;
     }
     const args = ['-R', 'proofs', path];
-    if (rel === 'proofs/Foodienod.lean') {
-      args.push('-o', join(buildDir, 'Foodienod.olean'));
-    }
+    // Every file writes an olean so the next proof file can import it.
+    args.push('-o', join(buildDir, `${rel.replace(/^proofs\//, '').replace(/\.lean$/, '')}.olean`));
     const result = spawnSync(lean, args, {
       cwd: root,
       encoding: 'utf8',

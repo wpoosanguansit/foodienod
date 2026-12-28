@@ -6,20 +6,25 @@ contract and simulation rules, the layout branch and clamp, and the car popup
 toggle and fade rules shared by the web, Android, and iOS maps. `SeedData.lean`
 is generated from the live seed data in `src/` and the live map contract, driver,
 and road data by `scripts/lean-data.mjs`; it proves the seed recipe, starter
-pairing, contract, driver, and road invariants. Run the proofs with:
+pairing, contract, driver, and road invariants. `UsaMap.lean` is the pure-rule
+model for the USA map and location boards in `components/usa-map/`; `UsaSeedData.lean`
+is generated from the shared USA contract, state, city, and place data by
+`scripts/lean-usa-data.mjs`. Run the proofs with:
 
 ```bash
 npm run proof
 # or
 node scripts/lean-data.mjs
+node scripts/lean-usa-data.mjs
 node scripts/run-lean.mjs
 node scripts/check-proof-map.mjs
 ```
 
-The proofs have 373 theorems (338 in `Foodienod.lean` and 35 in `SeedData.lean`)
-and compile with no errors or warnings. `scripts/run-lean.mjs` runs Lean on
-`Foodienod.lean` first, then on `SeedData.lean` (which imports it), and fails
-on a non-zero Lean exit, an error, a warning, or `sorry`;
+The proofs have 444 theorems (338 in `Foodienod.lean`, 35 in `SeedData.lean`,
+51 in `UsaMap.lean`, and 20 in `UsaSeedData.lean`) and compile with no errors or
+warnings. `scripts/run-lean.mjs` runs Lean on `Foodienod.lean`, `SeedData.lean`
+(which imports it), `UsaMap.lean`, and `UsaSeedData.lean` (which imports
+`UsaMap.lean`), and fails on a non-zero Lean exit, an error, a warning, or `sorry`;
 `scripts/check-proof-map.mjs` fails when this map is stale, a theorem is
 missing, names repeat, or a proof uses `sorry`, `admit`, `axiom`, `unsafe`, or
 `native_decide`. `npm run proof` regenerates `SeedData.lean`, runs Lean through
@@ -81,6 +86,28 @@ exit when Lean or the proof map fails.
 | Seeded PRNG (P-065) | `mulberryStep`, `mulberryOut` | `mulberryNext_lt`, `mulberryOut_lt`, `mulberryOut_deterministic` | Map simulation tests |
 | Car popup toggle (P-057) | `PopupState`, `PopupEvent`, `popupStep` | `click_other_opens`, `click_same_car_keeps_selection`, `click_selected_visible_closes`, `click_selected_open_closes`, `click_selected_closed_reopens`, `click_selected_after_fade_reopens`, `programmatic_selection_opens`, `sync_same_selected_keeps_state`, `sync_other_selected_opens`, `closed_popup_not_visible`, `click_other_resets_timer`, `click_selected_open_hides_popup`, `popup_visible_at_open`, `click_close_then_reopen` | Browser checks on web and Android, iOS UI test (verification sections 35–36) |
 | Car popup fade (P-058) | `popupFadeMs`, `edgeAlpha`, `autoAlpha`, `combinedAlpha`, `popupVisible` | `autoAlpha_at_open`, `autoAlpha_zero_after_fade`, `autoAlpha_pos_iff`, `autoAlpha_zero_iff`, `autoAlpha_eq_sub`, `autoAlpha_step`, `autoAlpha_le_max`, `autoAlpha_antitone`, `autoAlpha_positive_before_fade`, `autoAlpha_at_one_three_five_six_seconds`, `edgeAlpha_le_max`, `edgeAlpha_monotone`, `edgeAlpha_antitone`, `edgeAlpha_zero_of_le`, `edgeAlpha_full_of_ge`, `edgeAlpha_zero_iff`, `edgeAlpha_at_forty`, `edgeAlpha_saturates`, `combinedAlpha_le_auto`, `combinedAlpha_le_edge`, `combinedAlpha_le_max`, `combinedAlpha_zero_after_fade`, `combinedAlpha_full_at_open`, `combinedAlpha_zero_iff`, `combinedAlpha_monotone_edge`, `combinedAlpha_antitone_elapsed`, `combinedAlpha_antitone_edge`, `reopened_popup_is_full_at_click`, `popup_hides_after_five_seconds`, `popupVisible_iff`, `popupVisible_time_iff`, `click_selected_faded_reopens_full` | Opacity readings in Chrome and Brave (section 36); no JS unit test for the popup state machine |
+| USA drill levels and zoom (P-066) | `UsaMap.Level`, `levelForZoom`, `drill`, `clampZoom` | `usa_level_country`, `usa_level_state`, `usa_level_city`, `usa_level_address`, `usa_level_address_iff`, `usa_level_not_address_lt`, `usa_drill_country`, `usa_drill_state`, `usa_drill_city`, `usa_drill_address`, `usa_drill_rank_ge`, `usa_drill_rank_le_three`, `usa_clamp_zoom_lower`, `usa_clamp_zoom_upper` | USA rule tests in `tests/usa-map-web.test.ts`, Android `UsaRulesTest.kt`, iOS `UsaRulesTests.swift` |
+| USA board cell and posting radius (P-066) | `cellOf`, `withinRadius`, `canPostToBoard` | `usa_same_cell_lt`, `usa_within_radius_iff`, `usa_can_post_iff`, `usa_can_post_boundary_allowed`, `usa_can_post_boundary_denied`, `usa_can_post_mono`, `usa_can_post_radius_mono`, `usa_default_radius_rule` | USA rule and server board tests |
+| USA post validation and board cap (P-066) | `Kind`, `Draft`, `textOk`, `mediaOk`, `validDraft`, `appendPostToBoard` | `usa_valid_text_le`, `usa_valid_note_nonempty`, `usa_valid_snapshot_ok`, `usa_valid_video_ok`, `usa_empty_note_rejected`, `usa_long_text_rejected`, `usa_snapshot_over_limit_rejected`, `usa_video_over_limit_rejected`, `usa_snapshot_wrong_type_rejected`, `usa_note_accepts`, `usa_snapshot_accepts`, `usa_video_accepts`, `usa_board_cap_at_200`, `usa_board_grows_below_cap`, `usa_board_full_stays_at_200`, `usa_board_invalid_keeps` | USA rule and server board tests |
+| USA visibility and zero-knowledge flag (P-066) | `Visibility`, `readable`, `storedPlaintext` | `usa_public_readable`, `usa_zk_hidden_without_key`, `usa_zk_readable_with_key`, `usa_zk_requires_key`, `usa_zk_no_plaintext` | USA rule tests and browser ZK round trip |
+| USA board state merge and state lookup (P-066) | `Entry`, `pickNewer`, `Box`, `inBox`, `findState`, `clampChars` | `usa_pick_newer_comm`, `usa_pick_newer_idempotent`, `usa_pick_newer_mem`, `usa_pick_newer_ts`, `usa_mem_of_find?`, `usa_find_state_mem`, `usa_in_box_mem`, `usa_clamp_chars_len` | USA rule tests and Freenet relay merge test |
+| USA shared contract and data (P-066) | `UsaSeedData.lean`: `stateCodes`, `stateNames`, `stateBoxChecks`, `stateLng`, `stateLat`, `cityStates`, `placeIds`, `placeStates`, `contract*` | `usa_states_count`, `usa_states_codes_unique`, `usa_states_names_nonempty`, `usa_states_centroids_inside_bounds`, `usa_states_inside_country_box`, `usa_state_bounds_inside_country_box`, `usa_cities_count`, `usa_cities_in_known_states`, `usa_cities_inside_country_box`, `usa_places_count`, `usa_places_ids_unique`, `usa_places_in_known_states`, `usa_places_categories_known`, `usa_places_inside_country_box`, `usa_contract_constants`, `usa_contract_drill_order`, `usa_contract_radius_allows_in_cell`, `usa_contract_note_limit_matches`, `usa_contract_snapshot_limit_matches`, `usa_contract_video_limit_matches` | USA shared data tests |
+
+The USA map model (`UsaMap.lean`) models the pure rules used by the web,
+Android, and iOS components as natural-number rules: zoom thresholds are
+compared in tenths of a zoom level, the board radius rule compares a distance
+in metres with the radius, post drafts carry a kind, text length, media byte
+count, and media type flag, and board state merge picks the entry with the
+newer timestamp (ties broken by higher id). The `pub`/`zk` names in the model
+match `public`/`zk` in the JS, Kotlin, and Swift code. Floating-point distance
+(`haversineMeters`), WebCrypto/Kotlin/Swift cryptography, geolocation, the
+Freenet transport, MapLibre rendering, and htmx markup stay on tests and manual
+checks, not Lean (A-090). `UsaSeedData.lean` proves the generated shared data:
+51 state codes are unique, every state centroid and bounds box is inside the
+country box, all 80 cities and 18 places use known state codes and known
+categories, place ids are unique, and the contract constants match the plan
+(150 m radius, 15 cell units, 280-character notes, 5 MiB snapshots, 25 MiB
+videos, 210,000 PBKDF2 iterations, 256-bit keys, zoom thresholds 5 / 10 / 15).
 
 The popup model matches the rules in `components/map/web/map-view.ts`,
 `components/map/mobile/android/.../CarMapController.kt`, and

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const files = ['proofs/Foodienod.lean', 'proofs/SeedData.lean'];
+const files = ['proofs/Foodienod.lean', 'proofs/SeedData.lean', 'proofs/UsaMap.lean', 'proofs/UsaSeedData.lean'];
 const readmePath = join(root, 'proofs', 'README.md');
 
 const names = [];
