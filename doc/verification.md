@@ -954,7 +954,7 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - `npm run check`: 40/40 pass at the time of this docs change (no code changed). A later run failed the map test `one tick never moves a car more than one tick of distance` while unrelated `components/map` files were being changed by another worker; this docs change does not touch them.
 - Not checked: Firefox, Safari, and mobile screenshots.
 
-## 31. Simulators and browsers run; real roads, drivers, icons, spacing (P-054)
+## 37. Simulators and browsers run; real roads, drivers, icons, spacing (P-054)
 
 - **Prompts (2026-12-27):** run the map in simulators and browsers; click a car to see the driver and self-reported destination; cars ran into buildings, not only on roads; replace the dot with a car icon; avoid collisions.
 - **Shared data:** `generate-roads.mjs` now builds `roads.json` from real OpenStreetMap streets (Overpass API): 613 roads, 4,914 points, 346.8 km. `generate-drivers.mjs` builds `drivers.json`: 1,000 profiles, 402 with a self-reported destination. Contract adds `minGapMeters: 7`. Files copied to Android and iOS resources.
@@ -999,3 +999,11 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - **iOS (Simulator iPhone 15, iOS 17):** the Example UI test extended to open a popup (`car-0340`), wait 6 s without a tap, assert the selected-car label's accessibility value changed to `popup closed` while the car stayed selected, and attach a screenshot. Test passed 1/1 (18.9 s, `/tmp/foodienod-ios-uitest4.xcresult`). Reviewed screenshots: `driver-popup` shows “Diego Martinez ★ 4.64 · Black Hyundai Ioniq · 176 trips · No destination reported” above the blue car; `driver-popup-auto-faded` shows the same blue car and `car-0340` in the bottom bar with no popup; `driver-popup-closed` shows no popup after the second tap. `static-check.mjs` passes.
 - **Parity:** all three platforms use the same rules: tap a car = popup opens at once at full opacity near the center; opacity = smaller of edge fade and `1 - elapsed / 5000`; tap another car = new car and a fresh 5 s fade; tap the selected car during the fade = popup closes at once; tap the selected car after it fades = popup opens again; the timer runs while the simulation is paused.
 - **Not checked:** iOS opacity values during the fade on screen (the UI test checks the popup visibility state and screenshots; the same `min(edge, auto)` formula is used), Firefox, real phones.
+
+## 38. Proof check of Lean and documentation (P-059, 2026-12-27)
+
+- **Prompt:** “please prove that everything is correct so far in both lean and documentation”.
+- **Commands:** `npm run check:all` exit 0. JS `node --test` 43 tests, 43 pass, 0 fail. `lean proofs/Foodienod.lean` exit 0 on Lean 4.37.1 (arm64-apple-darwin24.6.0); no errors or warnings printed. `cargo test` 20 passed, 0 failed.
+- **Record audit (Python):** requirements P 1–58 (58, no gaps), R 1–83 (83, no gaps); thinking log T 1–45; decisions D 1–68; assumptions A 1–82; CSV 89 rows (Done 66, Backlog 21, Blocked 2); plan steps 1–92 (now 93); verification sections 1–37 had one duplicate (two "31" headings).
+- **Fixes:** README `sw.js` v18 → v19 (3 places), `npm run check` description adds `tests/map-web.test.ts`, "85-row CSV" → "89-row CSV" with SPA-13/MAP-06/MAP-07 ranges; `doc/README.md` "sections 8–33" → "sections 8–37", P-051 web tests 40/40 → 43/43; `doc/task-plan.md` Done lane 64 → 66 (added MAP-06, MAP-07), total 87 → 89 rows; `doc/verification.md` duplicate "31. Simulators and browsers run..." → 37.
+- **Not checked:** Lean does not model Rust, browser DOM, or CSS; those stay on Rust tests and browser checks. Docs were re-read as text, not rendered on GitHub.

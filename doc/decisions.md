@@ -212,3 +212,7 @@ examples/dish-example.json safe sample record for put-dish/delete-dish
 ## Popup 5-second auto fade (P-058)
 
 - **D-068 (popup auto-fades in 5 seconds):** A driver popup starts a 5-second linear fade when it opens. Opacity is the smaller of the map-edge fade and the auto-fade (`1 - elapsed / 5000`). Clicking another car, or clicking the selected car again, opens the popup at full opacity and restarts the 5-second timer; clicking the selected car while the popup is visible closes it at once. When the timer ends, the popup is closed (removed/hidden), and clicking the selected car later opens it again. The timer runs independently of simulation pause on web, Android, and iOS.
+
+## Proof check of the current docs (P-059)
+
+- **D-069 (docs are checked against the files, not trusted):** A proof request runs `npm run check:all` (JS, Lean, Rust) and compares the README/doc index counts and record IDs with the actual files and CSV rows. Stale numbers and duplicate section numbers are fixed in the current text; earlier dated entries stay as written. Lean stays a small model of pure rules (no Mathlib), not a proof of Rust or browser code. No code changed.

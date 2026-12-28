@@ -1115,3 +1115,19 @@ This file records every user prompt in order, with the requirements taken from i
   - AC201. Clicking another car or the same car before the fade ends restarts the full popup; clicking the selected car again closes it immediately; after the fade, clicking the car opens it again.
   - AC202. Web checks and builds, Android tests and build, and iOS package/UI tests pass; docs are committed and pushed.
 - **Result:** Done. Chrome and Brave (simulation paused): popup opacity 0.976/0.984 at open, 0.779/0.775 after 1 s, 0.374/0.375 after 3 s, closed with 0 popups by 6 s; clicking the same car during the fade closed it at once; reopening gave 0.977/0.982, 0.476/0.477 at 2.5 s, closed by 6 s; clicking the faded car opened it again at 0.981/0.982; 0 console errors. Android emulator: initial popup node present, gone after about 7 s idle; tap on the map center selected `car-0268` with a popup node present at about 2 s and gone by about 6 s with `car-0268` still selected; a new tap opened a popup for `car-0174` and the next tap closed it while keeping `car-0174`. iOS UI test passed 1/1 (18.9 s): popup shown for `car-0340`, second tap closed it, reopened popup closed itself after 6 s idle with `car-0340` still selected; screenshots `driver-popup`, `driver-popup-closed`, `driver-popup-auto-faded` reviewed. `npm run check` 43/43 pass, `npm run build` passes, Android `:map:testDebugUnitTest` and `:sample:assembleDebug` pass, iOS `static-check.mjs` passes. See T-045, D-068, and `doc/verification.md` section 36.
+
+## P-059 — Prove the current state in Lean and documentation
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > please prove that everything is correct so far in both lean and documentation
+- **Requirement taken from this prompt:**
+  - R84. All checks pass (JS tests, Lean proofs, Rust tests), and the documentation counts and numbering match the files.
+- **What changed:**
+  - Ran `npm run check:all`: 43/43 JS tests pass, `lean proofs/Foodienod.lean` exits 0 on Lean 4.37.1, and 20/20 Rust tests pass.
+  - Checked record files: P-001 to P-058, R1 to R83, T-001 to T-045, A-001 to A-082, D-001 to D-068 have no gaps; CSV has 89 rows (Done 66, Backlog 21, Blocked 2).
+  - Fixed stale doc statements: README `sw.js` v18 to v19, `npm run check` now lists `tests/map-web.test.ts`, "85-row CSV" to "89-row CSV" and task ranges; `doc/README.md` "sections 8–33" to "sections 8–37" and P-051 web tests 40/40 to 43/43; `doc/task-plan.md` Done lane 64 to 66 (added MAP-06, MAP-07) and total 87 to 89 rows; `doc/verification.md` duplicate heading 31 (map run) to 37.
+- **Acceptance criteria:**
+  - AC203. `npm run check:all` exits 0 and reports 43/43 JS, Lean exit 0, 20/20 Rust.
+  - AC204. README and doc index counts match the files; no duplicate verification section numbers.
+- **Result:** Done. `npm run check:all` exit 0 (43/43 JS tests, Lean exit 0, 20/20 Rust tests). All record counts match. Fixed the stale numbers and the duplicate verification heading listed above. No app code changed. See T-046, D-069, and `doc/verification.md` section 38.

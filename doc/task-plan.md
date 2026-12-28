@@ -158,11 +158,11 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 
 | Lane | Tasks |
 | --- | --- |
-| Done (64) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, SPA-07, SPA-08, SPA-09, SPA-10, SPA-11, SPA-12, SPA-13, MAP-01, MAP-02, MAP-03, MAP-04, MAP-05, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
+| Done (67) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, SPA-07, SPA-08, SPA-09, SPA-10, SPA-11, SPA-12, SPA-13, MAP-01, MAP-02, MAP-03, MAP-04, MAP-05, MAP-06, MAP-07, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05, SPA-14 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
 | Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-08, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 87 data rows in `doc/board-tasks.csv`.
+Total: 90 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
@@ -170,7 +170,7 @@ Suggested owners:
 - **Database / distributed systems engineer:** DB-01, DB-02, DB-03, DB-08, DB-10, DB-11, API-01, API-03.
 - **Data / recipe lead:** DB-04, DB-07, seed content review, GRA-01, GRA-02.
 - **Technical writer / documentation:** DB-06, API-04, README and sequential logs.
-- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), SPA-01 to SPA-04 (3D dish models tab, tests, and spacing pass), UX-16 (node hover card), SPA-05 and SPA-06 (3D hover magnify and verification/commit), SPA-07 and SPA-08 (double-click node selection fix and verification), SPA-09 and SPA-10 (flicker fix and click-pair selection), SPA-11 (3D graph docs sync), SPA-12 (current screenshots and 3D graph in the docs), HTM-01 to HTM-03 (htmx server, client, verification), UX follow-ups, web and PWA items, accessory states.
+- **Frontend / design:** UX-12 to UX-15 (Effect UI port, Vite build, verification, backdrop close), SPA-01 to SPA-04 (3D dish models tab, tests, and spacing pass), UX-16 (node hover card), SPA-05 and SPA-06 (3D hover magnify and verification/commit), SPA-07 and SPA-08 (double-click node selection fix and verification), SPA-09 and SPA-10 (flicker fix and click-pair selection), SPA-11 (3D graph docs sync), SPA-12 (current screenshots and 3D graph in the docs), SPA-13 (README screenshots on CDN), HTM-01 to HTM-03 (htmx server, client, verification), MAP-06 and MAP-07 (car popup toggle and 5-second fade), UX follow-ups, web and PWA items, accessory states.
 - **Mobile lead:** MOB-02.
 - **Chef / restaurant product owner:** CHEF-01, CHEF-02, OFF-01.
 - **Trust, safety, and legal:** MOD-01, SEC-01, DB-09, image license review.
@@ -203,3 +203,4 @@ Suggested owners:
 | 90 | Make the README screenshots display reliably: re-encode the five JPEGs smaller and use jsDelivr CDN URLs, verify the Graph tab and recipe finder flows, and push (P-056, SPA-13) | Technical writer / QA | `README.md`, `doc/screenshots/*`, `doc/*`, `git push` | Done |
 | 91 | Toggle the car popup on a second click, open it at once on a new car, keep the gradual edge fade; verify web, Android, and iOS; update docs and push (P-057, MAP-06) | Buffy / QA | `components/map/*`, `doc/*`, `git push` | Done |
 | 92 | Add the 5-second popup auto fade with click reset on web, Android, and iOS so all three behave the same; verify and update docs; push (P-058, MAP-07) | Buffy / QA | `components/map/*`, `doc/*`, `git push` | Done |
+| 93 | Prove the current state: run `npm run check:all`, audit record counts against the files, and fix stale doc numbers and the duplicate verification heading (P-059, SPA-14) | Technical writer / QA | `README.md`, `doc/*`, `git push` | 43/43 JS, Lean exit 0, 20/20 Rust; counts match; docs corrected and pushed | Done |
