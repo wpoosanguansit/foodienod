@@ -15,13 +15,13 @@ The request is broad. This build delivers the smallest complete version:
 | Request | What is built |
 | --- | --- |
 | Web and mobile components | Web (`web/`, Effect-TS 4.2.2 + htmx + MapLibre GL JS), Android (`mobile/android/`, Kotlin + Arrow-KT 2.0.0 + MapLibre), iOS (`mobile/ios/`, Swift + Bow 0.8.0 + MapLibre Native) |
-| Interactive USA map with drill-down to address | MapLibre + OpenFreeMap map; click a state to zoom to it, pick a city, search an address (Nominatim, or a restaurant/place), or use the current location. Breadcrumb: USA › State › City › Address |
+| Interactive USA map with drill-down to address | MapLibre + OpenFreeMap map; zoom or search a restaurant/city/street address (Nominatim when online, bundled places/cities otherwise), tap a pin or the map, or use the current location. Breadcrumb: USA › State › City › Address |
 | Default view is current location | Geolocation / LocationManager / CoreLocation starts at the current position at zoom 16; fallback is the center of the contiguous USA at zoom 3.2. Controls: my location, zoom in, zoom out, USA overview |
 | Public board near the user | One board per map cell (0.0015°, about 166 m × 130 m at 40°N). Posting is allowed only when the user is within 150 m of the board center. The rule runs on the client and again on the server for htmx posts |
 | Notes, snapshots, videos | Note up to 280 characters; image (JPEG, PNG, WebP) up to 5 MiB; video (MP4, WebM, QuickTime) up to 25 MiB. Boards hold at most 200 posts |
 | Zero-knowledge or public | Public posts are stored as plaintext JSON. Zero-knowledge posts are sealed in the browser (or on the phone) with PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM; the relay stores only the envelope and encrypted media bytes |
-| Freenet protocol | `freenet.ts` / server relay `/api/usa/freenet/<boardId>` keep a board state as a commutative merge (newest entry per post id). The relay is the Freenet bridge: with a Freenet node and a deployed board contract it forwards contract state; without one it keeps a local mirror. See the component README for the node steps and limits |
-| Ready to locate restaurants | 18 sample restaurant pins across the USA plus a place layer, category field, place search at city zoom and above, and a "Board here" action from any place popup |
+| Freenet protocol | `freenet.ts` and the mobile `FreenetTransport` adapters talk to the relay `/api/usa/freenet/<boardId>`, which keeps board state as a commutative merge (newest entry per post id) in a local file mirror. Forwarding to a live Freenet node needs a deployed board contract and a bridge; the node steps and current limits are in `components/usa-map/README.md` section 7 |
+| Ready to locate restaurants | 18 sample restaurant/café pins across the USA plus a place layer, category field, place search (Tartine → 600 Guerrero St, San Francisco, CA), and tapping a pin drills to its address with "Showing this address" |
 | Lean proofs as work is built | `proofs/UsaMap.lean` (51 theorems) and generated `proofs/UsaSeedData.lean` (20 theorems), wired into `npm run proof` and the build gate |
 | Distribute work to online Pi boards | Task packets and checks are sent to the online Pi boards `pi03`, `pi05`, `pi10` over Tailscale SSH (see below) |
 | Push incrementally to GitHub | One commit per stage, pushed to `origin main` |
@@ -38,8 +38,9 @@ components/usa-map/
   web/freenet.ts            Effect transport adapter (relay / Freenet bridge)
   web/geo-runtime.ts        Effect geolocation, address search, media upload
   web/map-view.ts           MapLibre USA map, drill-down, pins, boards, composer
-  mobile/android/           Kotlin library `usa` (Arrow-KT core + MapLibre Compose)
-  mobile/ios/               Swift package `UsaMap` (Bow core + MapLibre SwiftUI)
+  README.md                 integration guide for any web, Android, or iOS project
+  mobile/android/           Kotlin library `usamap` (Arrow-KT core + MapLibre Compose) + sample app
+  mobile/ios/               Swift package `FoodienodUsaMap` (Bow core + MapLibre SwiftUI)
 ```
 
 Web wiring: `#usa` tab in the Foodienod app (`server/render.js`,
@@ -57,15 +58,21 @@ Web wiring: `#usa` tab in the Foodienod app (`server/render.js`,
 | 5 | Web tests and build | pi03 + Mac | `tests/usa-map-web.test.ts`, `npm run check`, `npm run build` | Done |
 | 6 | Android Arrow-KT core, tests, MapLibre Compose UI | pi05 | `components/usa-map/mobile/android/` | Done |
 | 7 | iOS Bow core, tests, MapLibre SwiftUI UI | pi10 | `components/usa-map/mobile/ios/` | Done |
-| 8 | Integration guide, records, board rows, final push | Mac + pi03 | `components/usa-map/README.md`, `doc/*`, CSV | Done |
+| 8 | Integration guide, records, board rows, final push | Mac + pi03 | `components/usa-map/README.md`, `doc/*`, CSV | Done (live Freenet node bridge remains; see README section 7) |
 
 ## Work distribution to online Pi boards
 
 `tailscale status` on 2026-12-28 shows `pi03`, `pi05`, and `pi10` online. All
 three are reachable as `infra@<board>` with SSH key login and run Node.js and
 npm. They do not run `pi`, Lean, the Android SDK, or Xcode, so the boards get
-packets they can check: the task list, the shared contract and data, pure-rule
-checks, and rule parity sums. The Mac keeps the Lean, Xcode, and Gradle runs.
+packets they can check: the shared contract and data, platform wiring and rule
+tokens, test names, and proof file/theorem checks. The Mac keeps the Lean,
+Xcode, and Gradle runs.
+
+Results on commit `236817c`: pi03 web 103/0 and proofs 50/0; pi05 android
+97/0 (checked out detached at `origin/main`; its old `map/pi05-android` branch
+was kept); pi10 ios 83/0. Total 333 checks, 0 failures. Details in
+`doc/usa-map-pi-boards.md`.
 
 | Board | Packet | Check on the board | Record |
 | --- | --- | --- | --- |

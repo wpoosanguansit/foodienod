@@ -1,0 +1,458 @@
+# USA Map and Location Boards (`components/usa-map`)
+
+An interactive map of the USA that starts at the user's current location,
+drills from country to state to city to address, shows restaurant pins, and
+gives every small map cell a public board for people who are nearby. A user can
+post a short note, a snapshot, or a short video only to the board of the cell
+they are in. A post is either public or sealed on the device with a passphrase
+(zero-knowledge). Board state travels through a Freenet transport adapter.
+
+The same rules and data run on three platforms:
+
+| Platform | Folder | Stack | Tests |
+| --- | --- | --- | --- |
+| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap | `tests/usa-map-web.test.ts` (16), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
+| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose | `UsaRulesTest.kt` (13), sample APK |
+| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI | `UsaMapCoreTests.swift` (14), Simulator build |
+| Proofs | `../../proofs/UsaMap.lean`, `UsaSeedData.lean` | Lean 4 (51 + 20 = 71 theorems) | `npm run proof` |
+
+---
+
+## 1. What the component does
+
+- **Default view:** the user's current location at zoom 16. If location is
+  unavailable or not allowed, the USA overview at zoom 3.2 (center
+  -98.5795, 39.8283). Controls: **Use my location**, **+**, **−**, **USA**.
+- **Drill-down:** country → state → city → address. Zoom thresholds are
+  `5 / 10 / 15` (`contract.drill.levelMinZoom`). Tapping a restaurant pin or
+  searching a restaurant, city, or street address drills to the address and
+  flies there ("Show this address").
+- **Restaurant pins:** `shared/places.json` holds 18 sample restaurants and
+  cafés (category, address, city, state, lng, lat). Replace it with any place
+  list that has the same fields; no code changes are needed.
+- **Location board:** one board per cell of `0.0015°`:
+  `boardId = "b:" + floor(lng / 0.0015) + ":" + floor(lat / 0.0015)`, with the
+  board center at `((x + 0.5) * 0.0015, (y + 0.5) * 0.0015)`. A post is
+  allowed only when the user is within **150 m** of the board center and the
+  board holds fewer than **200** posts. The board is always the cell of the
+  user's reported current location; there is no "post to another board" path.
+- **Posts:** note (≤ 280 characters), snapshot (JPEG/PNG/WebP, ≤ 5 MiB), short
+  video (MP4/WebM/QuickTime, ≤ 25 MiB). Public posts are plaintext JSON; sealed
+  posts are PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM on the device,
+  with the media bytes encrypted with the same key.
+- **Sharing:** the relay stores board state as a commutative merge (newest
+  entry per post id, higher id on a tie) and keeps media bytes on disk. The
+  transport is an interface, so a direct Freenet node transport can replace
+  the relay.
+
+---
+
+## 2. Shared data and contract
+
+Everything platform-specific reads these three files from `shared/`:
+
+| File | Contents |
+| --- | --- |
+| `contract.json` | Provider URLs, view zooms, drill thresholds, board limits, visibility modes, ZK parameters, Freenet settings |
+| `regions.json` | 51 state/DC boxes (code, name, centroid, bounds) and 80 cities |
+| `places.json` | 18 restaurant/café pins |
+
+Copies live at `mobile/android/usamap/src/main/assets/usa/`,
+`mobile/android/usamap/src/test/resources/usa/`, and
+`mobile/ios/Sources/FoodienodUsaMapCore/Resources/`. `scripts/usa-map-pi-check.mjs`
+fails if any copy differs from `shared/`. When you change `shared/`, copy the
+three files to those folders and rerun `npm run proof` (the generated seed
+proofs read `shared/`).
+
+Key contract values:
+
+```json
+{
+  "board": { "radiusMeters": 150, "cellDegrees": 0.0015, "maxTextLength": 280,
+             "maxSnapshotBytes": 5242880, "maxVideoBytes": 26214400, "maxPostsPerBoard": 200 },
+  "view": { "fallbackZoom": 3.2, "locationZoom": 16, "minZoom": 2.5, "maxZoom": 19 },
+  "drill": { "levelMinZoom": { "country": 2.5, "state": 5, "city": 10, "address": 15 } },
+  "zk": { "kdf": "PBKDF2-SHA256", "iterations": 210000, "cipher": "AES-256-GCM",
+          "saltBytes": 16, "ivBytes": 12, "keyBits": 256, "envelopeVersion": 1 },
+  "freenet": { "contractKey": "", "gatewayUrl": "http://127.0.0.1:7509",
+               "commandPath": "/v1/contract/command", "relayPath": "/api/usa/freenet", "stateVersion": 1 }
+}
+```
+
+---
+
+## 3. Integrating the web component into any project
+
+The web part has three pieces: the pure rules/data (`shared/` + `web/rules.ts`),
+the browser modules (`web/zk.ts`, `web/freenet.ts`, `web/geo-runtime.ts`,
+`web/map-view.ts`), and a small server side (htmx fragments + relay routes).
+You can take all three, or only the browser map with your own relay.
+
+### 3.1 Dependencies
+
+```bash
+npm install effect htmx.org maplibre-gl
+# build tool: Vite (or any bundler that understands `?url` imports and JSON imports)
+```
+
+Peer requirements: a bundler that supports `import workerUrl from
+"maplibre-gl/dist/maplibre-gl-worker.mjs?url"` (Vite does; see
+`web/map-view.ts`) and JSON imports with `with { type: "json" }` (Node 22+,
+Vite). The browser needs WebGL2 for MapLibre; if WebGL2 is missing,
+`createUsaMap` throws and the Foodienod wrapper records the message in
+`data-usa-error` while the rest of the page keeps working.
+
+### 3.2 Files to copy
+
+```text
+components/usa-map/shared/        contract.json, regions.json, places.json
+components/usa-map/web/           rules.ts, zk.ts, freenet.ts, geo-runtime.ts, map-view.ts
+assets/usa-map.css                styles for the canvas, controls, board, composer
+```
+
+Server files (if you reuse the Foodienod relay and htmx pattern):
+
+```text
+server/usa-store.js               board state merge + media files on disk
+server/index.js                   routes /api/usa/freenet/*, /api/usa/media, /htmx/usa-*
+server/render.js                  usaSection, usaControlsHtml, usaPostHtml
+src/state.js                      createUsaState, applyUsaLocation, applyUsaDrill, resetUsaDrill
+src/client/main.js                map init, htmx sync, search, posting, sealed-post opening
+```
+
+### 3.3 Mount the map (minimal browser embed)
+
+```html
+<link rel="stylesheet" href="/assets/usa-map.css" />
+<div class="usa-canvas" id="usa-canvas"></div>
+
+<script type="module">
+  import { createUsaMap } from "/components/usa-map/web/map-view.ts";
+
+  const usa = createUsaMap(document.getElementById("usa-canvas"), {
+    // Optional: pass a known location to skip the first locate call.
+    location: null,
+    onLocation(location) {
+      // persist or send to your server; location = { lng, lat }
+      console.log("location", location);
+    },
+    onDrill(drill) {
+      // { level, stateCode, stateName, city, address }
+      console.log("drill", drill);
+    },
+    onNotice(message) {
+      console.log("notice", message);
+    },
+  });
+
+  // Default view: current location, with the USA fallback.
+  usa.locateMe();
+
+  // Other controller methods:
+  // usa.showCountry(); usa.showState("CA");
+  // usa.flyToAddress({ level: "address", stateCode: "CA", city: "San Francisco",
+  //                    address: "600 Guerrero St, San Francisco, CA",
+  //                    lng: -122.4241, lat: 37.7614 });
+  // usa.setBoard({ boardId: "b:-81613:25183", center: { lng: -122.41875, lat: 37.77525 }, posts: [] });
+  // usa.zoomIn(); usa.zoomOut(); usa.userBoard(); usa.destroy();
+</script>
+```
+
+`createUsaMap` draws the USA overview, 18 place pins, city labels at higher
+zoom, the user marker, the current board cell, place popups, and handles
+zoom-based drill levels. It is independent of htmx: the options callbacks let
+another framework drive the board panel.
+
+### 3.4 htmx board panel and endpoints (Foodienod pattern)
+
+The Foodienod app renders `#usa` (tab **USA map**) with `#usa-controls`
+containing the breadcrumb, search, board panel, composer, and a JSON script
+tag `#usa-board-data` with `{ boardId, center, posts }`. htmx swaps the whole
+`#usa-controls` fragment from these endpoints (all `POST`, form-encoded unless
+noted):
+
+| Endpoint | Fields | Result |
+| --- | --- | --- |
+| `/htmx/usa-location` | `lng`, `lat` | Sets the current-location board; returns controls |
+| `/htmx/usa-drill` | `level`, `stateCode`, `city`, `address` | Updates the breadcrumb; returns controls |
+| `/htmx/usa-reset` | — | Back to the USA overview; returns controls |
+| `/htmx/usa-refresh` | — | Re-reads the board from the relay; returns controls |
+| `/htmx/usa-post` | `kind` (`note`/`snapshot`/`video`), `text`, `visibility` (`public`/`zk`), `lng`, `lat`, `payload` (sealed envelope JSON or empty), `media` (`{id,mime,size}` JSON for public media or empty) | Validates, stores, merges, and returns controls with status text |
+
+The client (`src/client/main.js`) serialises its htmx swaps with
+`queueUsaRequest` so a fast drill click and a location report cannot overwrite
+each other. Reuse that pattern if you copy the client code: htmx swaps target
+`#usa-controls` by `outerHTML`; two concurrent requests on the same target can
+drop one response.
+
+Relay routes (JSON/raw bytes):
+
+| Route | Method | Notes |
+| --- | --- | --- |
+| `/api/usa/freenet/<boardId>` | `GET` | Returns `{ version, boardId, updatedAt, posts, transport }` |
+| `/api/usa/freenet/<boardId>` | `POST` | Body: one post, `{ post }`, or `{ posts: [...] }`; posts are cleaned (`cleanPost`) and must match the board id; returns the merged board |
+| `/api/usa/media` | `POST` | Raw bytes body; headers `X-Media-Id` (`[a-z0-9]{6,40}`), `X-Media-Mime`, `X-Media-Encrypted` (`1`/`0`); returns `201` `{ id, mime, size, encrypted, createdAt }` |
+| `/api/usa/media/<id>` | `GET` | Raw bytes (`application/octet-stream` when encrypted) |
+
+The board id contains colons (`b:-81613:25183`); clients may percent-encode
+it and the server decodes the segment before validating. A fresh install keeps
+its relay data under `.data/usa-map/freenet/` (`boards.json`,
+`media/index.json`, `media/<id>.bin`).
+
+Security notes for a server copy: the relay route accepts up to 60,000 bytes
+per board update and caps media at the contract limits; the htmx post route
+re-derives the board from the submitted `lng`/`lat` and re-checks the 150 m
+radius, the 280-character limit, MIME allow-lists, media size, and 200-post
+cap. Untrusted payloads are rebuilt by `cleanPost`, so extra keys are dropped.
+The client renders all text with escaping (`usaPostHtml` escapes note text
+once; do not escape it again in a wrapper).
+
+### 3.5 Using only the rules (no UI)
+
+`web/rules.ts` is pure and runs in Node tests and the browser:
+
+```ts
+import { boardIdFor, boardCenterFor, canPostToBoard, mergePosts, validatePost } from "./components/usa-map/web/rules.ts";
+```
+
+It mirrors `proofs/UsaMap.lean` (distance and radius boundary, cell ids, zoom
+levels, draft validation, 200-post cap, commutative/idempotent merge, sealed
+envelopes) and the Kotlin/Swift cores.
+
+---
+
+## 4. Integrating the Android component
+
+Full details are in [`mobile/android/README.md`](mobile/android/README.md).
+
+1. Add `components/usa-map/mobile/android/usamap` as a Gradle module (or copy
+   the folder and include `:usamap`). It needs AGP 9.5.3, Kotlin 2.5.0, JDK 27,
+   compileSdk 34, minSdk 26, and the Compose compiler plugin.
+2. The module pulls in Compose BOM 2024.08.00, Arrow-KT 2.0.0, MapLibre
+   11.8.0, and activity-compose 1.9.2. Its manifest merges `INTERNET`,
+   `ACCESS_FINE_LOCATION`, and `ACCESS_COARSE_LOCATION` into your app.
+3. Load the bundled data and show the composable:
+
+```kotlin
+val data = UsaDataLoader.loadFromAssets(context)
+    .fold({ error -> error("USA data: ${error.message}") }, { it })
+
+FoodienodUsaMap(
+    data = data,
+    relayBaseUrl = "https://your-foodienod-host", // "http://10.0.2.2:4173" on the emulator
+    modifier = Modifier.fillMaxSize(),
+)
+```
+
+To plug in another transport, implement `FreenetTransport` (`fetchBoard`,
+`publishPost`, `uploadMedia`, `fetchMedia`) and pass it as `transport = ...`.
+`UsaMapState(data, transport, coroutineScope)` is reusable if you want your own
+UI. Rules live in `UsaRules`, sealing in `UsaZk`, the relay in `UsaRelay`, and
+JSON cleanup in `UsaBoardJson`.
+
+---
+
+## 5. Integrating the iOS component
+
+Full details are in [`mobile/ios/README.md`](mobile/ios/README.md).
+
+1. Add `components/usa-map/mobile/ios` as a local Swift Package (Xcode:
+   **File › Add Package Dependencies › Add Local…**). Platforms: iOS 15+.
+   Dependencies resolve via `Package.resolved` (Bow 0.8.0, MapLibre Native
+   6.31.0).
+2. Add `NSLocationWhenInUseUsageDescription` to your app's `Info.plist`, for
+   example: “Shows your location on the USA map and lets you post to the board
+   where you are.”
+3. Show the screen or view:
+
+```swift
+import SwiftUI
+import FoodienodUsaMapUI
+
+FoodienodUsaMapScreen(relayBaseURL: URL(string: "https://your-foodienod-host")!)
+
+// or with your own data / transport:
+let data = UsaResources.load().fold({ fatalError($0.message) }, { $0 })
+FoodienodUsaMapView(data: data, relayBaseURL: relayURL)
+UsaMapController(data: data, relayBaseURL: relayURL, transport: MyTransport())
+```
+
+Implement `FreenetTransport` to replace the relay. Note that `swift test` on
+macOS is not applicable because the MapLibre xcframework has no macOS slice;
+run tests and builds on an iOS Simulator scheme with `xcodebuild` (see the
+iOS README).
+
+---
+
+## 6. Zero-knowledge format (cross-platform)
+
+A sealed post has this wire envelope in `payload` (and `visibility: "zk"`):
+
+```json
+{
+  "v": 1,
+  "kind": "zk",
+  "kdf": "PBKDF2-SHA256",
+  "iterations": 210000,
+  "salt": "<base64, 16 bytes>",
+  "iv": "<base64, 12 bytes>",
+  "ciphertext": "<base64, AES-256-GCM ciphertext || 16-byte tag>"
+}
+```
+
+- Key: PBKDF2-HMAC-SHA256(passphrase UTF-8, salt, iterations, 256 bits).
+- Cipher: AES-256-GCM, 12-byte random IV, no AAD, 128-bit tag appended to the
+  ciphertext (WebCrypto `AES-GCM` output format).
+- Passphrase: at least 8 characters (checked by clients; the relay only sees
+  the envelope).
+- Plaintext: UTF-8 JSON `{ "kind": "note"|"snapshot"|"video", "text": "...",
+  "media"?: { "id", "mime", "size", "encrypted": true, "iv": "<base64>" } }`.
+- Sealed media: the file bytes are encrypted with the **same key** and a new
+  12-byte IV (stored as `media.iv`); the ciphertext is uploaded with
+  `X-Media-Encrypted: 1` and the original MIME type. Public media is uploaded
+  unencrypted (`X-Media-Encrypted: 0`) and referenced by `{ id, mime, size }`.
+
+The same vector is checked on Android (`sealedPostFromWebOpensOnAndroidAndBack`)
+and iOS (`testSealedPostFromWebOpensOnIOSAndBack`): a post sealed by
+`web/zk.ts` with passphrase `taco-night-2026` opens there, including media
+decryption, and a post sealed on Android/iOS is parsed back from the same
+envelope JSON. The web opening path lives in `src/client/main.js`
+(`openPost` + `decryptBytes`).
+
+Limits: sealing hides the note and media from the relay and peers; it does not
+prove who wrote the post, does not hide that a post exists, its cell, its size,
+or its time, and a weak passphrase can be guessed offline. See assumption
+A-090 in `doc/assumptions.md`.
+
+---
+
+## 7. Freenet transport and relay
+
+The component talks to a Freenet transport through a small interface on every
+platform:
+
+| Platform | Interface | Default adapter |
+| --- | --- | --- |
+| Web | `FreenetTransport` in `web/freenet.ts` (Effect) | `createRelayTransport()` → `GET`/`POST /api/usa/freenet/<boardId>` |
+| Android | `FreenetTransport` in `UsaRelay.kt` | `RelayFreenetTransport(baseUrl, contract)` |
+| iOS | `FreenetTransport` in `UsaRelay.swift` | `RelayFreenetTransport(baseURL:, contract:)` |
+
+Board state is a set of posts merged with the same rule everywhere:
+- group by post id, keep the newer `createdAt` (higher id on a tie);
+- sort newest first (`createdAt` descending, then id descending);
+- cap each board at 200 posts.
+
+That merge is commutative, associative, and idempotent (proved in Lean as
+`usa_pick_newer_comm`, `usa_pick_newer_idempotent`, `usa_pick_newer_mem`, etc.),
+so relay and clients can exchange state in any order.
+
+**What ships today:** the relay is the bridge boundary. With
+`contract.freenet.contractKey` empty, `/api/usa/freenet/*` is a local file
+mirror (`transport: "local-mirror"`). With `contractKey` set, the store labels
+responses `transport: "freenet-relay"`, but it still persists to the local
+mirror; forwarding state to a live Freenet node is **not implemented in this
+repo**.
+
+**Steps to connect a live Freenet node (remaining work):**
+
+1. Build and publish a board contract with `fdev` (Freenet 1.0):
+   - state = list of posts + board id, update = `mergePosts`, validate =
+     `cleanPost` + `isValidBoardId` + envelope check (use the same rules as
+     `web/rules.ts`);
+   - publish it to your node and note the contract key;
+   - Freenet 1.0 clients talk to the node at the WebSocket command path
+     `contract.freenet.commandPath` (`/v1/contract/command`, default gateway
+     `http://127.0.0.1:7509`).
+2. Put the key in `shared/contract.json` (`freenet.contractKey`) and set
+   `gatewayUrl` if the node is not local. Copy `contract.json` to the mobile
+   resource folders and rerun `npm run proof`.
+3. Implement the bridge: either a server-side Freenet client (`@freenetorg/freenet-stdlib`
+   0.4.0 or a native WebSocket client) that loads the contract, merges relay
+   POSTs into it, and serves GETs from it, or a direct `FreenetTransport`
+   implementation in `web/freenet.ts`, `UsaRelay.kt`, and `UsaRelay.swift`.
+   The relay adapter and the UI stay unchanged because they only use the
+   transport interface.
+4. Media stays on the relay (`/api/usa/media`); for fully peer-to-peer media,
+   put the media bytes into the same contract or a second contract and change
+   `uploadMedia`/`fetchMedia`. Media is capped (5 MiB / 25 MiB); check the
+   node's contract size limits before moving media on-chain.
+
+Until step 1–4 are done, treat `/api/usa/freenet/*` as a single-host shared
+board, not a peer-to-peer Freenet board.
+
+---
+
+## 8. Verification
+
+From the repo root:
+
+```bash
+npm run check                 # node --test: 59 tests (incl. 16 USA web tests)
+npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
+npm run build                 # proof gate, then Vite build
+
+# Headless Chrome flow (needs a running server):
+PORT=4199 node server/index.js &
+node scripts/usa-map-cdp-check.mjs http://127.0.0.1:4199
+
+# Android
+cd components/usa-map/mobile/android
+./gradlew :usamap:testDebugUnitTest :sample:assembleDebug
+
+# iOS (Simulator; Package.swift has no usable macOS slice for MapLibre)
+cd components/usa-map/mobile/ios
+xcodebuild -scheme FoodienodUsaMap-Package \
+  -destination 'platform=iOS Simulator,name=iPhone 15' test
+node scripts/static-check.mjs
+
+# Any machine or Pi board (plain Node, no toolchains):
+node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
+```
+
+What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
+Xcode 27.3):
+
+- `npm run check`: 59/59 tests pass (16 USA web tests: contract/data parity
+  with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
+  cell ids, state/city/place lookup, draft validation, 200-post cap, merge
+  laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
+  render).
+- `npm run proof`: 444 theorems mapped, no warnings or proof escapes.
+- `npm run build`: exit 0 (Lean gate, then Vite in about 170 ms; Vite's usual
+  chunk-size and htmx `eval` warnings).
+- `scripts/usa-map-cdp-check.mjs`: passed in headless Chrome (SwiftShader
+  WebGL2) with geolocation set to San Francisco: map canvas, start at current
+  location, board `b:-81613:25183`, posting enabled, search "Tartine" drills
+  to the address, public note posts and renders, sealed note hides plaintext,
+  opens with the passphrase, relay keeps both posts, zero console errors.
+  Run against a local server; it does not test media upload in the browser.
+- Android: `:usamap:testDebugUnitTest` 13/13 pass; `:sample:assembleDebug`
+  builds a debug APK. The screen was not run on an emulator or device.
+- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 14/14 core tests;
+  `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
+  with no warnings in the component files. The SwiftUI screen was not launched.
+- Pi boards (Tailscale SSH, plain Node check script): pi03 web 103/0 and proofs
+  50/0; pi05 android 97/0; pi10 ios 83/0. See `doc/usa-map-pi-boards.md`.
+- Not checked: real Freenet node transport, Safari/Firefox, live device GPS,
+  Android/iOS UI interaction, media upload through the browser UI, and
+  moderation/abuse paths (out of scope).
+
+---
+
+## 9. Limits
+
+- **Location is self-reported.** The 150 m rule is enforced on the client and
+  again by the server for htmx posts, but a modified client can claim other
+  coordinates. Strong location needs signed device attestation (out of scope;
+  A-090).
+- **Zero-knowledge is client-side encryption**, not a proof of location,
+  authorship, or uniqueness. Metadata (cell, size, time) stays visible.
+- **Freenet is a transport boundary**, not a deployed network here: the relay
+  keeps a local mirror until a board contract and node bridge are added
+  (section 7).
+- **Approximate geography.** State boxes are framing rectangles, not legal
+  boundaries; city/address search uses OpenStreetMap Nominatim when online and
+  falls back to bundled places/cities.
+- **Media is type- and size-checked, not content-scanned.**
+- Keep `shared/` copies in sync in the three platforms; the Pi check script
+  enforces it.
