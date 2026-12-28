@@ -1383,6 +1383,31 @@ theorem parseIngredients_fields_from_input (raw : List (List Char × List Char �
 def isSpaceC (c : Char) : Bool :=
   c = ' ' || c = '\t' || c = '\n' || c = '\r'
 
+theorem isSpaceC_false_of_not_true {c : Char} (h : ¬ isSpaceC c = true) :
+    isSpaceC c = false := by
+  cases hc : isSpaceC c with
+  | false => rfl
+  | true => exact absurd hc h
+
+/-- No space at the start of a character list. -/
+def NoLeadingSpace : List Char → Prop
+  | [] => True
+  | c :: _ => isSpaceC c = false
+
+/-- No space at the end of a character list. -/
+def NoTrailingSpace : List Char → Prop
+  | [] => True
+  | c :: rest =>
+      match rest with
+      | [] => isSpaceC c = false
+      | _ => NoTrailingSpace rest
+
+/-- No two adjacent spaces in a character list. -/
+def NoDoubleSpace : List Char → Prop
+  | [] => True
+  | [_] => True
+  | a :: b :: rest => (isSpaceC a = true → isSpaceC b = false) ∧ NoDoubleSpace (b :: rest)
+
 def dropWhileC : List Char → List Char
   | [] => []
   | c :: cs => if isSpaceC c then dropWhileC cs else c :: cs
@@ -1398,12 +1423,69 @@ theorem length_dropWhileC_le : ∀ (xs : List Char), (dropWhileC xs).length ≤ 
 def trimTail (xs : List Char) : List Char :=
   (dropWhileC xs.reverse).reverse
 
+theorem dropWhileC_no_leading : ∀ xs : List Char, NoLeadingSpace (dropWhileC xs) := by
+  intro xs
+  induction xs with
+  | nil => simp [dropWhileC, NoLeadingSpace]
+  | cons c cs ih =>
+      unfold dropWhileC
+      split
+      · exact ih
+      · simp only [NoLeadingSpace]
+        exact isSpaceC_false_of_not_true (by assumption)
+
+theorem noTrailing_append_nonspace : ∀ (l : List Char) (c : Char),
+    isSpaceC c = false → NoTrailingSpace (l ++ [c]) := by
+  intro l c hc
+  induction l with
+  | nil => simp [NoTrailingSpace, hc]
+  | cons a rest ih =>
+      cases rest with
+      | nil => simp [NoTrailingSpace, hc]
+      | cons b bs =>
+          simp only [List.cons_append]
+          exact ih
+
+theorem noTrailing_reverse_of_noLeading : ∀ {ys : List Char},
+    NoLeadingSpace ys → NoTrailingSpace ys.reverse := by
+  intro ys h
+  cases ys with
+  | nil => simp [NoTrailingSpace]
+  | cons c cs =>
+      have hc : isSpaceC c = false := h
+      simp only [List.reverse_cons]
+      exact noTrailing_append_nonspace cs.reverse c hc
+
+theorem dropWhileC_no_trailing : ∀ (xs : List Char),
+    NoTrailingSpace xs → NoTrailingSpace (dropWhileC xs) := by
+  intro xs
+  induction xs with
+  | nil => intro _; simp [dropWhileC, NoTrailingSpace]
+  | cons c cs ih =>
+      intro h
+      unfold dropWhileC
+      split
+      · cases cs with
+        | nil =>
+            simp [NoTrailingSpace] at h
+            rename_i hc
+            rw [h] at hc
+            contradiction
+        | cons d ds =>
+            exact ih h
+      · exact h
+
 theorem length_trimTail_le (xs : List Char) : (trimTail xs).length ≤ xs.length := by
   unfold trimTail
   calc ((dropWhileC xs.reverse).reverse).length
       = (dropWhileC xs.reverse).length := List.length_reverse
     _ ≤ xs.reverse.length := length_dropWhileC_le xs.reverse
     _ = xs.length := List.length_reverse
+
+theorem trimTail_no_trailing (xs : List Char) : NoTrailingSpace (trimTail xs) := by
+  unfold trimTail
+  exact noTrailing_reverse_of_noLeading (ys := dropWhileC xs.reverse)
+    (dropWhileC_no_leading xs.reverse)
 
 /-- Trim whitespace from both ends. -/
 def trimEnds (xs : List Char) : List Char :=
@@ -1412,6 +1494,14 @@ def trimEnds (xs : List Char) : List Char :=
 theorem length_trimEnds_le (xs : List Char) : (trimEnds xs).length ≤ xs.length := by
   unfold trimEnds
   exact Nat.le_trans (length_dropWhileC_le _) (length_trimTail_le xs)
+
+theorem trimEnds_no_leading (xs : List Char) : NoLeadingSpace (trimEnds xs) := by
+  unfold trimEnds
+  exact dropWhileC_no_leading (trimTail xs)
+
+theorem trimEnds_no_trailing (xs : List Char) : NoTrailingSpace (trimEnds xs) := by
+  unfold trimEnds
+  exact dropWhileC_no_trailing (trimTail xs) (trimTail_no_trailing xs)
 
 
 def lowerChar (c : Char) : Char :=
@@ -1423,30 +1513,94 @@ def isAllowedC (c : Char) : Bool :=
 def sanitizeChar (c : Char) : Char :=
   if isAllowedC c then c else ' '
 
-def collapseSpaces : List Char → List Char
-  | [] => []
-  | c :: cs =>
+/-- Collapse every run of spaces to one space, like `replace(/\s+/g, ' ')`. -/
+def collapseSpacesAux : Bool → List Char → List Char
+  | _, [] => []
+  | prevSpace, c :: cs =>
       if isSpaceC c then
-        match collapseSpaces cs with
-        | [] => []
-        | rest => ' ' :: rest
-      else c :: collapseSpaces cs
+        if prevSpace then collapseSpacesAux true cs
+        else ' ' :: collapseSpacesAux true cs
+      else c :: collapseSpacesAux false cs
 
-theorem length_collapseSpaces_le : ∀ xs : List Char,
-    (collapseSpaces xs).length ≤ xs.length
-  | [] => by simp [collapseSpaces]
-  | c :: cs => by
-      have ih := length_collapseSpaces_le cs
-      unfold collapseSpaces
+def collapseSpaces (xs : List Char) : List Char := collapseSpacesAux false xs
+
+theorem length_collapseSpacesAux_le : ∀ (prev : Bool) (xs : List Char),
+    (collapseSpacesAux prev xs).length ≤ xs.length := by
+  intro prev xs
+  induction xs generalizing prev with
+  | nil => simp [collapseSpacesAux]
+  | cons c cs ih =>
+      unfold collapseSpacesAux
       split
-      · rename_i h
-        cases hcs : collapseSpaces cs with
-        | nil => simp
-        | cons x rest =>
-            simp only [hcs, List.length_cons] at ih ⊢
+      · cases prev with
+        | true =>
+            simp
+            have h := ih true
             omega
-      · simp only [List.length_cons]
+        | false =>
+            simp
+            have h := ih true
+            omega
+      · simp
+        have h := ih false
         omega
+
+theorem length_collapseSpaces_le (xs : List Char) :
+    (collapseSpaces xs).length ≤ xs.length :=
+  length_collapseSpacesAux_le false xs
+
+theorem collapseSpacesAux_no_leading_true : ∀ xs : List Char,
+    NoLeadingSpace (collapseSpacesAux true xs) := by
+  intro xs
+  induction xs with
+  | nil => simp [collapseSpacesAux, NoLeadingSpace]
+  | cons c cs ih =>
+      unfold collapseSpacesAux
+      split
+      · exact ih
+      · simp only [NoLeadingSpace]
+        exact isSpaceC_false_of_not_true (by assumption)
+
+theorem noDouble_cons_of_nonspace (c : Char) (rest : List Char)
+    (hc : ¬ isSpaceC c = true) (h : NoDoubleSpace rest) : NoDoubleSpace (c :: rest) := by
+  cases rest with
+  | nil => simp [NoDoubleSpace]
+  | cons d ds =>
+      simp only [NoDoubleSpace]
+      exact ⟨fun hspace => absurd hspace hc, h⟩
+
+theorem noDouble_cons_of_space (rest : List Char)
+    (hlead : NoLeadingSpace rest) (h : NoDoubleSpace rest) : NoDoubleSpace (' ' :: rest) := by
+  cases rest with
+  | nil => simp [NoDoubleSpace]
+  | cons d ds =>
+      have hd : isSpaceC d = false := hlead
+      simp only [NoDoubleSpace]
+      exact ⟨fun _ => hd, h⟩
+
+theorem collapseSpacesAux_no_double : ∀ (prev : Bool) (xs : List Char),
+    NoDoubleSpace (collapseSpacesAux prev xs) := by
+  intro prev xs
+  induction xs generalizing prev with
+  | nil => simp [collapseSpacesAux, NoDoubleSpace]
+  | cons c cs ih =>
+      unfold collapseSpacesAux
+      split
+      · cases prev with
+        | true => exact ih true
+        | false =>
+            cases hcs : collapseSpacesAux true cs with
+            | nil => simp [NoDoubleSpace]
+            | cons x rest =>
+                have hlead := collapseSpacesAux_no_leading_true cs
+                rw [hcs] at hlead
+                have hd := ih true
+                rw [hcs] at hd
+                exact noDouble_cons_of_space (x :: rest) hlead hd
+      · exact noDouble_cons_of_nonspace c _ (by assumption) (ih false)
+
+theorem collapseSpaces_no_double (xs : List Char) : NoDoubleSpace (collapseSpaces xs) :=
+  collapseSpacesAux_no_double false xs
 
 /-- Model of `cleanText`: collapse spaces, trim, take the limit, trim again. -/
 def cleanTextField (maxLen : Nat) (xs : List Char) : List Char :=
@@ -1471,6 +1625,19 @@ theorem cleanTextField_length_le_input (maxLen : Nat) (xs : List Char) :
         exact Nat.min_le_right _ _
     _ ≤ (collapseSpaces xs).length := length_trimEnds_le _
     _ ≤ xs.length := length_collapseSpaces_le xs
+
+theorem cleanTextField_no_leading (maxLen : Nat) (xs : List Char) :
+    NoLeadingSpace (cleanTextField maxLen xs) := by
+  unfold cleanTextField
+  exact trimEnds_no_leading _
+
+theorem cleanTextField_no_trailing (maxLen : Nat) (xs : List Char) :
+    NoTrailingSpace (cleanTextField maxLen xs) := by
+  unfold cleanTextField
+  exact trimEnds_no_trailing _
+
+theorem cleanTextField_collapses_spaces :
+    cleanTextField 20 "  Maya   Lin  ".toList = "Maya Lin".toList := by decide
 
 def cleanChars (xs : List Char) : List Char :=
   trimEnds (collapseSpaces ((cleanTextField 60 xs).map lowerChar |>.map sanitizeChar))
@@ -2722,6 +2889,249 @@ theorem click_other_resets_timer (s : PopupState) (id t now : Nat)
   refine (popupVisible_iff _ _).2 ⟨hopen.2.1, ?_⟩
   rw [hopen.2.2]
   exact hnow
+
+
+/-! ## Display helpers from `src/view-helpers.js` -/
+
+/-- Join two words with one space, like the label split in `dishLabelLines`. -/
+def joinWords (a b : List Char) : List Char := a ++ ' ' :: b
+
+/-- Split words into a first line of at most 15 characters and a rest line. -/
+def labelSplitAux (first rest : List Char) : List (List Char) → List Char × List Char
+  | [] => (first, rest)
+  | w :: ws =>
+      if first = [] then labelSplitAux w rest ws
+      else if rest = [] ∧ (joinWords first w).length ≤ 15 then
+        labelSplitAux (joinWords first w) rest ws
+      else labelSplitAux first (if rest = [] then w else joinWords rest w) ws
+
+/-- Model of `dishLabelLines`: at most two lines, each cut by `truncateLabel 16`. -/
+def labelLines (words : List (List Char)) : List (List Char) :=
+  let p := labelSplitAux [] [] words
+  ([p.1, p.2].filter (fun line => decide (line ≠ []))).map (fun line => truncateLabel 16 line)
+
+theorem labelLines_length_le (words : List (List Char)) :
+    (labelLines words).length ≤ 2 := by
+  unfold labelLines
+  dsimp only
+  rw [List.length_map]
+  have h := List.length_filter_le (fun line : List Char => decide (line ≠ []))
+    [(labelSplitAux [] [] words).1, (labelSplitAux [] [] words).2]
+  simpa using h
+
+theorem labelLines_line_length_le (words : List (List Char)) :
+    ∀ line ∈ labelLines words, line.length ≤ 16 := by
+  intro line hline
+  unfold labelLines at hline
+  dsimp only at hline
+  rw [List.mem_map] at hline
+  obtain ⟨raw, _, rfl⟩ := hline
+  exact truncateLabel_length_le 16 raw (by decide)
+
+/-- Model of `dishSearchSubtitle`: keep values that are present and not "Not stated". -/
+def subtitleParts (values : List String) : List String :=
+  values.filter (fun value => decide (value ≠ "" ∧ value ≠ "Not stated"))
+
+theorem subtitleParts_mem (values : List String) (x : String)
+    (hx : x ∈ subtitleParts values) : x ∈ values := by
+  unfold subtitleParts at hx
+  exact (List.mem_filter.mp hx).1
+
+theorem subtitleParts_valid (values : List String) (x : String)
+    (hx : x ∈ subtitleParts values) : x ≠ "" ∧ x ≠ "Not stated" := by
+  unfold subtitleParts at hx
+  exact of_decide_eq_true (List.mem_filter.mp hx).2
+
+theorem subtitleParts_does_not_grow (values : List String) :
+    (subtitleParts values).length ≤ values.length := by
+  unfold subtitleParts
+  exact List.length_filter_le _ _
+
+theorem subtitleParts_three_values_length (a b c : String) :
+    (subtitleParts [a, b, c]).length ≤ 3 := by
+  have h := subtitleParts_does_not_grow [a, b, c]
+  simpa using h
+
+/-- Model of `recipeMetaText`: time, difficulty, and servings when present. -/
+def metaParts (time difficulty : String) (servings : Nat) : List String :=
+  (if time ≠ "" ∧ time ≠ "Not stated" then [time] else []) ++
+  (if difficulty ≠ "" ∧ difficulty ≠ "Not stated" then [difficulty] else []) ++
+  (if 0 < servings then ["Serves"] else [])
+
+theorem metaParts_length_le (time difficulty : String) (servings : Nat) :
+    (metaParts time difficulty servings).length ≤ 3 := by
+  unfold metaParts
+  split <;> split <;> split <;> simp_all
+
+def metaText (time difficulty : String) (servings : Nat) : List String :=
+  let parts := metaParts time difficulty servings
+  if parts = [] then ["Recipe details not stated by source"] else parts
+
+theorem metaText_nonempty (time difficulty : String) (servings : Nat) :
+    metaText time difficulty servings ≠ [] := by
+  unfold metaText
+  dsimp only
+  by_cases h : metaParts time difficulty servings = []
+  · simp [h]
+  · simp [h]
+
+theorem metaText_fallback (time difficulty : String) (servings : Nat)
+    (h : metaParts time difficulty servings = []) :
+    metaText time difficulty servings = ["Recipe details not stated by source"] := by
+  simp [metaText, h]
+
+/-! ## Remaining state rules from `src/state.js` -/
+
+/-- Model of `normalizeLocalFeed`: filter and keep at most 20 items. -/
+def normalizeFeed (valid : Nat → Bool) (xs : List Nat) : List Nat :=
+  (xs.filter valid).take 20
+
+theorem normalizeFeed_length_le (valid : Nat → Bool) (xs : List Nat) :
+    (normalizeFeed valid xs).length ≤ 20 := by
+  unfold normalizeFeed
+  rw [List.length_take]
+  exact Nat.min_le_left _ _
+
+theorem normalizeFeed_does_not_grow (valid : Nat → Bool) (xs : List Nat) :
+    (normalizeFeed valid xs).length ≤ xs.length := by
+  unfold normalizeFeed
+  have htake : ((xs.filter valid).take 20).length ≤ (xs.filter valid).length := by
+    rw [List.length_take]
+    exact Nat.min_le_right _ _
+  exact Nat.le_trans htake (List.length_filter_le valid xs)
+
+theorem normalizeFeed_all_valid (valid : Nat → Bool) (xs : List Nat) (x : Nat)
+    (hx : x ∈ normalizeFeed valid xs) : valid x = true := by
+  unfold normalizeFeed at hx
+  exact (List.mem_filter.mp (mem_take hx)).2
+
+/-- Model of `visibleFeed` in popular order: highest score first, up to 4. -/
+def visibleFeedTop (entries : List RankedDish) : List RankedDish :=
+  (sortRanked entries).take 4
+
+theorem visibleFeedTop_descending (entries : List RankedDish) :
+    Descending (visibleFeedTop entries) :=
+  take_pairwise 4 sortRanked_descending
+
+theorem visibleFeedTop_length_le (entries : List RankedDish) :
+    (visibleFeedTop entries).length ≤ 4 := by
+  unfold visibleFeedTop
+  rw [List.length_take]
+  exact Nat.min_le_left _ _
+
+/-- Model of `setSearchResults`: unique results from local and database lists, capped at 6. -/
+def mergeSearch (localKeys remote : List Nat) : List Nat :=
+  (dedupKeys (localKeys ++ remote)).take 6
+
+theorem mergeSearch_length_le (localKeys remote : List Nat) :
+    (mergeSearch localKeys remote).length ≤ 6 := by
+  unfold mergeSearch
+  rw [List.length_take]
+  exact Nat.min_le_left _ _
+
+theorem mergeSearch_mem (localKeys remote : List Nat) (x : Nat)
+    (hx : x ∈ mergeSearch localKeys remote) : x ∈ localKeys ∨ x ∈ remote := by
+  unfold mergeSearch at hx
+  have hmem := (dedupKeys_mem x (localKeys ++ remote)).mp (mem_take hx)
+  exact List.mem_append.mp hmem
+
+/-- Model of `selectedDishes`: keep ids that resolve to a dish, in selection order. -/
+def selectedExisting (present : Nat → Bool) (ids : List Nat) : List Nat :=
+  ids.filter present
+
+theorem selectedExisting_length_le (present : Nat → Bool) (ids : List Nat) :
+    (selectedExisting present ids).length ≤ ids.length :=
+  List.length_filter_le present ids
+
+theorem selectedExisting_mem (present : Nat → Bool) (ids : List Nat) (x : Nat)
+    (hx : x ∈ selectedExisting present ids) : x ∈ ids ∧ present x = true := by
+  unfold selectedExisting at hx
+  rw [List.mem_filter] at hx
+  exact ⟨hx.1, hx.2⟩
+
+theorem submitPost_valid_grows_below_cap (feedLen : Nat) (h : feedLen < 20) :
+    (submitPost feedLen true).1 = feedLen + 1 := by
+  unfold submitPost
+  simp only [ite_true]
+  exact Nat.min_eq_right (by omega : feedLen + 1 ≤ 20)
+
+theorem submitPost_valid_caps_at_twenty (feedLen : Nat) (h : 20 ≤ feedLen) :
+    (submitPost feedLen true).1 = 20 := by
+  unfold submitPost
+  simp only [ite_true]
+  exact Nat.min_eq_left (by omega : 20 ≤ feedLen + 1)
+
+/-- Model of `applyRecipeSubmit`: a valid recipe adds one item and stays at most 12. -/
+def submitRecipe (recipeLen : Nat) (valid : Bool) : Nat × Bool :=
+  if valid then (min 12 (recipeLen + 1), true) else (recipeLen, false)
+
+theorem submitRecipe_valid_caps (recipeLen : Nat) :
+    (submitRecipe recipeLen true).1 ≤ 12 := by
+  unfold submitRecipe
+  simp only [ite_true]
+  exact Nat.min_le_left _ _
+
+theorem submitRecipe_invalid_keeps (recipeLen : Nat) :
+    submitRecipe recipeLen false = (recipeLen, false) := by
+  unfold submitRecipe
+  simp
+
+/-- Map controls shared by the live car map buttons. -/
+structure MapPanel where
+  paused : Bool
+  selected : Nat
+  follow : Bool
+  deriving Repr, DecidableEq
+
+def mapPause (s : MapPanel) : MapPanel := { s with paused := !s.paused }
+
+def mapFollow (s : MapPanel) : MapPanel := { s with follow := !s.follow }
+
+theorem mapPause_twice (s : MapPanel) : mapPause (mapPause s) = s := by
+  cases s with
+  | mk paused selected follow =>
+      cases paused <;> simp [mapPause]
+
+theorem mapFollow_twice (s : MapPanel) : mapFollow (mapFollow s) = s := by
+  cases s with
+  | mk paused selected follow =>
+      cases follow <;> simp [mapFollow]
+
+theorem mapPause_keeps_selection (s : MapPanel) :
+    (mapPause s).selected = s.selected := rfl
+
+theorem mapFollow_keeps_selection (s : MapPanel) :
+    (mapFollow s).selected = s.selected := rfl
+
+/-- Speed color chosen from the speed band in the web and mobile maps. -/
+inductive SpeedColor where
+  | fast
+  | medium
+  | slow
+  deriving Repr, DecidableEq
+
+def colorForSpeed (slowT fastT speed : Nat) : SpeedColor :=
+  match speedBand slowT fastT speed with
+  | .fast => .fast
+  | .medium => .medium
+  | .slow => .slow
+
+theorem colorForSpeed_fast (slowT fastT speed : Nat) (h : fastT ≤ speed) :
+    colorForSpeed slowT fastT speed = .fast := by
+  unfold colorForSpeed
+  rw [speedBand_fast slowT fastT speed h]
+
+theorem colorForSpeed_slow (slowT fastT speed : Nat) (hlow : slowT ≤ fastT)
+    (h : speed < slowT) :
+    colorForSpeed slowT fastT speed = .slow := by
+  unfold colorForSpeed
+  rw [speedBand_slow slowT fastT speed hlow h]
+
+theorem colorForSpeed_medium (slowT fastT speed : Nat) (hlow : slowT ≤ fastT)
+    (hs : slowT ≤ speed) (hf : speed < fastT) :
+    colorForSpeed slowT fastT speed = .medium := by
+  unfold colorForSpeed
+  rw [speedBand_medium slowT fastT speed hlow hs hf]
 
 
 end Foodienod

@@ -28,6 +28,16 @@ const missing = names.filter((name) => !readme.includes('`' + name + '`'));
 const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
 const stated = readme.match(/(\d+)\s+theorems/);
 const problems = [];
+const escapes = [];
+for (let index = 0; index < files.length; index += 1) {
+  const code = sources[index]
+    .replace(/\/-[\s\S]*?-\//g, '')
+    .replace(/--.*$/gm, '');
+  for (const match of code.matchAll(/\b(sorry|admit|axiom|unsafe|native_decide)\b/g)) {
+    escapes.push(`${files[index]}: ${match[1]}`);
+  }
+}
+if (escapes.length) problems.push(`forbidden proof escapes: ${escapes.join(', ')}`);
 if (missing.length) problems.push(`theorems missing from proofs/README.md: ${missing.join(', ')}`);
 if (duplicates.length) problems.push(`duplicate theorem names: ${[...new Set(duplicates)].join(', ')}`);
 if (!stated) problems.push('proofs/README.md does not state the theorem count');
@@ -38,4 +48,4 @@ if (problems.length) {
   for (const problem of problems) console.error(`Proof map error: ${problem}`);
   process.exit(1);
 }
-process.stdout.write(`Proof map OK: ${names.length} theorems listed in proofs/README.md\n`);
+process.stdout.write(`Proof map OK: ${names.length} theorems listed in proofs/README.md, no proof escapes\n`);

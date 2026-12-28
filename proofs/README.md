@@ -4,23 +4,26 @@
 in `src/logic.js`, `src/state.js`, `src/view-helpers.js`, the shared car map
 contract and simulation rules, the layout branch and clamp, and the car popup
 toggle and fade rules shared by the web, Android, and iOS maps. `SeedData.lean`
-is generated from the live seed data in `src/` by `scripts/lean-data.mjs` and
-proves the seed recipe and starter pairing invariants. Run the proofs with:
+is generated from the live seed data in `src/` and the live map contract, driver,
+and road data by `scripts/lean-data.mjs`; it proves the seed recipe, starter
+pairing, contract, driver, and road invariants. Run the proofs with:
 
 ```bash
 npm run proof
 # or
 node scripts/lean-data.mjs
-lean proofs/SeedData.lean
-lean proofs/Foodienod.lean
+node scripts/run-lean.mjs
 node scripts/check-proof-map.mjs
 ```
 
-The proofs have 252 theorems (246 in `Foodienod.lean` and 6 in `SeedData.lean`)
-and compile with no errors or warnings. `npm run proof` regenerates
-`SeedData.lean`, checks both Lean files, and checks this map. `npm run build`
-runs `npm run proof` first, so the build stops with a non-zero exit when Lean
-or the proof map fails.
+The proofs have 318 theorems (292 in `Foodienod.lean` and 26 in `SeedData.lean`)
+and compile with no errors or warnings. `scripts/run-lean.mjs` fails on a
+non-zero Lean exit, an error, a warning, or `sorry`; `scripts/check-proof-map.mjs`
+fails when this map is stale, a theorem is missing, names repeat, or a proof
+uses `sorry`, `admit`, `axiom`, `unsafe`, or `native_decide`. `npm run proof`
+regenerates `SeedData.lean`, runs Lean through the gate, and checks this map.
+`npm run build` runs `npm run proof` first, so the build stops with a non-zero
+exit when Lean or the proof map fails.
 
 ## What is proved
 
@@ -30,8 +33,12 @@ or the proof map fails.
 | `sanitizeIds` | `addUniqueEnd`, `sanitizeStep`, `sanitize` | `addUniqueEnd_mem`, `addUniqueEnd_nodup`, `addUniqueEnd_length_le`, `filter_nodup`, `map_nodup`, `sanitize_foldl_aux`, `sanitize_members_are_original_and_allowed`, `sanitize_nodup`, `sanitize_subset_allowed`, `sanitize_foldl_length_le`, `sanitize_does_not_grow` | “sanitizeIds keeps only known, unique ids” |
 | `normalizeIngredient` | `lowerChar`, `isSpaceC`, `isAllowedC`, `sanitizeChar`, `collapseSpaces`, `dropWhileC`, `trimTail`, `trimEnds`, `cleanTextField`, `cleanChars`, `endsWith`, `aliases`, `lookupAlias`, `stripPlural`, `normalize` | `length_dropWhileC_le`, `length_trimTail_le`, `length_trimEnds_le`, `length_collapseSpaces_le`, `cleanTextField_length_le`, `cleanTextField_length_le_input`, `length_cleanChars_le`, `cleanChars_length_le_60`, `isAllowedC_sanitizeChar`, `mem_of_find?_eq_some`, `lookupAlias_length_le`, `stripPlural_length_le`, `normalize_length_le_60`, `normalize_tomatoes`, `normalize_black_beans`, `normalize_ramen_noodles`, `normalize_peaches_punctuation`, `normalize_couscous`, `normalize_empty`, `normalize_chillies`, `normalize_ies_plural`, `normalize_keeps_ss`, `normalize_keeps_us`, `normalize_basil`, `cleanTextField_limit_example`, `cleanTextField_trim_after_limit`, `normalize_clamps_length` | “normalizeIngredient lowercases, trims, maps aliases, and strips plurals” |
 | `cleanText` (length limit) | `clamp n xs = xs.take n` | `clamp_respects_limit` | “text helpers trim, limit, and capitalize safely” |
+| `cleanText` (whitespace and both-end trim) | `NoLeadingSpace`, `NoTrailingSpace`, `NoDoubleSpace`, `collapseSpacesAux`, `collapseSpaces` | `isSpaceC_false_of_not_true`, `dropWhileC_no_leading`, `noTrailing_append_nonspace`, `noTrailing_reverse_of_noLeading`, `dropWhileC_no_trailing`, `trimTail_no_trailing`, `trimEnds_no_leading`, `trimEnds_no_trailing`, `length_collapseSpacesAux_le`, `collapseSpacesAux_no_leading_true`, `noDouble_cons_of_nonspace`, `noDouble_cons_of_space`, `collapseSpacesAux_no_double`, `collapseSpaces_no_double`, `cleanTextField_no_leading`, `cleanTextField_no_trailing`, `cleanTextField_collapses_spaces` | “text helpers trim, limit, and capitalize safely” |
 | `titleCase` | `titleCaseChars` (take 60, upper-case each character) | `titleCaseChars_limit`, `titleCaseChars_keeps_length` | “text helpers trim, limit, and capitalize safely” |
 | `truncateLabel` | `truncateLabel`, `trimTail` | `truncateLabel_length_le`, `truncateLabel_short` | “text helpers trim, limit, and capitalize safely” |
+| `dishLabelLines` | `joinWords`, `labelSplitAux`, `labelLines` | `labelLines_length_le`, `labelLines_line_length_le` | “text helpers trim, limit, and capitalize safely” |
+| `dishSearchSubtitle` | `subtitleParts` | `subtitleParts_mem`, `subtitleParts_valid`, `subtitleParts_does_not_grow`, `subtitleParts_three_values_length` | server HTML checks in `tests/state.test.js` |
+| `recipeMetaText` | `metaParts`, `metaText` | `metaParts_length_le`, `metaText_nonempty`, `metaText_fallback` | server HTML checks in `tests/state.test.js` |
 | `escapeHtml` (`esc`) | `escChar`, `esc` | `escChar_length_ge`, `esc_length_ge`, `esc_lt`, `esc_gt`, `esc_amp`, `esc_dquote`, `esc_squote` | “text helpers trim, limit, and capitalize safely” |
 | `ariaBool` | `ariaBool` | `ariaBool_true`, `ariaBool_false` | "text helpers trim, limit, and capitalize safely" |
 | `pluralize` | `pluralizeText` | `pluralize_one`, `pluralize_many` | “text helpers trim, limit, and capitalize safely” |
@@ -47,15 +54,25 @@ or the proof map fails.
 | `moveSpatialNode` edge clamp | `clampTo` | `clampTo_bounds` | “moveSpatialNode moves a node freely and stops at the view edge” |
 | Layout branch and clamp | `compactLayout`, `LayoutMode`, `layoutMode`, `clampInset` | `compact_phone`, `compact_desktop`, `layoutMode_empty`, `layoutMode_dense`, `layoutMode_force`, `layoutMode_cases`, `clampInset_bounds` | “layoutFlavourGraph is deterministic and keeps nodes inside the stage”, “layoutFlavourGraph uses the dense layout for the full database graph” |
 | Seed data (P-062) | `SeedData.lean`: `SeedDish`, `dishes`, `pairings`, `dishMatches` | `seed_dishes_at_least_ten`, `seed_dish_ids_unique`, `seed_dishes_complete`, `seed_dish_keys_unique`, `seed_dish_keys_present`, `every_starter_pairing_has_dish` | “seed recipes carry complete detail for every dish”, “every starter pairing has at least one real dish”, “buildFlavourGraph links every sample dish and ingredient” |
+| Live map contract (P-063) | `SeedData.lean`: `contractCarCount`, `contractTickHz`, `contractSeed`, `contractSpeedMin`, `contractSpeedMax`, `speedScalesTenths`, `contractDefaultScaleTenths`, `contractSlowThreshold`, `contractFastThreshold`, `contractMinGap`, `contractLaneOffsetScaled`, `contractMaxUpdateHz`, `contractSelectedCar` | `contract_car_count`, `contract_tick_hz`, `contract_seed`, `contract_speed_range`, `contract_speed_scales`, `contract_threshold_order`, `contract_min_gap_pos`, `contract_lane_offset_pos`, `contract_update_rate_pos`, `contract_selected_car_valid` | “shared contract and roads data match the plan” test |
+| Live driver data (P-063) | `SeedData.lean`: `driverNumbers`, `driverRatings`, `driverTrips`, `driverHasDestination`, `destinationCount` | `drivers_cover_all_cars`, `drivers_count`, `drivers_ratings_valid`, `drivers_trips_valid`, `drivers_destination_count`, `drivers_destination_count_value`, `drivers_first_has_destination` | “driver profiles cover 1000 cars and show self-reported destinations” test |
+| Live road data (P-063) | `SeedData.lean`: `roadPointCounts` | `roads_count`, `roads_each_has_two_points`, `roads_total_points` | “shared contract and roads data match the plan” test |
 | Picker order (`state.js`) | `pickerAll` | `picker_selected_present`, `picker_rest_present`, `picker_selected_and_rest_disjoint`, `picker_nodup` | Picker tests in `tests/state.test.js` |
+| Local feed validation | `normalizeFeed` | `normalizeFeed_length_le`, `normalizeFeed_does_not_grow`, `normalizeFeed_all_valid` | “hydrateState restores valid local recipes and filters bad ids” |
+| Visible feed order | `visibleFeedTop` | `visibleFeedTop_descending`, `visibleFeedTop_length_le` | “local feed shows up to four items” tests |
+| Search result merge | `mergeSearch` | `mergeSearch_length_le`, `mergeSearch_mem` | “matches and search results merge without dropping the local recipes” |
+| Selected dishes | `selectedExisting` | `selectedExisting_length_le`, `selectedExisting_mem` | “applyPairing selects the starter pairing and dish toggle updates the selected list” |
 | Recipe validation | `RecipeDraft`, `AcceptableRecipe` | `acceptable_recipe_has_name_country_story`, `acceptable_recipe_has_two_ingredients`, `acceptable_recipe_has_three_steps` | “recipe submission validates” tests |
-| Local feed rules | `submitPost`, `feedTop4` | `submitPost_valid_caps_feed`, `submitPost_invalid_keeps_feed`, `feedTop4_length_le` | “community feed keeps local posts” and “local feed shows up to four items” tests |
+| Local feed rules | `submitPost`, `feedTop4` | `submitPost_valid_caps_feed`, `submitPost_valid_grows_below_cap`, `submitPost_valid_caps_at_twenty`, `submitPost_invalid_keeps_feed`, `feedTop4_length_le` | “community feed keeps local posts” and “local feed shows up to four items” tests |
+| Recipe submit cap | `submitRecipe` | `submitRecipe_valid_caps`, `submitRecipe_invalid_keeps` | “recipe submission validates” tests |
 | Car speed bands | `SpeedBand`, `bandRank`, `speedBand` | `speedBand_fast`, `speedBand_slow`, `speedBand_medium`, `speedBand_monotone`, `speedBand_band_cases` | Map simulation tests (`tests/map-web.test.ts`, Android, iOS) |
 | Car id parsing | `carIndex?`, `carNumber` | `carId_roundtrip`, `carId_zero_out_of_range`, `carId_too_large_out_of_range`, `carIndex_valid` | Map selection tests |
 | Car movement and respawn | `advance` | `advance_no_respawn`, `advance_forward_respawn`, `advance_backward_respawn`, `advance_respawn_count`, `advance_bounds` | Map simulation movement and respawn tests |
 | Simulation dt clamp | `clamp01` | `clamp01_bounds`, `clamp01_caps_high`, `clamp01_caps_low`, `clamp01_keeps_mid` | Map tick and pause tests |
 | Follow zoom and zoom buttons | `followZoom`, `ZoomCommand`, `requestZoom`, `cycleScale` | `followZoom_at_least_current`, `followZoom_at_least_min`, `requestZoom_zero`, `requestZoom_nonzero`, `cycleScale_index_lt` | Zoom button and follow-control tests |
 | Map controls | `applyMapSelect`, `applySpeed` | `applyMapSelect_valid`, `applyMapSelect_invalid`, `applySpeed_allowed`, `applySpeed_rejected`, `applySpeed_idempotent` | Map control tests |
+| Map pause and follow | `MapPanel`, `mapPause`, `mapFollow` | `mapPause_twice`, `mapFollow_twice`, `mapPause_keeps_selection`, `mapFollow_keeps_selection` | “map state transitions clamp speed and car ids” test |
+| Speed colors | `SpeedColor`, `colorForSpeed` | `colorForSpeed_fast`, `colorForSpeed_slow`, `colorForSpeed_medium` | “speed bands and colors follow the contract thresholds” test |
 | Minimum gap on one road | `Gapped`, `enforceDown`, `GappedUp`, `reflect`, `enforceUp` | `min_gap_step`, `enforceDown_gapped_some`, `enforceDown_gapped`, `reflect_reflect`, `enforceDown_all_le`, `gapped_reflect_up`, `reflect_all_le`, `enforceDown_all_le_of_none`, `enforceUp_gapped` | 7 m spacing and opposite-lane tests |
 | Weighted road picking | `pickIdx` | `pickIdx_eq_length_of_all_lt`, `pickIdx_sound` | Road choice tests |
 | Car popup toggle (P-057) | `PopupState`, `PopupEvent`, `popupStep` | `click_other_opens`, `click_same_car_keeps_selection`, `click_selected_visible_closes`, `click_selected_open_closes`, `click_selected_closed_reopens`, `click_selected_after_fade_reopens`, `programmatic_selection_opens`, `sync_same_selected_keeps_state`, `sync_other_selected_opens`, `closed_popup_not_visible`, `click_other_resets_timer`, `click_selected_open_hides_popup`, `popup_visible_at_open`, `click_close_then_reopen` | Browser checks on web and Android, iOS UI test (verification sections 35–36) |
@@ -93,14 +110,28 @@ the text.
 
 The graph node model proves every edge joins a registered ingredient node and
 a registered dish node, every ingredient node has at least one edge, and every
-dish with at least one key has at least one edge. `SeedData.lean` is generated
-from the live seed data before Lean runs: it proves every seed dish has a
-country, origin, story, at least 2 ingredients, and at least 3 steps; dish ids
-are unique; dish keys are unique and present (at least 2); there are at least
-10 dishes; and every starter pairing has at least 2 keys and matches a real
-dish. The layout model proves the compact threshold, the empty/dense/force
-branch choice, and the final inset clamp bounds; it does not prove the
-floating-point force or grid steps.
+dish with at least one key has at least one edge. The text model now proves
+that `cleanTextField` has no leading space, no trailing space, no double space,
+and at most the requested length; the concrete case `"  Maya   Lin  "` becomes
+`"Maya Lin"`, matching `cleanText`. `dishLabelLines` returns at most two lines,
+each at most 16 characters; subtitle and recipe-meta parts drop empty and
+`"Not stated"` values and stay bounded; local feed validation, the top-4 feed
+view, the search-result merge cap (6), selected-dish filtering, the recipe
+submit cap (12), map pause/follow toggles, and speed colors are proved against
+small models of the JS rules.
+
+`SeedData.lean` is generated from the live seed data and live map data before
+Lean runs: it proves every seed dish has a country, origin, story, at least 2
+ingredients, and at least 3 steps; dish ids are unique; dish keys are unique and
+present (at least 2); there are at least 10 dishes; and every starter pairing
+has at least 2 keys and matches a real dish. It also proves the live map
+contract (1,000 cars, 20 Hz, seed `20261227`, speed range and scales, threshold
+order, gap, lane offset, update rate, selected car), the 1,000 driver car ids
+cover `1..1000`, driver ratings and trips are in range, 402 drivers have a
+destination, and the 613 roads have 4,914 points with at least 2 points each.
+The layout model proves the compact threshold, the empty/dense/force branch
+choice, and the final inset clamp bounds; it does not prove the floating-point
+force or grid steps.
 
 The car map models use natural numbers, integers, and lists: speed bands have
 the expected thresholds and are monotone; car ids round-trip and reject `0` or
@@ -115,8 +146,9 @@ list.
 
 ## What is tested in JS but not proved in Lean
 
-These helpers have concrete unit tests in `tests/logic.test.js` but are not
-fully modelled in Lean:
+These helpers have concrete unit tests in `tests/logic.test.js`,
+`tests/state.test.js`, and `tests/map-web.test.ts`, but are not fully modelled
+in Lean:
 
 - `normalizeIngredient`: the regex whitespace and Unicode handling are tested
   in JS; the Lean model covers the 60-character clean step, ASCII case, allowed
@@ -140,14 +172,16 @@ fully modelled in Lean:
   choice, compact threshold, and final clamp bounds are proved.
 - `rankPopularDishes`: the tie-break by dish name and id is tested in JS; the
   Lean model proves positive scores, descending order, and the limit.
-- Seed data: the recipe fields, ids, ingredient keys, and starter pairing
-  matches are proved against the live generated seed data in `SeedData.lean`;
-  the generator and normalization examples are still the bridge from JS.
-- Car map simulation: road geometry and the weighted road table, lanes,
-  drivers, destination data, the 1,000-car deterministic integration, map
-  projection to screen space, and the Effect/Arrow-KT/Bow runtimes are tested
-  in `tests/map-web.test.ts` and the mobile tests; the Lean model covers the
-  pure rules listed above.
+- Seed and live map data: the recipe fields, ids, ingredient keys, starter
+  pairing matches, contract constants, driver ids, ratings, trips,
+  destination count, and road counts are proved against the generated data in
+  `SeedData.lean`; the generator and normalization examples are still the
+  bridge from JS.
+- Car map simulation: road geometry, coordinates, bounds, and the weighted
+  road table, lane math, destination coordinates, the 1,000-car deterministic
+  integration, map projection to screen space, and the Effect/Arrow-KT/Bow
+  runtimes are tested in `tests/map-web.test.ts` and the mobile tests; the Lean
+  model covers the pure rules listed above.
 - 3D projection and drag: `projectSpatialNode`, `projectSpatialScene`, and
   `moveSpatialNode` use floating-point trigonometry; only the drag bound
   (`clampTo_bounds`) is proved.
@@ -162,5 +196,6 @@ fully modelled in Lean:
 
 Those parts are checked by the headless Chrome/Brave runs, the Android emulator
 run, the iOS UI test, and the screenshots in `doc/verification.md`. The scope
-choice is recorded as assumptions A-014, A-015, A-083, A-084, A-085, and A-086
-in `doc/assumptions.md`.
+choice is recorded as assumptions A-014, A-015, A-083, A-084, A-085, A-086,
+A-087, and A-088 in `doc/assumptions.md`. See `doc/proof-roadmap.md` (P-064)
+for ways to prove or verify each remaining item.

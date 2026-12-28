@@ -11,7 +11,7 @@
     "preview": "node server/index.js",
     "check": "node --test tests/logic.test.js tests/state.test.js tests/map-web.test.ts",
     "check:all": "npm run check && npm run proof && npm run db:test",
-    "proof": "node scripts/lean-data.mjs && lean proofs/SeedData.lean && lean proofs/Foodienod.lean && node scripts/check-proof-map.mjs",
+    "proof": "node scripts/lean-data.mjs && node scripts/run-lean.mjs && node scripts/check-proof-map.mjs",
     "catalog:fetch": "node scripts/fetch-catalog.mjs",
     "db:build": "cargo build --release --manifest-path database/Cargo.toml",
     "db:build:pi": "RUSTFLAGS=\"-C linker=rust-lld -C link-self-contained=yes -C link-arg=-static\" cargo zigbuild --release --manifest-path database/Cargo.toml --target aarch64-unknown-linux-musl",

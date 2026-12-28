@@ -1182,3 +1182,37 @@ This file records every user prompt in order, with the requirements taken from i
   - AC211. `npm run build` exits non-zero and does not run Vite when Lean fails.
   - AC212. `proofs/README.md` maps every theorem and the record counts in README and the doc index match the files.
 - **Result:** Done. `npm run proof` exit 0: `SeedData.lean` regenerated (11 dishes, 3 pairings), both Lean files exit 0 with no warnings, and the map check reports 252 theorems. `npm run check:all` exit 0: 43/43 JS, Lean exit 0, 20/20 Rust. `npm run build` exit 0 (proof then Vite); with a failing `lean` on `PATH`, `npm run build` exit 1 before Vite. Records added P-062/R88, T-049, D-072, A-086, verification section 41, plan step 96, and CSV row SPA-17. No app code changed. See `doc/verification.md` section 41.
+
+## P-063 — Fix the whitespace model, prove the remaining pure helpers and live map data, and harden the Lean gate
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > prove everything in lean and make it count.  stop the build if lean doesn't pass
+- **Requirement taken from this prompt:**
+  - R89. The Lean model matches `cleanText` for repeated, leading, and trailing spaces; the remaining pure display helpers, feed/search/selection caps, recipe submit cap, map pause/follow toggles, speed colors, and live map contract, driver, and road invariants are proved; and the build stops on Lean errors, warnings, or proof escapes (`sorry`, `admit`, `axiom`, `unsafe`, `native_decide`).
+- **What changed:**
+  - Fixed the `collapseSpaces` model, which did not collapse repeated spaces and so did not match `cleanText` for `"  Maya   Lin  "`; added leading, trailing, and double-space proofs and the concrete `cleanTextField_collapses_spaces` theorem.
+  - Extended `proofs/Foodienod.lean` from 246 to 292 theorems (46 added): `cleanText` whitespace and trim proofs (17), `dishLabelLines` (2), `dishSearchSubtitle` (4), `recipeMetaText` (3), `normalizeLocalFeed` cap (3), `visibleFeed` top-4 order (2), search merge cap (2), selected-dish filter (2), `submitPost` cap cases (2), recipe submit cap (2), map pause/follow toggles (4), and speed colors (3).
+  - Extended `scripts/lean-data.mjs` and generated `proofs/SeedData.lean` from 6 to 26 theorems (20 added): live map contract constants and checks (10), 1,000 driver ids cover `1..1000`, ratings, trips, 402 destinations and first destination (7), and 613 roads with 4,914 points and at least 2 points each (3).
+  - Added `scripts/run-lean.mjs` to run both Lean files and fail on a non-zero exit, error, warning, or `sorry`; extended `scripts/check-proof-map.mjs` to reject `sorry`, `admit`, `axiom`, `unsafe`, and `native_decide`; changed `package.json` `proof` to use the gate. `proofs/README.md` maps all 318 theorems and states the remaining JS-only and non-Lean scope.
+- **Acceptance criteria:**
+  - AC213. `npm run proof` exits 0 on Lean 4.37.1 with no warnings and reports 318 theorems (292 in `Foodienod.lean`, 26 in `SeedData.lean`); `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
+  - AC214. `npm run build` exits non-zero and does not run Vite when Lean exits non-zero or prints a warning; the proof-map check exits non-zero on a proof escape or a missing theorem.
+  - AC215. `proofs/README.md` lists every theorem and the record counts in README and the doc index match the files (P 63, R 89, T 50, D 73, A 87, 94 CSV rows, plan steps 1–97, verification sections 1–42).
+- **Result:** Done. `npm run proof` exit 0: 318 theorems, no warnings or proof escapes. `npm run check:all` exit 0: 43/43 JS, Lean exit 0, 20/20 Rust. Gate checks made `npm run proof` and `npm run build` exit 1 on a failing Lean and on a fake Lean that printed a warning, before Vite ran; the proof-map check exited 1 on a temporary `sorry`. Records added P-063/R89, T-050, D-073, A-087, verification section 42, plan step 97, and CSV row SPA-18. No app code changed. See `doc/verification.md` section 42.
+
+## P-064 — Map ways to prove the remaining Lean gaps
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > figure out ways to prove the rest
+- **Requirement taken from this prompt:**
+  - R90. `doc/proof-roadmap.md` lists ways to prove or verify every item that remains in `proofs/README.md` after P-063, with the route, cost, limits, and a first step; the trial findings are checked on Lean 4.37.1. The plan does not claim new proofs.
+- **What changed:**
+  - Added `doc/proof-roadmap.md`: five routes (universal Lean model, generated live-data proof, golden-vector `decide` check, make the code/spec shared or fixed-point, and out-of-Lean checks), a row-by-row plan for strings/Unicode/regex, escaping and XSS, graph nodes/catalog, force/grid layout and fitted spread, 3D projection and drag, seed/catalog/map data, PRNG/road sampling/lanes/1,000-car integration, DOM/CSS/events/timers/storage/service worker, and the Rust database, plus a recommended order and proof-hygiene notes.
+  - Trial checks on Lean 4.37.1 (temporary files, not committed): `decide` checked 46 seed ingredient names against the JS `normalizeIngredient` output in about 2.2 s and `native_decide` in about 1.7 s; `Char.toUpper`, `Char.isWhitespace`, `Char.isAlpha`, `String.toList`, `List.isPrefixOf`, `List.splitOn`, `String.splitOn`, and `Float.sin`/`cos`/`sqrt` exist while `Char.isLetter` and `List.isInfix` do not; `esc` output never holds raw `<`, `>`, `"`, `'` but does hold `&` at the start of every entity; live data sizes were checked by a script (613 roads, 4,914 points, 1,000 drivers, 402 destinations, 1,003 catalog ingredients, all 46 seed keys in the catalog).
+- **Acceptance criteria:**
+  - AC216. `doc/proof-roadmap.md` covers every item in both remaining-gap lists of `proofs/README.md` and gives a first step and cost for each.
+  - AC217. The trial findings in the roadmap match the commands run on Lean 4.37.1; no new proofs or app code are claimed.
+  - AC218. `npm run check:all` exits 0 and the record counts in README and the doc index match the files.
+- **Result:** Done. Wrote `doc/proof-roadmap.md` and checked the trial facts. `npm run check:all` exit 0: 43/43 JS, Lean 318 theorems exit 0, 20/20 Rust. Records added P-064/R90, T-051, D-074, A-088, verification section 43, plan step 98, and CSV row SPA-19. No app or proof code changed. See `doc/verification.md` section 43.

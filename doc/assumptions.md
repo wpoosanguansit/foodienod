@@ -166,3 +166,15 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | ID | Assumption | Why | If wrong |
 | --- | --- | --- | --- |
 | A-086 | `proofs/SeedData.lean` is generated from the live seed data at proof time and checked by Lean; the generated keys come from the JS `dishIngredientKeys` and `normalizeIngredient`, while `proofs/Foodienod.lean` proves the normalization examples. The build gate requires Lean and Node on the build machine. The data proof covers the seed dishes and starter pairings, not catalog items, database rows, or local user recipes. | Regenerating the data file keeps the invariant proofs tied to the current seed data without duplicating data by hand. Requiring Lean for the build makes a proof failure stop the build as requested. | If the seed data is generated or loaded from the database instead, add the same invariants to the database tests or generate the Lean data from that source; if a build machine should build without Lean, use a separate build script or install Lean. |
+
+## Assumption tied to P-063 (corrected text model, live map data, and stricter gate)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-087 | The Lean text model treats whitespace as space, tab, newline, and carriage return, and models `dishLabelLines`, subtitle/meta parts, feed/search/selection caps, and map controls at the list/count level. `proofs/SeedData.lean` checks live map contract values, driver ids, ratings, trips, destination count, and road counts and point counts, but not road coordinates, bounds, lane math, or 1,000-car integration. `scripts/run-lean.mjs` treats any Lean warning or output word `sorry` as a gate failure, and `scripts/check-proof-map.mjs` rejects `sorry`, `admit`, `axiom`, `unsafe`, and `native_decide`. | These checks match the pure JS rules and the live data shape without adding Mathlib or a floating-point model. Failing on warnings and proof escapes keeps “Lean passes” meaningful. | If the JS helpers, map data shape, or whitespace rule change, update the model and generated file and run `npm run proof`; coordinate, float, or runtime behavior still needs the JS/mobile tests and browser checks. |
+
+## Assumption tied to P-064 (proof roadmap)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-088 | `doc/proof-roadmap.md` records ways to prove or verify the remaining gaps after P-063. Its trial results were measured on Lean 4.37.1 with temporary files that are not committed; the roadmap itself proves no new rule. | The plan needs realistic routes and costs without changing the proof build or claiming coverage that does not exist yet. | When a gap is closed or the Lean/JS toolchain changes, recheck the trial facts and update the roadmap and `proofs/README.md`. |
