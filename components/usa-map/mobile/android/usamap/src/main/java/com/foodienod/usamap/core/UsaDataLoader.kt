@@ -14,19 +14,30 @@ object UsaDataLoader {
             val contractText = assets.open("$dir/contract.json").bufferedReader().use { it.readText() }
             val regionsText = assets.open("$dir/regions.json").bufferedReader().use { it.readText() }
             val placesText = assets.open("$dir/places.json").bufferedReader().use { it.readText() }
-            when (val parsed = parse(contractText, regionsText, placesText)) {
+            val boardsText = try {
+                assets.open("$dir/boards.json").bufferedReader().use { it.readText() }
+            } catch (_: Exception) {
+                "{\"boards\":[]}"
+            }
+            when (val parsed = parse(contractText, regionsText, placesText, boardsText)) {
                 is Either.Left -> raise(parsed.value)
                 is Either.Right -> parsed.value
             }
         }
     }
 
-    fun parse(contractText: String, regionsText: String, placesText: String): Either<UsaError, UsaData> {
+    fun parse(
+        contractText: String,
+        regionsText: String,
+        placesText: String,
+        boardsText: String = "{\"boards\":[]}",
+    ): Either<UsaError, UsaData> {
         return try {
             val contractJson = JSONObject(contractText)
             val regionsJson = JSONObject(regionsText)
             val placesJson = JSONObject(placesText)
-            Either.Right(parseData(contractJson, regionsJson, placesJson))
+            val boardsJson = JSONObject(boardsText)
+            Either.Right(parseData(contractJson, regionsJson, placesJson, boardsJson))
         } catch (error: Exception) {
             Either.Left(UsaError("USA data is not valid JSON: ${error.message}"))
         }
@@ -39,7 +50,12 @@ object UsaDataLoader {
         return out
     }
 
-    private fun parseData(contractJson: JSONObject, regionsJson: JSONObject, placesJson: JSONObject): UsaData {
+    private fun parseData(
+        contractJson: JSONObject,
+        regionsJson: JSONObject,
+        placesJson: JSONObject,
+        boardsJson: JSONObject = JSONObject(),
+    ): UsaData {
         val provider = contractJson.getJSONObject("provider")
         val view = contractJson.getJSONObject("view")
         val center = view.getJSONArray("fallbackCenter")
@@ -166,6 +182,42 @@ object UsaDataLoader {
                 ),
             )
         }
-        return UsaData(contract, states, cities, places)
+        val sampleBoards = ArrayList<SampleBoard>()
+        val boardsArray = boardsJson.optJSONArray("boards")
+        if (boardsArray != null) {
+            for (i in 0 until boardsArray.length()) {
+                val item = boardsArray.getJSONObject(i)
+                val center = item.getJSONObject("center")
+                val samplePosts = ArrayList<SampleBoardPost>()
+                val postsArray = item.optJSONArray("posts")
+                if (postsArray != null) {
+                    for (j in 0 until postsArray.length()) {
+                        val post = postsArray.getJSONObject(j)
+                        samplePosts.add(
+                            SampleBoardPost(
+                                id = post.getString("id"),
+                                createdAt = post.getLong("createdAt"),
+                                author = post.optString("author", "Sample neighbor"),
+                                text = post.optString("text", ""),
+                            ),
+                        )
+                    }
+                }
+                sampleBoards.add(
+                    SampleBoard(
+                        id = item.getString("id"),
+                        name = item.getString("name"),
+                        placeId = item.optString("placeId", ""),
+                        boardId = item.getString("boardId"),
+                        center = LatLng(center.getDouble("lng"), center.getDouble("lat")),
+                        city = item.optString("city", ""),
+                        state = item.optString("state", ""),
+                        address = item.optString("address", ""),
+                        posts = samplePosts,
+                    ),
+                )
+            }
+        }
+        return UsaData(contract, states, cities, places, sampleBoards)
     }
 }

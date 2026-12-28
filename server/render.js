@@ -1,7 +1,12 @@
 // Server-side HTML rendering for the htmx app. Every dynamic value is escaped.
 // Markup and class names follow the existing stylesheets.
 import { cleanText, pluralize, SECTION_IDS } from "../src/logic.js";
-import { contract as usaContract } from "../components/usa-map/web/rules.ts";
+import {
+  contract as usaContract,
+  haversineMeters,
+  sampleBoards,
+  sampleBoardById,
+} from "../components/usa-map/web/rules.ts";
 import {
   AREAS,
   allDishes,
@@ -794,11 +799,68 @@ function usaPostHtml(post) {
       </article>`;
 }
 
+function usaSampleChipsHtml(u) {
+  const chips = sampleBoards
+    .map((board) => {
+      const active = u.viewBoard === board.id && u.viewBoard !== u.boardId;
+      return `<button class="${cls("usa-chip", active && "is-active")}" type="button" data-usa-view-board="${esc(board.id)}" aria-pressed="${ariaBool(active)}">${esc(board.name)}</button>`;
+    })
+    .join("");
+  return `<div class="usa-sample-list" role="group" aria-label="Sample boards">
+      <span class="usa-sample-title">Sample boards</span>
+      <div class="usa-chips">${chips}</div>
+    </div>`;
+}
+
+/** Steps for moving the test location to a board and adding a simple post. */
+function usaGuideHtml(board, u) {
+  const center = board.center;
+  const radius = usaContract.board.radiusMeters;
+  const hasLocation = u.userLng !== null && u.userLat !== null;
+  let here = "Your location is not known yet.";
+  if (hasLocation) {
+    const meters = Math.round(haversineMeters({ lng: u.userLng, lat: u.userLat }, center));
+    here =
+      meters <= radius
+        ? `You are ${meters} m from the center now, so you can post here.`
+        : `You are ${meters} m from the center now. Move inside the cell to post.`;
+  }
+  return `<div class="usa-guide" id="usa-guide">
+        <h4>How to add a simple post to this board</h4>
+        <ol>
+          <li>Your location must be inside this board’s cell: within ${radius} m of ${center.lat}, ${center.lng}. ${esc(here)}</li>
+          <li>Move your test location. In the browser, open DevTools → More tools → Sensors → Location → Other and enter latitude ${center.lat} and longitude ${center.lng}. On the Android emulator run <code>adb emu geo fix ${center.lng} ${center.lat}</code>. On the iOS Simulator run <code>xcrun simctl location booted set ${center.lat},${center.lng}</code>.</li>
+          <li>Press <strong>Use my location</strong>. This board becomes your location board.</li>
+          <li>Choose <strong>Short note</strong>, write one short sentence (up to ${usaContract.board.maxTextLength} characters), keep <strong>Public</strong>, and press <strong>Post to my board</strong>.</li>
+        </ol>
+        <div class="usa-guide-actions">
+          <button class="usa-btn" type="button" data-usa-show-board="${esc(board.id)}">Show on map</button>
+          <button class="usa-btn" type="button" data-usa-view-close>Back to my board</button>
+        </div>
+      </div>`;
+}
+
+function usaSampleBoardHtml(u, board) {
+  const posts = Array.isArray(u.viewedPosts) ? u.viewedPosts : [];
+  const postCards = posts.map(usaPostHtml).join("\n        ");
+  return `<section class="usa-board usa-board--sample" aria-labelledby="usa-board-title">
+      <div class="usa-board-head">
+        <h3 id="usa-board-title">${esc(board.name)} board <span class="usa-badge usa-badge--sample">Sample</span></h3>
+        <span class="usa-board-count">${posts.length} ${posts.length === 1 ? "post" : "posts"}</span>
+      </div>
+      <p class="usa-board-meta">${esc(board.address)} · ${esc(board.boardId)}</p>
+      ${usaGuideHtml(board, u)}
+      <h4 class="usa-posts-title">Posts on this board</h4>
+      <div class="usa-posts" id="usa-posts">${postCards || `<p class="usa-posts-empty">No posts on this board yet.</p>`}</div>
+    </section>`;
+}
+
 function usaControlsHtml(m) {
   const u = m.usa;
   const posts = Array.isArray(u.posts) ? u.posts : [];
   const hasLocation = u.userLng !== null && u.userLat !== null;
   const canPost = Boolean(u.canPost && hasLocation && u.boardId);
+  const viewed = u.viewBoard && u.viewBoard !== u.boardId ? sampleBoardById(u.viewBoard) : null;
   const crumbs = [
     `<button class="${cls("usa-crumb", u.level === "country" && "is-current")}" type="button" data-usa-reset${u.level === "country" ? ' aria-current="location"' : ""}>USA</button>`,
     u.stateName ? `<span class="usa-crumb-sep" aria-hidden="true">›</span><span class="usa-crumb">${esc(u.stateName)}</span>` : "",
@@ -813,25 +875,21 @@ function usaControlsHtml(m) {
     center: hasLocation ? { lng: u.boardLng, lat: u.boardLat } : null,
     posts,
   };
+  const viewData = viewed
+    ? {
+        id: viewed.id,
+        boardId: viewed.boardId,
+        name: viewed.name,
+        center: viewed.center,
+        posts: Array.isArray(u.viewedPosts) ? u.viewedPosts : [],
+      }
+    : null;
   const rule = canPost
     ? `You are ${u.distanceMeters ?? 0} m from this board’s center. You can post here.`
     : hasLocation
       ? `You are ${u.distanceMeters ?? "?"} m from the board center. Posting needs you within ${usaContract.board.radiusMeters} m.`
       : "Posting is off until your location is known.";
-  return `<div class="usa-controls" id="usa-controls" data-level="${esc(u.level)}" data-state-code="${esc(u.stateCode)}" data-city="${esc(u.city)}" data-address="${esc(u.address)}" data-board="${esc(u.boardId)}" data-can-post="${ariaBool(canPost)}">
-    <nav class="usa-breadcrumb" aria-label="Map location">${crumbs}</nav>
-    <form class="usa-search-form" id="usa-search-form" role="search" autocomplete="off">
-      <label class="sr-only" for="usa-search-input">Search a restaurant, city, or address in the USA</label>
-      <input id="usa-search-input" name="q" type="search" placeholder="Restaurant, city, or street address in the USA" spellcheck="false">
-      <button class="usa-btn" type="submit">Search</button>
-    </form>
-    <p class="usa-search-status" id="usa-search-status" role="status">${esc(u.notice || "")}</p>
-    <div class="usa-map-actions" role="group" aria-label="Map controls">
-      <button class="usa-btn usa-btn--primary" type="button" data-usa-locate>Use my location</button>
-      <button class="usa-btn" type="button" data-usa-zoom="in" aria-label="Zoom in">+</button>
-      <button class="usa-btn" type="button" data-usa-zoom="out" aria-label="Zoom out">−</button>
-    </div>
-    <section class="usa-board" aria-labelledby="usa-board-title">
+  const userBoardHtml = `<section class="usa-board" aria-labelledby="usa-board-title">
       <div class="usa-board-head">
         <h3 id="usa-board-title">Your location board</h3>
         <span class="usa-board-count">${posts.length} ${posts.length === 1 ? "post" : "posts"}</span>
@@ -841,6 +899,7 @@ function usaControlsHtml(m) {
         : `<p class="usa-board-meta">Allow location to find the board where you are.</p>`}
       <p class="${cls("usa-board-rule", canPost ? "is-allowed" : "is-blocked")}" id="usa-board-rule">${esc(rule)}</p>
       ${u.postError ? `<p class="usa-post-error" id="usa-post-error" role="alert">${esc(u.postError)}</p>` : ""}
+      <p class="usa-board-hint">To add a simple post: stay inside the board cell, pick a type, write a short note, choose Public or Zero-knowledge, then press Post to my board. Teal sample boards on the map open in this panel and show the same steps.</p>
       <form class="usa-post-form" id="usa-post-form">
         <label class="usa-field" for="usa-kind"><span>Post type</span>
           <select id="usa-kind" name="kind">
@@ -870,27 +929,33 @@ function usaControlsHtml(m) {
       </form>
       <h4 class="usa-posts-title">Posts on this board</h4>
       <div class="usa-posts" id="usa-posts">${postCards || `<p class="usa-posts-empty">No posts on this board yet.</p>`}</div>
-    </section>
+    </section>`;
+  return `<aside class="${cls("usa-controls", viewed && "is-sample")}" id="usa-controls" aria-label="Map and board panel" data-level="${esc(u.level)}" data-state-code="${esc(u.stateCode)}" data-city="${esc(u.city)}" data-address="${esc(u.address)}" data-board="${esc(u.boardId)}" data-can-post="${ariaBool(canPost)}" data-view-board="${esc(viewed ? viewed.id : "")}">
+    <nav class="usa-breadcrumb" aria-label="Map location">${crumbs}</nav>
+    <form class="usa-search-form" id="usa-search-form" role="search" autocomplete="off">
+      <label class="sr-only" for="usa-search-input">Search a restaurant, city, or address in the USA</label>
+      <input id="usa-search-input" name="q" type="search" placeholder="Restaurant, city, or street address in the USA" spellcheck="false">
+      <button class="usa-btn" type="submit">Search</button>
+    </form>
+    <p class="usa-search-status" id="usa-search-status" role="status">${esc(u.notice || "")}</p>
+    <div class="usa-map-actions" role="group" aria-label="Map controls">
+      <button class="usa-btn usa-btn--primary" type="button" data-usa-locate>Use my location</button>
+      <button class="usa-btn" type="button" data-usa-zoom="in" aria-label="Zoom in">+</button>
+      <button class="usa-btn" type="button" data-usa-zoom="out" aria-label="Zoom out">−</button>
+    </div>
+    ${usaSampleChipsHtml(u)}
+    ${viewed ? usaSampleBoardHtml(u, viewed) : userBoardHtml}
     <script type="application/json" id="usa-board-data">${jsonForScript(boardData)}</script>
-  </div>`;
+    ${viewData ? `<script type="application/json" id="usa-view-board-data">${jsonForScript(viewData)}</script>` : ""}
+  </aside>`;
 }
 
 function usaSection(m) {
   return `<section class="section usa-section section-panel" id="usa" role="tabpanel" aria-labelledby="tab-usa" data-section-panel hidden>
-  <div class="container">
-    <div class="section-head">
-      <div>
-        <p class="eyebrow">USA map and location boards</p>
-        <h2 id="usa-title">Find any address, then post to the board where you stand.</h2>
-        <p>The map opens at your current location. Zoom out for the USA, pick a state, a city, or a restaurant, and drill down to an address. Each small map cell has one board; you can post only to the board of the cell you are in.</p>
-      </div>
-      <span class="section-count"><strong>51</strong> regions · 18 places</span>
-    </div>
-    <div class="usa-shell">
-      <div class="usa-canvas" id="usa-canvas" role="application" aria-label="Interactive map of the USA with restaurants and location boards"></div>
-      ${usaControlsHtml(m)}
-    </div>
-    <p class="usa-help">Click a state to zoom in, a city dot to open the city, or a restaurant pin for its address. Search a street address to go to it. Public posts are stored as plaintext. Zero-knowledge posts are sealed on your device with your passphrase. Board data is shared through the Freenet relay.</p>
+  <h2 class="sr-only">USA map and location boards</h2>
+  <div class="usa-shell">
+    <div class="usa-canvas" id="usa-canvas" role="application" aria-label="Interactive map of the USA with restaurants and location boards"></div>
+    ${usaControlsHtml(m)}
   </div>
 </section>`;
 }

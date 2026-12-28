@@ -16,6 +16,7 @@ import {
   haversineMeters,
   isValidLocation,
   nearestCity,
+  sampleBoardById,
   stateAt,
   stateByCode,
 } from "../components/usa-map/web/rules.ts";
@@ -130,6 +131,8 @@ export function createUsaState() {
     posts: [],
     notice: "",
     postError: "",
+    viewBoard: "",
+    viewedPosts: [],
   };
 }
 
@@ -169,6 +172,21 @@ export function applyUsaLocation(state, lng, lat) {
   usa.postError = "";
   state.announcement = usa.notice;
   return true;
+}
+
+/**
+ * Opens a sample board in the floating panel, or closes it with an empty id.
+ * This never moves the posting board: only the current-location cell can
+ * receive posts. Returns the sample board, or null when the id is unknown.
+ */
+export function applyUsaView(state, boardId) {
+  const id = String(boardId || "");
+  const board = id ? sampleBoardById(id) : null;
+  state.usa.viewBoard = board ? board.id : "";
+  state.usa.viewedPosts = [];
+  state.usa.postError = "";
+  state.announcement = board ? `Sample board: ${board.name}.` : "Showing your location board.";
+  return board;
 }
 
 /** Updates the breadcrumb reported by the map after a drill-down click. */

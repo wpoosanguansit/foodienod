@@ -15,7 +15,8 @@ class UsaRulesTest {
         val contract = java.io.File("$dir/contract.json").readText()
         val regions = java.io.File("$dir/regions.json").readText()
         val places = java.io.File("$dir/places.json").readText()
-        return UsaDataLoader.parse(contract, regions, places)
+        val boards = java.io.File("$dir/boards.json").readText()
+        return UsaDataLoader.parse(contract, regions, places, boards)
             .fold({ error -> throw AssertionError(error.message) }, { it })
     }
 
@@ -49,6 +50,27 @@ class UsaRulesTest {
         assertEquals(18, data.places.size)
         assertEquals(51, data.states.map { it.code }.toSet().size)
         assertEquals(18, data.places.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun sampleBoardsAreSeededAtTheirCell() {
+        val data = loadData()
+        assertEquals(6, data.sampleBoards.size)
+        assertEquals(6, data.sampleBoards.map { it.id }.toSet().size)
+        for (board in data.sampleBoards) {
+            assertEquals(
+                UsaRules.boardIdFor(board.center.lng, board.center.lat, data.contract.board.cellDegrees),
+                board.boardId,
+            )
+            assertEquals(board.id, UsaRules.sampleBoardById(board.id, data.sampleBoards)?.id)
+            assertEquals(
+                board.boardId,
+                UsaRules.nearestSampleBoard(board.center.lng, board.center.lat, 80.0, data.sampleBoards)?.boardId,
+            )
+            assertTrue(board.posts.size >= 2)
+            assertEquals(board.posts.size, UsaRules.sampleBoardPosts(board).size)
+            assertTrue(UsaRules.sampleBoardPosts(board).all { it.boardId == board.boardId && it.visibility == PostVisibility.PUBLIC })
+        }
     }
 
     @Test

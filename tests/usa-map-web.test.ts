@@ -30,10 +30,14 @@ import {
   mergePosts,
   nearestCity,
   nearestPlace,
+  nearestSampleBoard,
   parseBoardId,
   pickNewerPost,
   places,
   postsForBoard,
+  sampleBoardById,
+  sampleBoardPosts,
+  sampleBoards,
   searchLocal,
   stateAt,
   stateByCode,
@@ -45,7 +49,7 @@ import {
 import { createRelayTransport, freenetBoardAddress } from "../components/usa-map/web/freenet.ts";
 import { decryptBytes, encryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../components/usa-map/web/zk.ts";
 import { createUsaStore } from "../server/usa-store.js";
-import { createState, applyUsaDrill, applyUsaLocation, createUsaState } from "../src/state.js";
+import { createState, applyUsaDrill, applyUsaLocation, applyUsaView, createUsaState } from "../src/state.js";
 import { SECTION_TABS, renderApp, renderPage, usaControlsHtml } from "../server/render.js";
 import { APP_SECTION_IDS } from "../src/logic.js";
 
@@ -352,6 +356,61 @@ test("relay store merges boards and keeps media bytes on disk", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("sample boards are pinned at their cell, seeded in the relay, and open with a posting guide", () => {
+  assert.equal(sampleBoards.length, 6);
+  assert.equal(new Set(sampleBoards.map((board) => board.id)).size, 6);
+  for (const board of sampleBoards) {
+    assert.equal(board.boardId, boardIdFor(board.center.lng, board.center.lat));
+    const center = boardCenterFor(board.center.lng, board.center.lat);
+    assert.ok(Math.abs(board.center.lng - center.lng) < 1e-9);
+    assert.ok(Math.abs(board.center.lat - center.lat) < 1e-9);
+    assert.ok(places.some((place) => place.id === board.placeId), board.id);
+    assert.ok(board.posts.length >= 2, board.id);
+    for (const item of board.posts) assert.ok(item.text.length > 0 && item.text.length <= 280);
+    assert.equal(sampleBoardById(board.id)?.boardId, board.boardId);
+    assert.equal(sampleBoardPosts(board).every((item) => item.boardId === board.boardId && item.visibility === "public"), true);
+    assert.equal(nearestSampleBoard(board.center.lng, board.center.lat)?.id, board.id);
+  }
+
+  // The relay seeds the sample posts and keeps posts people add later.
+  const dir = mkdtempSync(join(tmpdir(), "usa-sample-"));
+  try {
+    const store = createUsaStore({ dir });
+    const sample = sampleBoards[0];
+    assert.equal(store.getBoard(sample.boardId).posts.length, sample.posts.length);
+    const added = store.publish(sample.boardId, post("mine", 9999999999999, sample.boardId, "My note"));
+    assert.equal(added.posts.length, sample.posts.length + 1);
+    const reloaded = createUsaStore({ dir });
+    assert.equal(reloaded.getBoard(sample.boardId).posts.length, sample.posts.length + 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Opening a sample board never moves the posting board.
+  const state = createState();
+  applyUsaLocation(state, SF.lng, SF.lat);
+  const mine = state.usa.boardId;
+  const sample = applyUsaView(state, "sb-katz");
+  assert.equal(sample?.id, "sb-katz");
+  assert.equal(state.usa.viewBoard, "sb-katz");
+  assert.equal(state.usa.boardId, mine);
+  state.usa.viewedPosts = sampleBoardPosts(sample!);
+  const html = usaControlsHtml(state);
+  assert.match(html, /Sample board/);
+  assert.match(html, /How to add a simple post to this board/);
+  assert.match(html, /adb emu geo fix -73\.98675 40\.72275/);
+  assert.match(html, /data-usa-show-board="sb-katz"/);
+  assert.match(html, /data-usa-view-close/);
+  assert.match(html, /id="usa-view-board-data"/);
+  assert.match(html, /Pastrami on rye with mustard/);
+  assert.equal(applyUsaView(state, "not-a-board"), null);
+  assert.equal(state.usa.viewBoard, "");
+  const back = usaControlsHtml(state);
+  assert.match(back, /Your location board/);
+  assert.match(back, /data-usa-view-board="sb-tartine"/);
+  assert.equal(back.includes('id="usa-view-board-data"'), false);
 });
 
 test("USA state transitions pick the current-location board and drill breadcrumb", () => {

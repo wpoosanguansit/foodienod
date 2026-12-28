@@ -72,6 +72,31 @@ public struct Place: Codable, Equatable {
     public let lat: Double
 }
 
+public struct SampleBoardPost: Codable, Equatable {
+    public let id: String
+    public let createdAt: Int64
+    public let author: String
+    public let text: String
+}
+
+public struct SampleBoardCenter: Codable, Equatable {
+    public let lng: Double
+    public let lat: Double
+}
+
+/// A sample board pinned on the map; people can read it and click through.
+public struct SampleBoard: Codable, Equatable {
+    public let id: String
+    public let name: String
+    public let placeId: String
+    public let boardId: String
+    public let center: SampleBoardCenter
+    public let city: String
+    public let state: String
+    public let address: String
+    public let posts: [SampleBoardPost]
+}
+
 public struct ProviderConfig: Codable, Equatable {
     public let map: String
     public let tiles: String
@@ -172,12 +197,20 @@ public struct UsaData: Equatable {
     public let states: [StateRegion]
     public let cities: [City]
     public let places: [Place]
+    public let sampleBoards: [SampleBoard]
 
-    public init(contract: UsaContract, states: [StateRegion], cities: [City], places: [Place]) {
+    public init(
+        contract: UsaContract,
+        states: [StateRegion],
+        cities: [City],
+        places: [Place],
+        sampleBoards: [SampleBoard] = []
+    ) {
         self.contract = contract
         self.states = states
         self.cities = cities
         self.places = places
+        self.sampleBoards = sampleBoards
     }
 }
 

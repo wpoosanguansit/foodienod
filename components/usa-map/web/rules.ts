@@ -4,6 +4,7 @@
 import contractJson from "../shared/contract.json" with { type: "json" };
 import regionsJson from "../shared/regions.json" with { type: "json" };
 import placesJson from "../shared/places.json" with { type: "json" };
+import boardsJson from "../shared/boards.json" with { type: "json" };
 
 export type Visibility = "public" | "zk";
 export type PostKind = "note" | "snapshot" | "video";
@@ -137,8 +138,59 @@ export const states = regionsJson.states as StateRegion[];
 export const cities = regionsJson.cities as City[];
 export const places = placesJson.places as Place[];
 
-const LEVEL_ORDER: DrillLevel[] = ["country", "state", "city", "address"];
+/** A sample board pinned on the map for people to read and click through. */
+export interface SampleBoardPost {
+  id: string;
+  createdAt: number;
+  author: string;
+  text: string;
+}
 
+export interface SampleBoard {
+  id: string;
+  name: string;
+  placeId: string;
+  boardId: string;
+  center: LatLng;
+  city: string;
+  state: string;
+  address: string;
+  posts: SampleBoardPost[];
+}
+
+export const sampleBoards = boardsJson.boards as SampleBoard[];
+
+export function sampleBoardById(id: string): SampleBoard | null {
+  return sampleBoards.find((board) => board.id === id || board.boardId === id) ?? null;
+}
+
+/** Seed posts of a sample board in relay wire shape. */
+export function sampleBoardPosts(board: SampleBoard): BoardPost[] {
+  return board.posts.map((post) => ({
+    id: post.id,
+    boardId: board.boardId,
+    createdAt: post.createdAt,
+    author: post.author,
+    visibility: "public" as Visibility,
+    payload: { kind: "note" as PostKind, text: post.text },
+  }));
+}
+
+/** Nearest sample board within a radius in meters, for map taps. */
+export function nearestSampleBoard(lng: number, lat: number, maxMeters = 80): SampleBoard | null {
+  let best: SampleBoard | null = null;
+  let bestDistance = maxMeters;
+  for (const board of sampleBoards) {
+    const distance = haversineMeters({ lng, lat }, board.center);
+    if (distance <= bestDistance) {
+      best = board;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+const LEVEL_ORDER: DrillLevel[] = ["country", "state", "city", "address"];
 // ---------------------------------------------------------------------------
 // Geometry
 // ---------------------------------------------------------------------------

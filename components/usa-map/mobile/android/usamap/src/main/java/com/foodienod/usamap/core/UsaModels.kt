@@ -58,6 +58,26 @@ data class Place(
     val lat: Double,
 )
 
+data class SampleBoardPost(
+    val id: String,
+    val createdAt: Long,
+    val author: String,
+    val text: String,
+)
+
+/** A sample board pinned on the map; people can read it and click through. */
+data class SampleBoard(
+    val id: String,
+    val name: String,
+    val placeId: String,
+    val boardId: String,
+    val center: LatLng,
+    val city: String,
+    val state: String,
+    val address: String,
+    val posts: List<SampleBoardPost>,
+)
+
 data class ProviderConfig(val styleUrl: String, val attribution: String, val geocoder: String)
 
 data class ViewConfig(
@@ -130,6 +150,7 @@ data class UsaData(
     val states: List<StateRegion>,
     val cities: List<City>,
     val places: List<Place>,
+    val sampleBoards: List<SampleBoard> = emptyList(),
 )
 
 data class DrillState(

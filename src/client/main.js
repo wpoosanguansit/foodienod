@@ -252,6 +252,16 @@ function readUsaBoardData() {
   }
 }
 
+function readUsaViewBoardData() {
+  const el = document.getElementById("usa-view-board-data");
+  if (!el) return null;
+  try {
+    return JSON.parse(el.textContent || "null");
+  } catch {
+    return null;
+  }
+}
+
 function syncUsaControls() {
   if (!client.usaMap) return;
   const data = readUsaBoardData();
@@ -264,6 +274,8 @@ function syncUsaControls() {
   } else {
     client.usaMap.setBoard(null);
   }
+  const viewed = readUsaViewBoardData();
+  client.usaMap.setSampleBoard(viewed && viewed.boardId && viewed.center ? { boardId: viewed.boardId, center: viewed.center } : null);
 }
 
 function destroyUsaMap() {
@@ -322,6 +334,7 @@ function ensureUsaMap() {
       onLocation: (location) => reportUsaLocation(location),
       onDrill: (drill) => reportUsaDrill(drill),
       onNotice: (message) => setUsaStatus(message),
+      onBoardSelect: (boardId) => queueUsaRequest("/htmx/usa-view", { boardId: boardId || "" }),
     });
     client.usaHost = host;
     syncUsaControls();
@@ -507,6 +520,21 @@ document.addEventListener("click", (event) => {
   if (resetBtn) {
     if (client.usaMap) client.usaMap.showCountry();
     else queueUsaRequest("/htmx/usa-reset", {});
+    return;
+  }
+  const viewSampleBtn = target.closest("[data-usa-view-board]");
+  if (viewSampleBtn) {
+    queueUsaRequest("/htmx/usa-view", { boardId: viewSampleBtn.dataset.usaViewBoard || "" });
+    return;
+  }
+  const viewCloseBtn = target.closest("[data-usa-view-close]");
+  if (viewCloseBtn) {
+    queueUsaRequest("/htmx/usa-view", { boardId: "" });
+    return;
+  }
+  const showBoardBtn = target.closest("[data-usa-show-board]");
+  if (showBoardBtn) {
+    client.usaMap?.showBoard(showBoardBtn.dataset.usaShowBoard || "");
     return;
   }
   const openBtn = target.closest("[data-zk-open]");

@@ -59,10 +59,11 @@ function requireFiles(files) {
 }
 
 // --- Shared data and contract -------------------------------------------------
-const sharedFiles = ["contract.json", "regions.json", "places.json"];
+const sharedFiles = ["contract.json", "regions.json", "places.json", "boards.json"];
 const contract = checkJson("components/usa-map/shared/contract.json", "shared contract");
 const regions = checkJson("components/usa-map/shared/regions.json", "shared regions");
 const places = checkJson("components/usa-map/shared/places.json", "shared places");
+const boards = checkJson("components/usa-map/shared/boards.json", "shared sample boards");
 
 if (contract) {
   check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/bright", "contract style URL is OpenFreeMap Bright");
@@ -85,6 +86,24 @@ if (regions) {
 if (places) {
   check(places.places?.length === 18, "places have 18 restaurants/cafés");
   check(new Set((places.places || []).map((p) => p.id)).size === 18, "place ids are unique");
+}
+if (boards && contract && places) {
+  const cell = contract.board?.cellDegrees || 0.0015;
+  const list = boards.boards || [];
+  check(list.length === 6, "sample boards: 6 boards pinned on the map");
+  check(new Set(list.map((b) => b.id)).size === 6, "sample board ids are unique");
+  check(
+    list.every((b) => b.boardId === `b:${Math.floor(b.center.lng / cell)}:${Math.floor(b.center.lat / cell)}`),
+    "each sample board id matches the cell of its center",
+  );
+  check(
+    list.every((b) => (places.places || []).some((p) => p.id === b.placeId)),
+    "each sample board points at a sample restaurant",
+  );
+  check(
+    list.every((b) => (b.posts || []).length >= 2 && b.posts.every((p) => p.text && p.text.length <= contract.board.maxTextLength)),
+    "each sample board has short sample posts",
+  );
 }
 
 function checkParity(dir, label) {
@@ -133,18 +152,21 @@ if (role === "web" || role === "all") {
   ]);
   requireTokens("components/usa-map/web/zk.ts", ["PBKDF2", "AES-GCM", "deriveKey", "sealWithPreparedKey", "openPayloadPromise"]);
   requireTokens("components/usa-map/web/freenet.ts", ["createRelayTransport", "freenetBoardAddress", "publishPost", "fetchBoard"]);
-  requireTokens("components/usa-map/web/map-view.ts", ["createUsaMap", "locateMe", "showCountry", "flyToAddress", "setBoard", "places", "MapLibre", "styleUrl"]);
+  requireTokens("components/usa-map/web/rules.ts", ["sampleBoards", "sampleBoardById", "sampleBoardPosts", "nearestSampleBoard"]);
+  requireTokens("components/usa-map/web/map-view.ts", ["createUsaMap", "locateMe", "showCountry", "flyToAddress", "setBoard", "places", "MapLibre", "styleUrl", "onBoardSelect", "usa-sample-boards", "setSampleBoard", "showBoard"]);
   requireTokens("server/usa-store.js", ["createUsaStore", "publish", "saveMedia", "getMedia", "mergePosts"]);
-  requireTokens("server/index.js", ["/api/usa/freenet/", "/api/usa/media", "applyUsaPost", "/htmx/usa-", "action === \"location\"", "action === \"drill\"", "decodeURIComponent"]);
-  requireTokens("server/render.js", ["usaControlsHtml", "usaSection", "data-usa-locate", "data-zk-open"]);
-  requireTokens("src/state.js", ["createUsaState", "applyUsaLocation", "applyUsaDrill", "resetUsaDrill"]);
-  requireTokens("src/client/main.js", ["createUsaMap", "queueUsaRequest", "reportUsaLocation", "reportUsaDrill", "sealWithPreparedKey", "openPost"]);
+  requireTokens("server/index.js", ["/api/usa/freenet/", "/api/usa/media", "applyUsaPost", "/htmx/usa-", "action === \"location\"", "action === \"drill\"", "action === \"view\"", "decodeURIComponent"]);
+  requireTokens("server/render.js", ["usaControlsHtml", "usaSection", "data-usa-locate", "data-zk-open", "usa-guide", "data-usa-view-board", "data-usa-view-close", "How to add a simple post to this board"]);
+  requireTokens("server/usa-store.js", ["sampleBoards", "sampleBoardPosts"]);
+  requireTokens("src/state.js", ["createUsaState", "applyUsaLocation", "applyUsaDrill", "resetUsaDrill", "applyUsaView"]);
+  requireTokens("src/client/main.js", ["createUsaMap", "queueUsaRequest", "reportUsaLocation", "reportUsaDrill", "sealWithPreparedKey", "openPost", "usa-view", "onBoardSelect", "setSampleBoard"]);
   requireTokens("tests/usa-map-web.test.ts", [
     "USA shared contract and data",
     "default view is the user location",
     "distance and the 150 m board posting radius",
     "zero-knowledge sealing hides the note and media",
     "Freenet relay transport publishes and fetches board state",
+    "sample boards are pinned at their cell",
   ]);
 }
 
@@ -190,10 +212,14 @@ if (role === "android" || role === "all") {
     "searchLocal",
     "initialView",
     "makePostId",
+    "sampleBoardPosts",
+    "nearestSampleBoard",
   ]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaDataLoader.kt`, ["boards.json", "SampleBoard"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMapState.kt`, ["selectSampleBoard", "sampleGuide", "closeSampleBoard"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaZk.kt`, ["PBKDF2WithHmacSHA256", "AES/GCM/NoPadding", "prepareKey", "sealPayloadWithKey", "openPayload", "encryptBytes", "decryptBytes"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaRelay.kt`, ["interface FreenetTransport", "RelayFreenetTransport", "fetchBoard", "publishPost", "uploadMedia", "fetchMedia", "/api/usa/media"]);
-  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`, ["fun FoodienodUsaMap", "MapView", "CircleLayer", "Use my location", "Post to my board", "Open sealed post"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`, ["fun FoodienodUsaMap", "MapView", "CircleLayer", "Use my location", "Post to my board", "Open sealed post", "How to add a simple post to this board", "Show board", "usa-sample-boards"]);
   requireTokens(`${base}/usamap/src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt`, [
     "sharedContractAndDataMatchLeanSeedProofs",
     "defaultViewIsLocationOrUsaFallback",
@@ -201,6 +227,7 @@ if (role === "android" || role === "all") {
     "distanceAndBoardRadiusHoldAtTheBoundary",
     "mergeIsCommutativeIdempotentAndKeepsTheNewestPost",
     "sealedPostFromWebOpensOnAndroidAndBack",
+    "sampleBoardsAreSeededAtTheirCell",
   ]);
 }
 
@@ -225,7 +252,7 @@ if (role === "ios" || role === "all") {
     `${base}/README.md`,
   ]);
   checkParity(`${base}/Sources/FoodienodUsaMapCore/Resources`, "ios resources");
-  requireTokens(`${base}/Package.swift`, ["FoodienodUsaMapCore", "FoodienodUsaMapUI", "https://github.com/bow-swift/bow.git", "exact: \"0.8.0\"", "maplibre-gl-native-distribution"]);
+  requireTokens(`${base}/Package.swift`, ["FoodienodUsaMapCore", "FoodienodUsaMapUI", "https://github.com/bow-swift/bow.git", "exact: \"0.8.0\"", "maplibre-gl-native-distribution", "Resources/boards.json"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRules.swift`, [
     "haversineMeters",
     "canPostToBoard",
@@ -239,10 +266,15 @@ if (role === "ios" || role === "all") {
     "initialView",
     "makePostId",
     "Option<Place>",
+    "sampleBoardPosts",
+    "nearestSampleBoard",
   ]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaData.swift`, ["boards", "sampleBoards"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaZk.swift`, ["PBKDF2-SHA256", "CCKeyDerivationPBKDF", "AES.GCM.seal", "AES.GCM.open", "prepareKey", "encryptBytes", "decryptBytes"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRelay.swift`, ["protocol FreenetTransport", "RelayFreenetTransport", "fetchBoard", "publishPost", "uploadMedia", "fetchMedia", "/api/usa/media"]);
-  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["FoodienodUsaMapScreen", "FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "Open sealed post"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["FoodienodUsaMapScreen", "FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "Open sealed post", "How to add a simple post to this board", "Show board"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapController.swift`, ["selectSampleBoard", "sampleGuide", "closeSampleBoard"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapRepresentable.swift`, ["usa-sample-boards", "usa-sample-view"]);
   const tests = exists(`${base}/Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift`)
     ? read(`${base}/Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift`)
     : "";
@@ -253,6 +285,7 @@ if (role === "ios" || role === "all") {
     "testDistanceAndBoardRadiusHoldAtTheBoundary",
     "testMergeIsCommutativeIdempotentAndKeepsTheNewestPost",
     "testSealedPostFromWebOpensOnIOSAndBack",
+    "testSampleBoardsAreSeededAtTheirCell",
   ]) {
     check(tests.includes(name), `iOS tests contain ${name}`);
   }

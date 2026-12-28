@@ -8,7 +8,12 @@ import FoodienodUsaMapUI
 struct UsaSampleApp: App {
     var body: some Scene {
         WindowGroup {
-            FoodienodUsaMapScreen(relayBaseURL: URL(string: "http://localhost:4173")!)
+            // Set USA_SAMPLE_BOARD=sb-tartine in the launch environment to open
+            // a sample board in the floating panel on launch.
+            FoodienodUsaMapScreen(
+                relayBaseURL: URL(string: "http://localhost:4173")!,
+                initialSampleBoardID: ProcessInfo.processInfo.environment["USA_SAMPLE_BOARD"]
+            )
         }
     }
 }

@@ -8,6 +8,8 @@ import FoodienodUsaMapCore
 private let placesSourceID = "usa-places"
 private let userSourceID = "usa-user"
 private let boardSourceID = "usa-board"
+private let sampleSourceID = "usa-sample-boards"
+private let sampleViewSourceID = "usa-sample-view"
 
 private func mapColor(_ hex: String) -> UIColor {
     var value: UInt64 = 0
@@ -28,6 +30,23 @@ private func placesGeoJSON(_ data: UsaData) -> String {
             "type": "Feature",
             "properties": ["id": place.id, "name": place.name, "category": place.category, "kind": "place"],
             "geometry": ["type": "Point", "coordinates": [place.lng, place.lat]]
+        ])
+    }
+    let root: [String: Any] = ["type": "FeatureCollection", "features": features]
+    guard let data = try? JSONSerialization.data(withJSONObject: root, options: []),
+          let json = String(data: data, encoding: .utf8) else {
+        return "{\"type\":\"FeatureCollection\",\"features\":[]}"
+    }
+    return json
+}
+
+private func sampleBoardsGeoJSON(_ data: UsaData) -> String {
+    var features: [[String: Any]] = []
+    for board in data.sampleBoards {
+        features.append([
+            "type": "Feature",
+            "properties": ["id": board.id, "name": board.name, "kind": "sample-board"],
+            "geometry": ["type": "Point", "coordinates": [board.center.lng, board.center.lat]]
         ])
     }
     let root: [String: Any] = ["type": "FeatureCollection", "features": features]
@@ -108,6 +127,7 @@ struct UsaMapRepresentable: UIViewRepresentable {
         private var placesSource: MLNShapeSource?
         private var userSource: MLNShapeSource?
         private var boardSource: MLNShapeSource?
+        private var sampleViewSource: MLNShapeSource?
         private var lastCameraCommandID = 0
 
         init(controller: UsaMapController) {
@@ -135,6 +155,7 @@ struct UsaMapRepresentable: UIViewRepresentable {
             placesSource = nil
             userSource = nil
             boardSource = nil
+            sampleViewSource = nil
             mapView = nil
         }
 
@@ -142,7 +163,18 @@ struct UsaMapRepresentable: UIViewRepresentable {
             guard placesSource == nil else { return }
             let empty = "{\"type\":\"FeatureCollection\",\"features\":[]}"
             guard let placesShape = shape(from: placesGeoJSON(controller.data)),
+                  let sampleShape = shape(from: sampleBoardsGeoJSON(controller.data)),
                   let emptyShape = shape(from: empty) else { return }
+
+            // Sample boards draw as a teal halo under each orange restaurant pin.
+            let samples = MLNShapeSource(identifier: sampleSourceID, shape: sampleShape, options: nil)
+            style.addSource(samples)
+            let samplesLayer = MLNCircleStyleLayer(identifier: "usa-sample-boards-layer", source: samples)
+            samplesLayer.circleRadius = NSExpression(forConstantValue: NSNumber(value: 16.0))
+            samplesLayer.circleColor = NSExpression(forConstantValue: mapColor("#0d9488"))
+            samplesLayer.circleStrokeWidth = NSExpression(forConstantValue: NSNumber(value: 2.0))
+            samplesLayer.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
+            style.addLayer(samplesLayer)
 
             let places = MLNShapeSource(identifier: placesSourceID, shape: placesShape, options: nil)
             style.addSource(places)
@@ -174,6 +206,17 @@ struct UsaMapRepresentable: UIViewRepresentable {
             style.addLayer(boardLayer)
             boardSource = board
 
+            let sampleView = MLNShapeSource(identifier: sampleViewSourceID, shape: emptyShape, options: nil)
+            style.addSource(sampleView)
+            let sampleViewLayer = MLNCircleStyleLayer(identifier: "usa-sample-view-layer", source: sampleView)
+            sampleViewLayer.circleRadius = NSExpression(forConstantValue: NSNumber(value: 22.0))
+            sampleViewLayer.circleColor = NSExpression(forConstantValue: mapColor("#0d9488"))
+            sampleViewLayer.circleOpacity = NSExpression(forConstantValue: NSNumber(value: 0.22))
+            sampleViewLayer.circleStrokeWidth = NSExpression(forConstantValue: NSNumber(value: 3.0))
+            sampleViewLayer.circleStrokeColor = NSExpression(forConstantValue: mapColor("#0d9488"))
+            style.addLayer(sampleViewLayer)
+            sampleViewSource = sampleView
+
             render()
         }
 
@@ -196,6 +239,12 @@ struct UsaMapRepresentable: UIViewRepresentable {
             let center = controller.boardCenter
             if let boardShape = shape(from: pointGeoJSON(lng: center?.lng, lat: center?.lat, kind: "board")) {
                 boardSource.shape = boardShape
+            }
+            if let sampleViewSource = sampleViewSource {
+                let viewed = controller.viewedSample?.center
+                if let viewedShape = shape(from: pointGeoJSON(lng: viewed?.lng, lat: viewed?.lat, kind: "sample-view")) {
+                    sampleViewSource.shape = viewedShape
+                }
             }
         }
 

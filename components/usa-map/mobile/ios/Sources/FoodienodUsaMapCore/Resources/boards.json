@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "note": "Sample location boards shown as teal pins on the map. Each board belongs to the cell of a sample restaurant; the relay seeds these posts.",
+  "boards": [
+    {
+      "id": "sb-tartine",
+      "name": "Tartine Bakery",
+      "placeId": "pl-tartine",
+      "boardId": "b:-81617:25174",
+      "center": {
+        "lng": -122.42475,
+        "lat": 37.76175
+      },
+      "city": "San Francisco",
+      "state": "CA",
+      "address": "600 Guerrero St, San Francisco, CA",
+      "posts": [
+        {
+          "id": "sb-tartine-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Morning bun and a country loaf before 9 am."
+        },
+        {
+          "id": "sb-tartine-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "The line moves fast after 10 am."
+        },
+        {
+          "id": "sb-tartine-p3",
+          "createdAt": 1797764400000,
+          "author": "Sample neighbor",
+          "text": "Try the lemon cream tart."
+        }
+      ]
+    },
+    {
+      "id": "sb-katz",
+      "name": "Katz's Delicatessen",
+      "placeId": "pl-katz",
+      "boardId": "b:-49325:27148",
+      "center": {
+        "lng": -73.98675,
+        "lat": 40.72275
+      },
+      "city": "New York",
+      "state": "NY",
+      "address": "205 E Houston St, New York, NY",
+      "posts": [
+        {
+          "id": "sb-katz-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Pastrami on rye with mustard. Share the long table."
+        },
+        {
+          "id": "sb-katz-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "Bring cash; the ticket line is shorter at 2 pm."
+        }
+      ]
+    },
+    {
+      "id": "sb-franklin",
+      "name": "Franklin Barbecue",
+      "placeId": "pl-franklin",
+      "boardId": "b:-65154:20180",
+      "center": {
+        "lng": -97.73025,
+        "lat": 30.27075
+      },
+      "city": "Austin",
+      "state": "TX",
+      "address": "900 E 11th St, Austin, TX",
+      "posts": [
+        {
+          "id": "sb-franklin-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Arrive before 9 am if you want brisket."
+        },
+        {
+          "id": "sb-franklin-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "The ribs sell out first on weekends."
+        }
+      ]
+    },
+    {
+      "id": "sb-lou-malnatis",
+      "name": "Lou Malnati's Pizzeria",
+      "placeId": "pl-lou-malnatis",
+      "boardId": "b:-58423:27927",
+      "center": {
+        "lng": -87.63375,
+        "lat": 41.89125
+      },
+      "city": "Chicago",
+      "state": "IL",
+      "address": "439 N Wells St, Chicago, IL",
+      "posts": [
+        {
+          "id": "sb-lou-malnatis-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Deep dish takes 35 minutes, so order before you sit."
+        },
+        {
+          "id": "sb-lou-malnatis-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "The buttercrust is worth the wait."
+        }
+      ]
+    },
+    {
+      "id": "sb-gjelina",
+      "name": "Gjelina",
+      "placeId": "pl-gjelina",
+      "boardId": "b:-78963:22660",
+      "center": {
+        "lng": -118.44375,
+        "lat": 33.99075
+      },
+      "city": "Los Angeles",
+      "state": "CA",
+      "address": "1429 Abbot Kinney Blvd, Los Angeles, CA",
+      "posts": [
+        {
+          "id": "sb-gjelina-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Sit on the patio and order the grilled vegetables."
+        },
+        {
+          "id": "sb-gjelina-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "Reservations open two weeks ahead."
+        }
+      ]
+    },
+    {
+      "id": "sb-canlis",
+      "name": "Canlis",
+      "placeId": "pl-canlis",
+      "boardId": "b:-81565:31761",
+      "center": {
+        "lng": -122.34675,
+        "lat": 47.64225
+      },
+      "city": "Seattle",
+      "state": "WA",
+      "address": "2576 Aurora Ave N, Seattle, WA",
+      "posts": [
+        {
+          "id": "sb-canlis-p1",
+          "createdAt": 1797757200000,
+          "author": "Sample neighbor",
+          "text": "Ask for a window table. The view over Lake Union is the best part."
+        },
+        {
+          "id": "sb-canlis-p2",
+          "createdAt": 1797760800000,
+          "author": "Sample neighbor",
+          "text": "The tasting menu is long, so skip a big lunch."
+        }
+      ]
+    }
+  ]
+}

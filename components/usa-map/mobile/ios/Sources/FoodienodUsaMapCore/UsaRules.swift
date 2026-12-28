@@ -167,6 +167,43 @@ public enum UsaRules {
         places.filter { $0.state == stateCode }
     }
 
+    public static func sampleBoardById(_ id: String, boards: [SampleBoard]) -> SampleBoard? {
+        boards.first { $0.id == id || $0.boardId == id }
+    }
+
+    /// Seed posts of a sample board in board wire shape.
+    public static func sampleBoardPosts(_ board: SampleBoard) -> [BoardPost] {
+        board.posts.map { post in
+            BoardPost(
+                id: post.id,
+                boardId: board.boardId,
+                createdAt: post.createdAt,
+                author: post.author,
+                visibility: .public,
+                kind: .note,
+                text: post.text
+            )
+        }
+    }
+
+    public static func nearestSampleBoard(
+        lng: Double,
+        lat: Double,
+        maxMeters: Double = 80,
+        boards: [SampleBoard]
+    ) -> SampleBoard? {
+        var best: SampleBoard?
+        var bestScore = maxMeters
+        for board in boards {
+            let distance = haversineMeters(LatLng(lng: lng, lat: lat), LatLng(lng: board.center.lng, lat: board.center.lat))
+            if distance <= bestScore {
+                bestScore = distance
+                best = board
+            }
+        }
+        return best
+    }
+
     /// Local place and city search. Street addresses use the online geocoder.
     public static func searchLocal(_ query: String, data: UsaData) -> [PlaceSearchResult] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

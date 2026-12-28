@@ -47,6 +47,8 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
     @Published public var draftMedia: MediaAttachment?
     @Published public var openPassphrase = ""
     @Published public private(set) var opened: [String: UsaOpenedPost] = [:]
+    @Published public private(set) var viewedBoard: SampleBoard?
+    @Published public private(set) var viewedPosts: [BoardPost] = []
     @Published public private(set) var cameraCommand: UsaCameraCommand?
     @Published public private(set) var openingPostId = ""
     @Published public private(set) var posting = false
@@ -95,6 +97,34 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
             return "You are \(meters) m from this board’s center. You can post here."
         }
         return "You are \(meters) m from this board’s center. Posts are allowed within \(Int(contract.board.radiusMeters)) m."
+    }
+
+    /// The sample board in the floating panel; nil when you stand on that board yourself.
+    public var viewedSample: SampleBoard? {
+        guard let board = viewedBoard, board.boardId != boardId else { return nil }
+        return board
+    }
+
+    /// Steps for adding a simple post to the sample board in the panel.
+    public var sampleGuide: String {
+        guard let board = viewedSample else { return "" }
+        let center = board.center
+        let radius = Int(contract.board.radiusMeters)
+        let here: String
+        if let user = userLocation {
+            let meters = Int(UsaRules.haversineMeters(user, LatLng(lng: center.lng, lat: center.lat)).rounded())
+            if UsaRules.canPostToBoard(user: user, boardCenter: LatLng(lng: center.lng, lat: center.lat), radiusMeters: contract.board.radiusMeters) {
+                here = "You are \(meters) m from the center now, so you can post here."
+            } else {
+                here = "You are \(meters) m from the center now. Move inside the cell to post."
+            }
+        } else {
+            here = "Your location is not known yet."
+        }
+        return "1. Your location must be inside this board’s cell: within \(radius) m of \(center.lat), \(center.lng). \(here)\n"
+            + "2. Move your test location. iOS Simulator: xcrun simctl location booted set \(center.lat),\(center.lng). Android emulator: adb emu geo fix \(center.lng) \(center.lat). In a browser: DevTools → Sensors → Location → Other.\n"
+            + "3. Tap “Use my location”. This board becomes your location board.\n"
+            + "4. Choose Note, write one short sentence (up to \(contract.board.maxTextLength) characters), keep Public, and tap “Post to my board”."
     }
 
     public var breadcrumb: String {
@@ -209,6 +239,42 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         onRender?()
     }
 
+    /// Opens a sample board in the floating panel and moves the camera to its cell.
+    public func selectSampleBoard(_ id: String) {
+        guard let board = UsaRules.sampleBoardById(id, boards: data.sampleBoards) else { return }
+        viewedBoard = board
+        viewedPosts = []
+        status = ""
+        results = []
+        let region = optionalOf(UsaRules.stateByCode(board.state, states: data.states))
+        drill = DrillState(level: .address, stateCode: board.state, stateName: region?.name ?? "", city: board.city, address: board.address)
+        notice = "Sample board: \(board.name)."
+        moveCamera(lng: board.center.lng, lat: board.center.lat, zoom: contract.view.locationZoom)
+        let seeds = UsaRules.sampleBoardPosts(board)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let fetched = self.transport.fetchBoard(boardId: board.boardId)
+            let merged: [BoardPost]
+            if let state = self.valueOf(fetched) {
+                merged = UsaRules.mergePosts(seeds, state.posts, self.contract)
+            } else {
+                merged = seeds
+            }
+            DispatchQueue.main.async {
+                if self.viewedBoard?.id == board.id {
+                    self.viewedPosts = UsaRules.postsForBoard(merged, boardId: board.boardId)
+                }
+            }
+        }
+    }
+
+    /// Closes the sample board panel and returns to the location board.
+    public func closeSampleBoard() {
+        viewedBoard = nil
+        viewedPosts = []
+        notice = userLocation != nil ? "Showing your location board." : "Showing the USA."
+    }
+
     public func showCountry() {
         drill = DrillState()
         chosen = nil
@@ -259,8 +325,12 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         )
     }
 
-    /// Map tap: nearest restaurant pin, else the state/city at that point.
+    /// Map tap: nearest sample board, else nearest restaurant pin, else the state/city at that point.
     public func onMapTap(lng: Double, lat: Double) {
+        if let sample = UsaRules.nearestSampleBoard(lng: lng, lat: lat, maxMeters: 60, boards: data.sampleBoards) {
+            selectSampleBoard(sample.id)
+            return
+        }
         if let place = optionalOf(UsaRules.nearestPlace(lng: lng, lat: lat, maxMeters: 300, places: data.places)) {
             selectPlace(place)
             return

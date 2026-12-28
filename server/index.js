@@ -14,6 +14,7 @@ import {
   isZkEnvelope,
   isValidBoardId,
   postKindForMime,
+  sampleBoardById,
   validatePost,
 } from "../components/usa-map/web/rules.ts";
 import {
@@ -25,6 +26,7 @@ import {
   applyMapSpeed,
   applyUsaDrill,
   applyUsaLocation,
+  applyUsaView,
   resetUsaDrill,
   applyLoadedGraph,
   applyMatchesLoaded,
@@ -344,6 +346,8 @@ function sendJson(res, status, data) {
 
 function refreshUsaBoard(state) {
   state.usa.posts = state.usa.boardId ? usaStore.getBoard(state.usa.boardId).posts : [];
+  const viewed = state.usa.viewBoard ? sampleBoardById(state.usa.viewBoard) : null;
+  state.usa.viewedPosts = viewed ? usaStore.getBoard(viewed.boardId).posts : [];
 }
 
 async function readRawBody(req, limit) {
@@ -568,6 +572,8 @@ const server = createServer(async (req, res) => {
         refreshUsaBoard(session.state);
       } else if (action === "drill") {
         applyUsaDrill(session.state, params);
+      } else if (action === "view") {
+        applyUsaView(session.state, params.get("boardId"));
       } else if (action === "reset") {
         resetUsaDrill(session.state);
       } else if (action === "refresh") {

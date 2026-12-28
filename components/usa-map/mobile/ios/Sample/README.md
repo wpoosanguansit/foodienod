@@ -31,3 +31,10 @@ the plain-HTTP local relay; a real app should use HTTPS.
 `NSLocationWhenInUseUsageDescription`. Without `UILaunchScreen` the Simulator
 runs the app letterboxed, and without the location usage string the permission
 prompt does not work.
+
+Set `USA_SAMPLE_BOARD=sb-tartine` in the launch environment to open a sample
+board in the floating panel on launch:
+
+```bash
+SIMCTL_CHILD_USA_SAMPLE_BOARD=sb-tartine xcrun simctl launch booted com.foodienod.usamap.sample
+```

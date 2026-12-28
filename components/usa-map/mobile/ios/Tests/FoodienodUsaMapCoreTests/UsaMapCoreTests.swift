@@ -48,6 +48,26 @@ final class UsaMapCoreTests: XCTestCase {
         XCTAssertEqual(Set(data.places.map { $0.id }).count, 18)
     }
 
+    func testSampleBoardsAreSeededAtTheirCell() throws {
+        let data = try loadData()
+        XCTAssertEqual(data.sampleBoards.count, 6)
+        XCTAssertEqual(Set(data.sampleBoards.map { $0.id }).count, 6)
+        for board in data.sampleBoards {
+            XCTAssertEqual(
+                UsaRules.boardIdFor(lng: board.center.lng, lat: board.center.lat, cellDegrees: data.contract.board.cellDegrees),
+                board.boardId
+            )
+            XCTAssertEqual(UsaRules.sampleBoardById(board.id, boards: data.sampleBoards)?.id, board.id)
+            XCTAssertEqual(
+                UsaRules.nearestSampleBoard(lng: board.center.lng, lat: board.center.lat, maxMeters: 80, boards: data.sampleBoards)?.boardId,
+                board.boardId
+            )
+            XCTAssertGreaterThanOrEqual(board.posts.count, 2)
+            XCTAssertEqual(UsaRules.sampleBoardPosts(board).count, board.posts.count)
+            XCTAssertTrue(UsaRules.sampleBoardPosts(board).allSatisfy { $0.boardId == board.boardId && $0.visibility == .public })
+        }
+    }
+
     func testDefaultViewIsLocationOrUsaFallback() throws {
         let data = try loadData()
         let located = UsaRules.initialView(location: sf, contract: data.contract)

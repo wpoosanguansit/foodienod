@@ -23,6 +23,8 @@ import {
   levelForZoom,
   nearestCity,
   places,
+  sampleBoardById,
+  sampleBoards,
   states,
   stateAt,
   stateByCode,
@@ -49,6 +51,7 @@ export interface UsaMapOptions {
   onLocation?: (location: LatLng) => void;
   onDrill?: (drill: DrillState) => void;
   onNotice?: (message: string) => void;
+  onBoardSelect?: (boardId: string | null) => void;
 }
 
 export interface UsaDrillTarget {
@@ -75,6 +78,8 @@ export interface UsaMapController {
   }): void;
   applyDrill(target: UsaDrillTarget): void;
   setBoard(board: UsaBoardView | null): void;
+  setSampleBoard(board: { boardId: string; center: LatLng } | null): void;
+  showBoard(boardId: string): void;
   setDrill(drill: DrillState): void;
   zoomIn(): void;
   zoomOut(): void;
@@ -88,6 +93,7 @@ export interface UsaMapController {
 const CLICK_PAD_PX = 8;
 const PLACE_LAYERS = ["usa-places-circle", "usa-places-label"];
 const CITY_LAYERS = ["usa-cities-dot", "usa-cities-label"];
+const SAMPLE_BOARD_LAYERS = ["usa-sample-boards-circle", "usa-sample-boards-label"];
 
 function pointCollection(features: Array<Record<string, unknown>>) {
   return { type: "FeatureCollection", features } as unknown as GeoJSON.FeatureCollection;
@@ -104,6 +110,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   let drill: DrillState = emptyDrill();
   let userLocation: LatLng | null = options.location ?? null;
   let board: UsaBoardView | null = null;
+  let sampleBoard: { boardId: string; center: LatLng } | null = null;
   let loaded = false;
   let destroyed = false;
 
@@ -116,10 +123,11 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     maxZoom: cfg.view.maxZoom,
     attributionControl: false,
   });
-  map.addControl(new NavigationControl({ visualizePitch: false, showCompass: false }), "top-right");
+  // The board panel floats on the right, so map controls sit on the left.
+  map.addControl(new NavigationControl({ visualizePitch: false, showCompass: false }), "top-left");
   map.addControl(
     new AttributionControl({ compact: true, customAttribution: cfg.provider.attribution }),
-    "bottom-right",
+    "bottom-left",
   );
 
   const popup = new Popup({ closeButton: true, closeOnClick: true, maxWidth: "280px", offset: 12 });
@@ -128,6 +136,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   container.dataset.usaStates = String(states.length);
   container.dataset.usaCities = String(cities.length);
   container.dataset.usaPlaces = String(places.length);
+  container.dataset.usaSampleBoards = String(sampleBoards.length);
   container.dataset.usaStart = start.source;
 
   function source(id: string): GeoJSONSource | undefined {
@@ -147,6 +156,19 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
         category: place.category,
         city: place.city,
         state: place.state,
+      }),
+    );
+  }
+
+  function sampleBoardFeatures() {
+    return sampleBoards.map((item) =>
+      pointFeature([item.center.lng, item.center.lat], {
+        id: item.id,
+        boardId: item.boardId,
+        name: item.name,
+        placeId: item.placeId,
+        city: item.city,
+        state: item.state,
       }),
     );
   }
@@ -185,6 +207,15 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     container.dataset.usaBoardCenter = board ? `${board.center.lng.toFixed(6)},${board.center.lat.toFixed(6)}` : "";
   }
 
+  function drawSampleBoard(): void {
+    if (!loaded) return;
+    const features = sampleBoard
+      ? [pointFeature([sampleBoard.center.lng, sampleBoard.center.lat], { role: "viewed" })]
+      : [];
+    setData("usa-sample-view", pointCollection(features));
+    container.dataset.usaSampleBoard = sampleBoard?.boardId ?? "";
+  }
+
   function drawPicked(point: LatLng | null): void {
     if (!loaded) return;
     setData("usa-picked", pointCollection(point ? [pointFeature([point.lng, point.lat], { role: "picked" })] : []));
@@ -204,6 +235,15 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     return { ...drill, level, address: level === "address" ? drill.address : "" };
   }
 
+  function selectSampleBoard(id: string, fly = true): void {
+    const found = sampleBoardById(id);
+    if (!found) return;
+    if (fly) {
+      map.flyTo({ center: [found.center.lng, found.center.lat], zoom: cfg.view.locationZoom, duration: 550 });
+    }
+    options.onBoardSelect?.(found.id);
+  }
+
   function openPlacePopup(place: Place): void {
     const el = document.createElement("div");
     el.className = "usa-popup";
@@ -221,6 +261,18 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       flyToAddress({ lng: place.lng, lat: place.lat, address: `${place.address}, ${place.city}, ${place.state}`, stateCode: place.state, city: place.city });
     });
     el.append(title, meta, button);
+    const sample = sampleBoards.find((item) => item.placeId === place.id);
+    if (sample) {
+      const boardButton = document.createElement("button");
+      boardButton.type = "button";
+      boardButton.className = "usa-popup-btn usa-popup-btn--sample";
+      boardButton.textContent = `Open the ${sample.name} sample board`;
+      boardButton.addEventListener("click", () => {
+        popup.remove();
+        selectSampleBoard(sample.id, false);
+      });
+      el.append(boardButton);
+    }
     popup.setLngLat([place.lng, place.lat]).setDOMContent(el).addTo(map);
   }
 
@@ -398,6 +450,33 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       paint: { "text-color": "#1f2a44", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     });
 
+    map.addSource("usa-sample-boards", { type: "geojson", data: pointCollection(sampleBoardFeatures()) });
+    map.addLayer({
+      id: "usa-sample-boards-circle",
+      type: "circle",
+      source: "usa-sample-boards",
+      minzoom: cfg.places.visibleMinZoom,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 6, 10, 9, 16, 13],
+        "circle-color": "#0d9488",
+        "circle-opacity": 0.9,
+      },
+    });
+    map.addLayer({
+      id: "usa-sample-boards-label",
+      type: "symbol",
+      source: "usa-sample-boards",
+      minzoom: 12.2,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11.5,
+        "text-offset": [0, -1.7],
+        "text-anchor": "bottom",
+      },
+      paint: { "text-color": "#0f766e", "text-halo-color": "#ffffff", "text-halo-width": 1.6 },
+    });
+
     map.addSource("usa-places", { type: "geojson", data: pointCollection(placeFeatures()) });
     map.addLayer({
       id: "usa-places-circle",
@@ -452,6 +531,21 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       paint: { "text-color": "#1f2a44" },
     });
 
+    map.addSource("usa-sample-view", { type: "geojson", data: pointCollection([]) });
+    map.addLayer({
+      id: "usa-sample-view-ring",
+      type: "circle",
+      source: "usa-sample-view",
+      paint: {
+        "circle-radius": 20,
+        "circle-color": "#0d9488",
+        "circle-opacity": 0.18,
+        "circle-stroke-color": "#0d9488",
+        "circle-stroke-width": 2.5,
+        "circle-stroke-opacity": 0.9,
+      },
+    });
+
     map.addSource("usa-picked", { type: "geojson", data: pointCollection([]) });
     map.addLayer({
       id: "usa-picked-circle",
@@ -486,6 +580,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     loaded = true;
     drawUser();
     drawBoard();
+    drawSampleBoard();
   }
 
   const onLoad = () => installLayers();
@@ -497,7 +592,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   const onLeave = () => {
     map.getCanvas().style.cursor = "";
   };
-  for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, "usa-boards-circle"]) {
+  for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...SAMPLE_BOARD_LAYERS, "usa-boards-circle"]) {
     map.on("mouseenter", layer, onEnter);
     map.on("mouseleave", layer, onLeave);
   }
@@ -510,6 +605,20 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       [event.point.x + pad, event.point.y + pad],
     ];
     const point = { lng: event.lngLat.lng, lat: event.lngLat.lat };
+
+    // Sample boards open in the floating panel. Below street zoom the teal halo
+    // wraps the restaurant pin; tap the restaurant, then "Open the sample board".
+    if (map.getZoom() >= 11) {
+      const sampleHits = map.queryRenderedFeatures(box, { layers: SAMPLE_BOARD_LAYERS });
+      if (sampleHits.length > 0) {
+        const props = sampleHits[0].properties as Record<string, string>;
+        if (props.id) {
+          popup.remove();
+          selectSampleBoard(props.id, false);
+          return;
+        }
+      }
+    }
 
     const placeHits = map.queryRenderedFeatures(box, { layers: PLACE_LAYERS });
     if (placeHits.length > 0) {
@@ -595,6 +704,15 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       board = next ? { ...next, posts: Array.isArray(next.posts) ? next.posts : [] } : null;
       drawBoard();
     },
+    setSampleBoard(next: { boardId: string; center: LatLng } | null) {
+      sampleBoard = next ? { boardId: next.boardId, center: next.center } : null;
+      drawSampleBoard();
+    },
+    showBoard(boardId: string) {
+      const found = sampleBoardById(boardId);
+      if (!found) return;
+      map.flyTo({ center: [found.center.lng, found.center.lat], zoom: cfg.view.locationZoom, duration: 600 });
+    },
     setDrill(next: DrillState) {
       setDrill(next, false);
     },
@@ -622,7 +740,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       map.off("load", onLoad);
       map.off("click", onClick);
-      for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, "usa-boards-circle"]) {
+      for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...SAMPLE_BOARD_LAYERS, "usa-boards-circle"]) {
         map.off("mouseenter", layer, onEnter);
         map.off("mouseleave", layer, onLeave);
       }

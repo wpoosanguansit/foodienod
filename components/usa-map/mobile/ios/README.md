@@ -14,7 +14,11 @@ public or sealed on the device with a passphrase (zero-knowledge).
   detailed and colorful free OpenFreeMap style. Other OpenFreeMap styles:
   `liberty`, `positron`, `dark`, `fiord`.
 - **UI:** SwiftUI wrapper (`FoodienodUsaMapScreen` / `FoodienodUsaMapView`)
-  around `MLNMapView`.
+  around `MLNMapView`. The map fills the screen; a floating top bar holds the
+  breadcrumb, search, and **Use my location**, zoom buttons sit at the right
+  edge, and a collapsible board panel floats at the bottom. Sample boards open
+  in that panel with their posts and a posting guide; **Sample boards** chips
+  switch between them, and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge; a direct Freenet transport can replace it through the
@@ -35,12 +39,12 @@ Sources/FoodienodUsaMapCore/
   UsaBoardJSON.swift    relay wire format and cleanPost
   UsaZk.swift           PBKDF2-SHA256 + AES-256-GCM sealing/opening
   UsaRelay.swift        FreenetTransport + RelayFreenetTransport
-  Resources/contract.json, regions.json, places.json   copies of components/usa-map/shared
+  Resources/contract.json, regions.json, places.json, boards.json   copies of components/usa-map/shared
 Sources/FoodienodUsaMapUI/                  (iOS only, guarded with #if os(iOS))
   UsaMapController.swift     location, drill, board, composer, sealed posts
   UsaMapRepresentable.swift  MLNMapView with pin, user, and board layers
   UsaMapView.swift           FoodienodUsaMapScreen / FoodienodUsaMapView
-Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   14 unit tests
+Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   15 unit tests
 scripts/static-check.mjs                     board-friendly static checks
 ```
 
@@ -91,8 +95,8 @@ The unit tests cover: shared data and contract, default view (location or USA
 fallback), zoom-to-drill levels, the 150 m posting boundary, board cell
 stability, state/city/restaurant lookup and search, draft validation, 200-post
 board cap, commutative/idempotent merge, cleanPost, board state JSON, zero-
-knowledge sealing and opening, and a sealed post produced by the web core
-opening on iOS.
+knowledge sealing and opening, a sealed post produced by the web core
+opening on iOS, and the six sample boards pinned at their cell centers.
 
 ## Run the sample in the Simulator
 
@@ -116,6 +120,20 @@ Keep `UILaunchScreen` and `NSLocationWhenInUseUsageDescription` in the host
 app's `Info.plist`: without the first the app runs letterboxed, and without the
 second the location prompt cannot be shown.
 
+To open a sample board on launch, set `USA_SAMPLE_BOARD=sb-tartine` in the
+launch environment (for example
+`SIMCTL_CHILD_USA_SAMPLE_BOARD=sb-tartine xcrun simctl launch booted com.foodienod.usamap.sample`),
+or tap **Show board** and a **Sample boards** chip in the app. To post to that
+board, move the Simulator location to the center shown in the guide:
+
+```bash
+xcrun simctl location booted set 37.76175,-122.42475
+```
+
+Then tap **Use my location**, open the panel, write a short note, keep
+**Public**, and tap **Post to my board**. The posting board is still the cell
+of your current location; a sample board only opens in the panel.
+
 ## Notes and limits
 
 - OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
@@ -126,7 +144,11 @@ second the location prompt cannot be shown.
 - Zero-knowledge sealing hides the note and media from the relay. It does not
   prove who wrote the post, and it does not hide that a post exists or which
   cell it belongs to.
-- The package builds for the iOS Simulator and the 14 core tests pass there.
+- The package builds for the iOS Simulator and the 15 core tests pass there.
   The SwiftUI screen ran in the iPhone 15 Simulator (iOS 17.0) via `Sample/`:
   Bright tiles, San Francisco location, board `b:-81613:25183`, and the 11
   relay posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).
+  After P-068 the map fills the screen with a floating board panel; launched
+  with `USA_SAMPLE_BOARD=sb-tartine`, the panel showed the Tartine Bakery
+  sample board (`b:-81617:25174`, 3 posts) and its posting guide (see
+  `doc/verification.md` section 47).

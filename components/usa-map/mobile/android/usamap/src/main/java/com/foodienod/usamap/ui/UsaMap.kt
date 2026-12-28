@@ -12,6 +12,8 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,9 +72,12 @@ import org.maplibre.geojson.FeatureCollection
 private const val PLACES_SOURCE_ID = "usa-places"
 private const val USER_SOURCE_ID = "usa-user"
 private const val BOARD_SOURCE_ID = "usa-board"
+private const val SAMPLE_SOURCE_ID = "usa-sample-boards"
+private const val SAMPLE_VIEW_SOURCE_ID = "usa-sample-view"
 private const val PLACES_COLOR = "#c2410c"
 private const val USER_COLOR = "#2563eb"
 private const val BOARD_COLOR = "#16a34a"
+private const val SAMPLE_COLOR = "#0d9488"
 
 private object UsaMapLibreInitializer {
     private var initialized = false
@@ -111,6 +116,19 @@ private fun placesGeoJson(data: UsaData): String {
     return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
 }
 
+private fun sampleBoardsGeoJson(data: UsaData): String {
+    val features = JSONArray()
+    for (board in data.sampleBoards) {
+        features.put(
+            JSONObject()
+                .put("type", "Feature")
+                .put("properties", JSONObject().put("id", board.id).put("name", board.name).put("kind", "sample-board"))
+                .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(board.center.lng).put(board.center.lat))),
+        )
+    }
+    return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+}
+
 private fun pointGeoJson(lng: Double?, lat: Double?, kind: String): String {
     val features = JSONArray()
     if (lng != null && lat != null) {
@@ -129,6 +147,16 @@ private fun pointGeoJson(lng: Double?, lat: Double?, kind: String): String {
 
 private fun addUsaLayers(style: Style, data: UsaData) {
     val empty = FeatureCollection.fromJson("{\"type\":\"FeatureCollection\",\"features\":[]}")
+    // Sample boards draw as a teal halo under each orange restaurant pin.
+    style.addSource(GeoJsonSource(SAMPLE_SOURCE_ID, FeatureCollection.fromJson(sampleBoardsGeoJson(data))))
+    val sampleLayer = CircleLayer("usa-sample-boards-layer", SAMPLE_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.circleRadius(16f),
+            PropertyFactory.circleColor(SAMPLE_COLOR),
+            PropertyFactory.circleStrokeWidth(2f),
+            PropertyFactory.circleStrokeColor("#ffffff"),
+        )
+    style.addLayer(sampleLayer)
     style.addSource(GeoJsonSource(PLACES_SOURCE_ID, FeatureCollection.fromJson(placesGeoJson(data))))
     val placesLayer = CircleLayer("usa-places-layer", PLACES_SOURCE_ID)
         .withProperties(
@@ -158,6 +186,17 @@ private fun addUsaLayers(style: Style, data: UsaData) {
             PropertyFactory.circleStrokeColor("#ffffff"),
         )
     style.addLayer(boardLayer)
+
+    style.addSource(GeoJsonSource(SAMPLE_VIEW_SOURCE_ID, empty))
+    val sampleViewLayer = CircleLayer("usa-sample-view-layer", SAMPLE_VIEW_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.circleRadius(22f),
+            PropertyFactory.circleColor(SAMPLE_COLOR),
+            PropertyFactory.circleOpacity(0.22f),
+            PropertyFactory.circleStrokeWidth(3f),
+            PropertyFactory.circleStrokeColor(SAMPLE_COLOR),
+        )
+    style.addLayer(sampleViewLayer)
 }
 
 /** Ready-to-use USA map with current location, drill-down, restaurant pins, and boards. */
@@ -380,7 +419,7 @@ fun FoodienodUsaMap(
     }
 
     // Draw the user marker and the current board cell marker.
-    LaunchedEffect(style, state.userLocation, state.boardCenter) {
+    LaunchedEffect(style, state.userLocation, state.boardCenter, state.viewedBoard?.id) {
         val loaded = style ?: return@LaunchedEffect
         val user = state.userLocation
         loaded.getSourceAs<GeoJsonSource>(USER_SOURCE_ID)
@@ -388,6 +427,9 @@ fun FoodienodUsaMap(
         val center = state.boardCenter
         loaded.getSourceAs<GeoJsonSource>(BOARD_SOURCE_ID)
             ?.setGeoJson(FeatureCollection.fromJson(pointGeoJson(center?.lng, center?.lat, "board")))
+        val viewed = state.viewedSample?.center
+        loaded.getSourceAs<GeoJsonSource>(SAMPLE_VIEW_SOURCE_ID)
+            ?.setGeoJson(FeatureCollection.fromJson(pointGeoJson(viewed?.lng, viewed?.lat, "sample-view")))
     }
 
     // Apply camera commands: location, USA reset, search results, addresses.
@@ -399,77 +441,153 @@ fun FoodienodUsaMap(
         )
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(state.breadcrumb, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { state.showCountry() }) { Text("USA") }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = { state.query = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text("Restaurant, city, or address") },
-            )
-            Button(onClick = { state.runSearch() }) { Text("Search") }
-        }
-        if (state.results.isNotEmpty()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                for (result in state.results.take(4)) {
-                    Button(onClick = { state.selectResult(result) }, modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-                        Text("Show this address: ${result.label}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-            Button(
-                onClick = {
-                    if (hasLocationPermission()) requestFreshLocation()
-                    else permissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-                    )
-                },
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-            ) { Text("Use my location") }
-            Column(
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Button(onClick = {
-                    map?.animateCamera(
-                        CameraUpdateFactory.zoomIn(),
-                        250,
-                    )
-                }) { Text("+") }
-                Button(onClick = {
-                    map?.animateCamera(
-                        CameraUpdateFactory.zoomOut(),
-                        250,
-                    )
-                }) { Text("−") }
-            }
-        }
+    var panelOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.viewedBoard?.id) {
+        if (state.viewedBoard != null) panelOpen = true
+    }
+
+    // Full-screen map; the top bar and the board panel float over it.
+    Box(modifier = modifier.fillMaxSize()) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .heightIn(max = 340.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(8.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xF2FFFFFF), RoundedCornerShape(16.dp))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(state.breadcrumb, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    Button(onClick = { state.showCountry() }) { Text("USA") }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = { state.query = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("Restaurant, city, or address") },
+                    )
+                    Button(onClick = { state.runSearch() }) { Text("Search") }
+                }
+                if (state.results.isNotEmpty()) {
+                    for (result in state.results.take(4)) {
+                        Button(onClick = { state.selectResult(result) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Show this address: ${result.label}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (hasLocationPermission()) requestFreshLocation()
+                        else permissionLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                        )
+                    },
+                ) { Text("Use my location") }
+            }
+        }
+
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 230.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Button(onClick = { map?.animateCamera(CameraUpdateFactory.zoomIn(), 250) }) { Text("+") }
+            Button(onClick = { map?.animateCamera(CameraUpdateFactory.zoomOut(), 250) }) { Text("−") }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(8.dp)
+                .background(Color(0xF5FFFFFF), RoundedCornerShape(18.dp))
+                .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(state.notice, style = MaterialTheme.typography.bodySmall)
-
+            val sample = state.viewedSample
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        sample != null -> "${sample.name} board · ${state.viewedPosts.size} posts"
+                        state.boardId.isNotEmpty() -> "Your location board · ${state.posts.size} posts"
+                        else -> "USA map"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Button(onClick = { panelOpen = !panelOpen }) { Text(if (panelOpen) "Hide board" else "Show board") }
+            }
+            Text(
+                state.notice.ifEmpty { "Tap a teal sample board on the map, or a sample chip in the board panel." },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+            )
+            if (panelOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 330.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Sample boards", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (item in data.sampleBoards) {
+                            Button(onClick = { state.selectSampleBoard(item.id) }) {
+                                Text(item.name + if (sample?.id == item.id) " ✓" else "", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (sample != null) {
+                        Text(
+                            "${sample.name} board — ${sample.address} · ${sample.boardId}",
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFF0FDFA), RoundedCornerShape(12.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "How to add a simple post to this board",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF115E59),
+                            )
+                            Text(state.sampleGuide, style = MaterialTheme.typography.bodySmall, color = Color(0xFF134E4A))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = { state.closeSampleBoard() }) { Text("Back to my board") }
+                            Button(onClick = { state.moveCamera(sample.center.lng, sample.center.lat, data.contract.view.locationZoom) }) {
+                                Text("Show on map")
+                            }
+                        }
+                        for (post in state.viewedPosts) {
+                            PostCard(post = post, state = state)
+                        }
+                    } else {
             if (state.boardId.isNotEmpty()) {
                 Text("Your location board: ${state.boardId}", fontWeight = FontWeight.SemiBold)
                 Text(
@@ -569,6 +687,9 @@ fun FoodienodUsaMap(
             }
             if (state.status.isNotEmpty()) {
                 Text(state.status, style = MaterialTheme.typography.bodySmall)
+            }
+                    }
+                }
             }
         }
     }

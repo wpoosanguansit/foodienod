@@ -11,18 +11,35 @@ The same rules and data run on three platforms:
 
 | Platform | Folder | Stack | Tests |
 | --- | --- | --- | --- |
-| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (16), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
-| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (13), sample APK |
-| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (14), Simulator build |
+| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (17), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
+| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (14), sample APK |
+| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (15), Simulator build |
 | Proofs | `../../proofs/UsaMap.lean`, `UsaSeedData.lean` | Lean 4 (51 + 20 = 71 theorems) | `npm run proof` |
 
 ---
 
 ## 1. What the component does
 
+- **Layout:** the map fills the screen (on web, the viewport below the app
+  header and tabs; on phones, the whole screen). The board panel floats over
+  the map: a card on the right on wide screens, a bottom sheet on narrow
+  screens, and a collapsible bottom card on Android and iOS.
 - **Default view:** the user's current location at zoom 16. If location is
   unavailable or not allowed, the USA overview at zoom 3.2 (center
   -98.5795, 39.8283). Controls: **Use my location**, **+**, **−**, **USA**.
+- **Sample boards:** six sample boards (`shared/boards.json`) sit at sample
+  restaurants (Tartine Bakery, Katz's Delicatessen, Franklin Barbecue, Lou
+  Malnati's Pizzeria, Gjelina, Canlis) and draw as teal rings under the orange
+  restaurant pins. Click a sample board pin at street zoom, use "Open the
+  sample board" in the restaurant popup at lower zoom, or pick one of the six
+  sample chips in the panel. The panel then shows that board's posts and the
+  steps **How to add a simple post to this board**: move the test location to
+  the cell center (browser DevTools Sensors, `adb emu geo fix`, or
+  `xcrun simctl location booted set`), press **Use my location**, write a short
+  note, keep **Public**, and press **Post to my board**. Opening a sample board
+  never moves the posting board: only the current-location cell can receive
+  posts. The relay seeds the sample posts once, so a post added while standing
+  there stays on the same board.
 - **Drill-down:** country → state → city → address. Zoom thresholds are
   `5 / 10 / 15` (`contract.drill.levelMinZoom`). Tapping a restaurant pin or
   searching a restaurant, city, or street address drills to the address and
@@ -65,12 +82,13 @@ Everything platform-specific reads these three files from `shared/`:
 | `contract.json` | Provider URLs, view zooms, drill thresholds, board limits, visibility modes, ZK parameters, Freenet settings |
 | `regions.json` | 51 state/DC boxes (code, name, centroid, bounds) and 80 cities |
 | `places.json` | 18 restaurant/café pins |
+| `boards.json` | 6 sample boards (name, place, cell id and center, 2–3 sample note posts) |
 
 Copies live at `mobile/android/usamap/src/main/assets/usa/`,
 `mobile/android/usamap/src/test/resources/usa/`, and
 `mobile/ios/Sources/FoodienodUsaMapCore/Resources/`. `scripts/usa-map-pi-check.mjs`
 fails if any copy differs from `shared/`. When you change `shared/`, copy the
-three files to those folders and rerun `npm run proof` (the generated seed
+four files to those folders and rerun `npm run proof` (the generated seed
 proofs read `shared/`).
 
 Key contract values:
@@ -114,9 +132,9 @@ Vite). The browser needs WebGL2 for MapLibre; if WebGL2 is missing,
 ### 3.2 Files to copy
 
 ```text
-components/usa-map/shared/        contract.json, regions.json, places.json
+components/usa-map/shared/        contract.json, regions.json, places.json, boards.json
 components/usa-map/web/           rules.ts, zk.ts, freenet.ts, geo-runtime.ts, map-view.ts
-assets/usa-map.css                styles for the canvas, controls, board, composer
+assets/usa-map.css                styles for the full-screen canvas, floating panel, board, composer
 ```
 
 Server files (if you reuse the Foodienod relay and htmx pattern):
@@ -186,6 +204,7 @@ noted):
 | `/htmx/usa-drill` | `level`, `stateCode`, `city`, `address` | Updates the breadcrumb; returns controls |
 | `/htmx/usa-reset` | — | Back to the USA overview; returns controls |
 | `/htmx/usa-refresh` | — | Re-reads the board from the relay; returns controls |
+| `/htmx/usa-view` | `boardId` (a sample board id, or empty to close) | Opens a sample board in the floating panel with its posts and posting guide; never changes the posting board |
 | `/htmx/usa-post` | `kind` (`note`/`snapshot`/`video`), `text`, `visibility` (`public`/`zk`), `lng`, `lat`, `payload` (sealed envelope JSON or empty), `media` (`{id,mime,size}` JSON for public media or empty) | Validates, stores, merges, and returns controls with status text |
 
 The client (`src/client/main.js`) serialises its htmx swaps with
@@ -396,7 +415,7 @@ board, not a peer-to-peer Freenet board.
 From the repo root:
 
 ```bash
-npm run check                 # node --test: 59 tests (incl. 16 USA web tests)
+npm run check                 # node --test: 60 tests (incl. 17 USA web tests)
 npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
 npm run build                 # proof gate, then Vite build
 
@@ -438,11 +457,12 @@ node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
 Xcode 27.3):
 
-- `npm run check`: 59/59 tests pass (16 USA web tests: contract/data parity
+- `npm run check`: 60/60 tests pass (17 USA web tests: contract/data parity
   with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
   cell ids, state/city/place lookup, draft validation, 200-post cap, merge
   laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
-  render).
+  render, sample boards pinned at their cell, relay seeding, and the sample
+  panel guide).
 - `npm run proof`: 444 theorems mapped, no warnings or proof escapes.
 - `npm run build`: exit 0 (Lean gate, then Vite in about 170 ms; Vite's usual
   chunk-size and htmx `eval` warnings).
@@ -452,21 +472,33 @@ Xcode 27.3):
   to the address, public note posts and renders, sealed note hides plaintext,
   opens with the passphrase, relay keeps both posts, zero console errors.
   Run against a local server; it does not test media upload in the browser.
-- Android: `:usamap:testDebugUnitTest` 13/13 pass; `:sample:assembleDebug`
+- Android: `:usamap:testDebugUnitTest` 14/14 pass; `:sample:assembleDebug`
   builds a debug APK. The sample ran on the `Pixel_7_Pro_API_34` emulator: the
   Bright map opens at San Francisco, board `b:-81613:25183`, 69 m notice, and
-  11 relay posts load.
-- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 14/14 core tests;
+  11 relay posts load. After P-068 the map fills the screen, the board panel
+  floats at the bottom (collapsed until **Show board**), and the "Tartine
+  Bakery" sample chip opens the sample board with its guide.
+- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 15/15 core tests;
   `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
   with no warnings in the component files. The sample in `mobile/ios/Sample/`
   ran in the iPhone 15 Simulator full screen: Bright map at San Francisco,
-  board `b:-81613:25183`, 69 m notice, and 11 relay posts load.
+  board `b:-81613:25183`, 69 m notice, and 11 relay posts load. After P-068
+  the map fills the screen with a floating top bar and collapsible bottom
+  panel; launched with `USA_SAMPLE_BOARD=sb-tartine`, the panel shows the
+  Tartine Bakery sample board, its chips, and the posting guide.
 - Pi boards (Tailscale SSH, plain Node check script): pi03 web 103/0 and proofs
   50/0; pi05 android 97/0; pi10 ios 83/0. See `doc/usa-map-pi-boards.md`.
 - Not checked: real Freenet node transport, Safari/Firefox, live device GPS,
   posting and sealed-post opening through the mobile UIs, the mobile media
-  picker, media upload through the browser UI, and moderation/abuse paths (out
-  of scope).
+  picker, media upload through the browser UI, tapping a sample board pin
+  directly on the mobile maps (opened through the panel chips instead), and
+  moderation/abuse paths (out of scope).
+- P-068 (2026-12-28): web `npm run check` 60/60, CDP flow passed with zero
+  console errors (full-screen map, floating panel, six sample boards, sample
+  panel guide, highlight, posting board unchanged), screenshots reviewed;
+  Android 14/14 tests and emulator screenshots; iOS 15/15 tests and Simulator
+  screenshot; Pi check 336/0 and static checks passed. See `doc/verification.md`
+  section 47.
 
 ---
 

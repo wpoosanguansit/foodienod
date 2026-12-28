@@ -12,7 +12,7 @@ either public or sealed on the device with a passphrase (zero-knowledge).
   (`https://tiles.openfreemap.org/styles/bright`), the most detailed and colorful
   free OpenFreeMap style. Other OpenFreeMap styles: `liberty`, `positron`,
   `dark`, `fiord`.
-- **UI:** Jetpack Compose wrapper around `MapView`.
+- **UI:** Jetpack Compose wrapper around `MapView`. The map fills the screen; a floating top bar holds the breadcrumb, search, and **Use my location**, zoom buttons sit at the right edge, and a collapsible board panel floats at the bottom. Sample boards open in that panel with their posts and a posting guide; **Sample boards** chips switch between them, and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge and keeps board state with a commutative merge and
@@ -30,7 +30,7 @@ settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew
 usamap/
   build.gradle.kts
   src/main/AndroidManifest.xml                 INTERNET + location permissions
-  src/main/assets/usa/contract.json, regions.json, places.json   copies of components/usa-map/shared
+  src/main/assets/usa/contract.json, regions.json, places.json, boards.json   copies of components/usa-map/shared
   src/main/java/com/foodienod/usamap/core/
     UsaModels.kt        contract, states, cities, places, posts, envelopes
     UsaRules.kt         pure rules mirroring proofs/UsaMap.lean and web/rules.ts
@@ -41,7 +41,7 @@ usamap/
   src/main/java/com/foodienod/usamap/ui/
     UsaMapState.kt      Compose state, board actions, composer
     UsaMap.kt           FoodienodUsaMap composable (MapLibre + panels)
-  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   13 unit tests
+  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   14 unit tests
   src/test/resources/usa/...                   copies of components/usa-map/shared
 sample/
   build.gradle.kts, src/main/java/com/foodienod/usamap/sample/MainActivity.kt
@@ -84,7 +84,8 @@ The unit tests cover: shared data and contract, default view (location or USA
 fallback), zoom-to-drill levels, the 150 m posting boundary, board cell
 stability, state/city/restaurant lookup and search, draft validation, 200-post
 board cap, commutative/idempotent merge, cleanPost, zero-knowledge sealing and
-opening, and a sealed post produced by the web core opening on Android.
+opening, a sealed post produced by the web core opening on Android, and the six
+sample boards pinned at their cell centers.
 
 ## Run the sample on an emulator
 
@@ -107,6 +108,18 @@ emulator GPS fix arrives even when the network provider stays silent. A board
 is not loaded when the relay is unreachable; the map, pins, and search still
 work from the bundled data.
 
+To try a sample board, open the panel (**Show board**), tap a **Sample boards**
+chip (for example **Tartine Bakery**), read the **How to add a simple post to
+this board** steps, then set the location to the board center it shows:
+
+```bash
+adb emu geo fix -122.42475 37.76175
+```
+
+Tap **Use my location**, open the panel again, write a short note, keep
+**Public**, and tap **Post to my board**. The posting board is still the cell
+of your current location; a sample board only opens in the panel.
+
 ## Notes and limits
 
 - OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
@@ -124,3 +137,6 @@ work from the bundled data.
   2.5.0). The sample app ran on the `Pixel_7_Pro_API_34` emulator: Bright
   tiles, San Francisco location, board `b:-81613:25183`, and the 11 relay
   posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).
+  After P-068 the map fills the screen with a floating board panel, and the
+  Tartine Bakery sample chip showed the sample board (`b:-81617:25174`, 3
+  posts) and its posting guide (see `doc/verification.md` section 47).

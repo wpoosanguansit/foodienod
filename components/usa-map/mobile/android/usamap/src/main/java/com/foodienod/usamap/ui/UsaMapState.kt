@@ -14,6 +14,7 @@ import com.foodienod.usamap.core.MediaRef
 import com.foodienod.usamap.core.Place
 import com.foodienod.usamap.core.PlaceSearchResult
 import com.foodienod.usamap.core.PostDraft
+import com.foodienod.usamap.core.SampleBoard
 import com.foodienod.usamap.core.PostKind
 import com.foodienod.usamap.core.PostVisibility
 import com.foodienod.usamap.core.UsaContract
@@ -74,6 +75,10 @@ class UsaMapState(
     var openPassphrase by mutableStateOf("")
     var opened by mutableStateOf<Map<String, OpenedPost>>(emptyMap())
         private set
+    var viewedBoard by mutableStateOf<SampleBoard?>(null)
+        private set
+    var viewedPosts by mutableStateOf<List<BoardPost>>(emptyList())
+        private set
     var cameraCommand by mutableStateOf<CameraCommand?>(null)
         private set
     var openingPostId by mutableStateOf("")
@@ -99,6 +104,30 @@ class UsaMapState(
             } else {
                 "You are $meters m from this board’s center. Posts are allowed within ${contract.board.radiusMeters.toInt()} m."
             }
+        }
+
+    /** The sample board in the floating panel; null when you are on that board yourself. */
+    val viewedSample: SampleBoard?
+        get() = viewedBoard?.takeIf { it.boardId != boardId }
+
+    /** Steps for adding a simple post to the sample board in the panel. */
+    val sampleGuide: String
+        get() {
+            val board = viewedSample ?: return ""
+            val center = board.center
+            val radius = contract.board.radiusMeters.toInt()
+            val here = userLocation?.let { user ->
+                val meters = Math.round(UsaRules.haversineMeters(user, center))
+                if (UsaRules.canPostToBoard(user, center, contract.board.radiusMeters)) {
+                    "You are $meters m from the center now, so you can post here."
+                } else {
+                    "You are $meters m from the center now. Move inside the cell to post."
+                }
+            } ?: "Your location is not known yet."
+            return "1. Your location must be inside this board’s cell: within $radius m of ${center.lat}, ${center.lng}. $here\n" +
+                "2. Move your test location. Android emulator: adb emu geo fix ${center.lng} ${center.lat}. iOS Simulator: xcrun simctl location booted set ${center.lat},${center.lng}. In a browser: DevTools → Sensors → Location → Other.\n" +
+                "3. Tap “Use my location”. This board becomes your location board.\n" +
+                "4. Choose Note, write one short sentence (up to ${contract.board.maxTextLength} characters), keep Public, and tap “Post to my board”."
         }
 
     val breadcrumb: String
@@ -165,6 +194,32 @@ class UsaMapState(
         }
     }
 
+    /** Opens a sample board in the floating panel and moves the camera to its cell. */
+    fun selectSampleBoard(id: String) {
+        val board = UsaRules.sampleBoardById(id, data.sampleBoards) ?: return
+        viewedBoard = board
+        viewedPosts = emptyList()
+        status = ""
+        results = emptyList()
+        val region = UsaRules.stateByCode(board.state, data.states)
+        drill = DrillState(DrillLevel.ADDRESS, board.state, region?.name ?: "", board.city, board.address)
+        notice = "Sample board: ${board.name}."
+        moveCamera(board.center.lng, board.center.lat, contract.view.locationZoom)
+        scope.launch {
+            val fetched = withContext(Dispatchers.IO) { transport.fetchBoard(board.boardId) }
+            val seeded = UsaRules.sampleBoardPosts(board)
+            val posts = fetched.fold({ seeded }, { boardState -> UsaRules.mergePosts(seeded, boardState.posts, contract) })
+            if (viewedBoard?.id == board.id) viewedPosts = UsaRules.postsForBoard(posts, board.boardId)
+        }
+    }
+
+    /** Closes the sample board panel and returns to the location board. */
+    fun closeSampleBoard() {
+        viewedBoard = null
+        viewedPosts = emptyList()
+        notice = if (userLocation != null) "Showing your location board." else "Showing the USA."
+    }
+
     fun runSearch() {
         results = UsaRules.searchLocal(query, data)
         status = if (results.isEmpty()) "No match. Try a restaurant, city, or neighborhood name." else ""
@@ -202,8 +257,13 @@ class UsaMapState(
         )
     }
 
-    /** Map tap: nearest restaurant pin, else the state/city at that point. */
+    /** Map tap: nearest sample board, else nearest restaurant pin, else the state/city at that point. */
     fun onMapTap(lng: Double, lat: Double) {
+        val sample = UsaRules.nearestSampleBoard(lng, lat, 60.0, data.sampleBoards)
+        if (sample != null) {
+            selectSampleBoard(sample.id)
+            return
+        }
         val place = UsaRules.nearestPlace(lng, lat, 300.0, data.places)
         if (place != null) {
             selectPlace(place)

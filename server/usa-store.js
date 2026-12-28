@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { contract, mergePosts } from "../components/usa-map/web/rules.ts";
+import { contract, mergePosts, sampleBoards, sampleBoardPosts } from "../components/usa-map/web/rules.ts";
 
 export function createUsaStore({ dir }) {
   const mediaDir = join(dir, "media");
@@ -28,6 +28,19 @@ export function createUsaStore({ dir }) {
   const persistBoards = () => writeFileSync(boardsFile, JSON.stringify(boards));
   const persistMedia = () => writeFileSync(mediaIndexFile, JSON.stringify(mediaIndex));
   const transport = contract.freenet.contractKey ? "freenet-relay" : "local-mirror";
+
+  // Seed the sample boards once. mergePosts is idempotent, so a restart keeps
+  // the seed posts and any posts people added on top of them.
+  let seeded = false;
+  for (const sample of sampleBoards) {
+    const current = Array.isArray(boards[sample.boardId]) ? boards[sample.boardId] : [];
+    const merged = mergePosts(current, sampleBoardPosts(sample), contract);
+    if (JSON.stringify(merged) !== JSON.stringify(current)) {
+      boards[sample.boardId] = merged;
+      seeded = true;
+    }
+  }
+  if (seeded && Object.keys(boards).length > 0) persistBoards();
 
   return {
     transport,

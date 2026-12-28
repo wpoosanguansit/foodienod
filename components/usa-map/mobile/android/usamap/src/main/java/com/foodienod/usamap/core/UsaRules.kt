@@ -133,6 +133,36 @@ object UsaRules {
         return if (bestScore <= maxMeters) found else null
     }
 
+    fun sampleBoardById(id: String, boards: List<SampleBoard>): SampleBoard? =
+        boards.firstOrNull { it.id == id || it.boardId == id }
+
+    /** Seed posts of a sample board in board wire shape. */
+    fun sampleBoardPosts(board: SampleBoard): List<BoardPost> =
+        board.posts.map { post ->
+            BoardPost(
+                id = post.id,
+                boardId = board.boardId,
+                createdAt = post.createdAt,
+                author = post.author,
+                visibility = PostVisibility.PUBLIC,
+                kind = PostKind.NOTE,
+                text = post.text,
+            )
+        }
+
+    fun nearestSampleBoard(lng: Double, lat: Double, maxMeters: Double, boards: List<SampleBoard>): SampleBoard? {
+        var best: SampleBoard? = null
+        var bestScore = maxMeters
+        for (board in boards) {
+            val distance = haversineMeters(LatLng(lng, lat), board.center)
+            if (distance <= bestScore) {
+                bestScore = distance
+                best = board
+            }
+        }
+        return best
+    }
+
     fun nearestPlace(lng: Double, lat: Double, maxMeters: Double, places: List<Place>): Place? {
         var best: Place? = null
         var bestScore = maxMeters

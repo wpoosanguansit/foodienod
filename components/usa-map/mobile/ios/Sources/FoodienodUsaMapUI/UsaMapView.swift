@@ -9,10 +9,15 @@ import FoodienodUsaMapCore
 public struct FoodienodUsaMapScreen: View {
     private let loaded: Either<UsaError, UsaData>
     private let relayBaseURL: URL
+    private let initialSampleBoardID: String?
 
-    public init(relayBaseURL: URL = URL(string: "http://127.0.0.1:4173")!) {
+    public init(
+        relayBaseURL: URL = URL(string: "http://127.0.0.1:4173")!,
+        initialSampleBoardID: String? = nil
+    ) {
         loaded = UsaResources.load()
         self.relayBaseURL = relayBaseURL
+        self.initialSampleBoardID = initialSampleBoardID
     }
 
     public var body: some View {
@@ -22,33 +27,57 @@ public struct FoodienodUsaMapScreen: View {
                     .padding()
             )
         }, { data in
-            AnyView(FoodienodUsaMapView(data: data, relayBaseURL: relayBaseURL))
+            AnyView(
+                FoodienodUsaMapView(
+                    data: data,
+                    relayBaseURL: relayBaseURL,
+                    initialSampleBoardID: initialSampleBoardID
+                )
+            )
         })
     }
 }
 
-/// iOS 15+ SwiftUI USA map: current location first, drill-down to addresses,
-/// restaurant pins, location boards, and a public or sealed composer.
+/// iOS 15+ SwiftUI USA map: full-screen map with a floating board panel,
+/// drill-down to addresses, sample boards, and a public or sealed composer.
 public struct FoodienodUsaMapView: View {
     @StateObject private var controller: UsaMapController
     @State private var showMediaPicker = false
+    @State private var panelOpen = false
+    private let initialSampleBoardID: String?
 
-    public init(data: UsaData, relayBaseURL: URL = URL(string: "http://127.0.0.1:4173")!) {
+    public init(
+        data: UsaData,
+        relayBaseURL: URL = URL(string: "http://127.0.0.1:4173")!,
+        initialSampleBoardID: String? = nil
+    ) {
         _controller = StateObject(wrappedValue: UsaMapController(data: data, relayBaseURL: relayBaseURL))
+        self.initialSampleBoardID = initialSampleBoardID
     }
 
     public var body: some View {
-        VStack(spacing: 4) {
-            header
-            searchBar
-            if !controller.results.isEmpty {
-                resultsList
+        ZStack {
+            UsaMapRepresentable(controller: controller)
+                .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 6) {
+                topBar
+                if !controller.results.isEmpty {
+                    resultsList
+                }
+                Spacer()
+                boardPanel
             }
-            mapArea
-            boardPanel
+            .padding(8)
+            zoomControls
         }
         .onAppear {
             controller.requestCurrentLocation()
+            if let sampleID = initialSampleBoardID {
+                controller.selectSampleBoard(sampleID)
+            }
+        }
+        .onChange(of: controller.viewedBoard?.id) { newValue in
+            if newValue != nil { panelOpen = true }
         }
         .sheet(isPresented: $showMediaPicker) {
             UsaMediaPicker { data, mime in
@@ -57,36 +86,41 @@ public struct FoodienodUsaMapView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text(controller.breadcrumb)
-                .font(.caption)
-                .lineLimit(2)
-            Spacer()
-            Button("USA") {
-                controller.showCountry()
+    /// Floating top bar: breadcrumb, location button, and search.
+    private var topBar: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Text(controller.breadcrumb)
+                    .font(.caption)
+                    .lineLimit(2)
+                Spacer()
+                Button("USA") {
+                    controller.showCountry()
+                }
+                .font(.caption.weight(.semibold))
+                Button("Use my location") {
+                    controller.requestCurrentLocation()
+                }
+                .font(.caption.weight(.semibold))
             }
-            .font(.caption.weight(.semibold))
-        }
-        .padding(.horizontal, 10)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            TextField("Restaurant, city, or address", text: $controller.query)
-                .textFieldStyle(.roundedBorder)
-                .font(.caption)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                .onSubmit {
+            HStack(spacing: 6) {
+                TextField("Restaurant, city, or address", text: $controller.query)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .onSubmit {
+                        controller.runSearch()
+                    }
+                Button("Search") {
                     controller.runSearch()
                 }
-            Button("Search") {
-                controller.runSearch()
+                .font(.caption.weight(.semibold))
             }
-            .font(.caption.weight(.semibold))
         }
-        .padding(.horizontal, 10)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.94)))
+        .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
     }
 
     private var resultsList: some View {
@@ -99,41 +133,34 @@ public struct FoodienodUsaMapView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.94)))
     }
 
-    private var mapArea: some View {
-        ZStack {
-            UsaMapRepresentable(controller: controller)
-            VStack {
-                HStack {
-                    Button("Use my location") {
-                        controller.requestCurrentLocation()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.92)))
-                    Spacer()
-                    VStack(spacing: 4) {
-                        zoomButton("+", label: "Zoom in") {
-                            let zoom = UsaRules.clampZoom((controller.cameraCommand?.zoom ?? controller.contract.view.locationZoom) + 1, controller.contract)
-                            let center = controller.userLocation
-                            controller.moveCamera(lng: center?.lng ?? controller.contract.view.fallbackLng, lat: center?.lat ?? controller.contract.view.fallbackLat, zoom: zoom)
-                        }
-                        zoomButton("−", label: "Zoom out") {
-                            let zoom = UsaRules.clampZoom((controller.cameraCommand?.zoom ?? controller.contract.view.locationZoom) - 1, controller.contract)
-                            let center = controller.userLocation
-                            controller.moveCamera(lng: center?.lng ?? controller.contract.view.fallbackLng, lat: center?.lat ?? controller.contract.view.fallbackLat, zoom: zoom)
-                        }
-                    }
-                    .padding(4)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.92)))
-                }
+    /// Zoom buttons floating at the right edge of the map.
+    private var zoomControls: some View {
+        VStack {
+            Spacer().frame(height: 120)
+            HStack {
                 Spacer()
+                VStack(spacing: 4) {
+                    zoomButton("+", label: "Zoom in") {
+                        let zoom = UsaRules.clampZoom((controller.cameraCommand?.zoom ?? controller.contract.view.locationZoom) + 1, controller.contract)
+                        let center = controller.userLocation
+                        controller.moveCamera(lng: center?.lng ?? controller.contract.view.fallbackLng, lat: center?.lat ?? controller.contract.view.fallbackLat, zoom: zoom)
+                    }
+                    zoomButton("−", label: "Zoom out") {
+                        let zoom = UsaRules.clampZoom((controller.cameraCommand?.zoom ?? controller.contract.view.locationZoom) - 1, controller.contract)
+                        let center = controller.userLocation
+                        controller.moveCamera(lng: center?.lng ?? controller.contract.view.fallbackLng, lat: center?.lat ?? controller.contract.view.fallbackLat, zoom: zoom)
+                    }
+                }
+                .padding(4)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.92)))
             }
-            .padding(8)
+            Spacer()
         }
-        .frame(minHeight: 220)
+        .padding(8)
     }
 
     private func zoomButton(_ title: String, label: String, action: @escaping () -> Void) -> some View {
@@ -146,101 +173,194 @@ public struct FoodienodUsaMapView: View {
         .accessibilityLabel(label)
     }
 
+    private var panelTitle: String {
+        if let sample = controller.viewedSample {
+            return "\(sample.name) board · \(controller.viewedPosts.count) posts"
+        }
+        if !controller.boardId.isEmpty {
+            return "Your location board · \(controller.posts.count) posts"
+        }
+        return "USA map"
+    }
+
     private var boardPanel: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(controller.notice)
-                    .font(.caption2)
-                if !controller.boardId.isEmpty {
-                    Text("Your location board: \(controller.boardId)")
-                        .font(.caption.weight(.semibold))
-                    Text("\(controller.posts.count) posts · one board per map cell (\(controller.contract.board.cellDegrees)°).")
-                        .font(.caption2)
-                }
-                Text(controller.boardRule)
-                    .font(.caption2)
-
-                ForEach(controller.posts, id: \.id) { post in
-                    postRow(post)
-                }
-
-                Text("Post to this board")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(panelTitle)
                     .font(.caption.weight(.semibold))
-                Picker("Post type", selection: $controller.draftKind) {
-                    Text("Note").tag(PostKind.note)
-                    Text("Snapshot").tag(PostKind.snapshot)
-                    Text("Video").tag(PostKind.video)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: controller.draftKind) { newKind in
-                    if newKind != .note {
-                        if let media = controller.draftMedia, UsaRules.postKindForMime(media.mime, controller.contract) != newKind {
-                            controller.clearMedia()
-                        }
-                    }
-                }
-
-                TextField(
-                    controller.draftKind == .note ? "What should people nearby know?" : "Caption (optional)",
-                    text: $controller.draftText
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.caption)
-                .onChange(of: controller.draftText) { value in
-                    if value.count > controller.contract.board.maxTextLength {
-                        controller.draftText = String(value.prefix(controller.contract.board.maxTextLength))
-                    }
-                }
-
-                if controller.draftKind != .note {
-                    HStack(spacing: 8) {
-                        Button(controller.draftKind == .snapshot ? "Choose snapshot" : "Choose video") {
-                            showMediaPicker = true
-                        }
-                        .font(.caption.weight(.semibold))
-                        if let media = controller.draftMedia {
-                            Text("\(media.size / 1024) KB \(media.mime)")
-                                .font(.caption2)
-                        }
-                    }
-                }
-
-                Picker("Visibility", selection: $controller.draftVisibility) {
-                    Text("Public").tag(PostVisibility.public)
-                    Text("Zero-knowledge").tag(PostVisibility.zk)
-                }
-                .pickerStyle(.segmented)
-                Text(
-                    controller.draftVisibility == .zk
-                        ? "Sealed on your device. Only people with the passphrase can open it."
-                        : "Public. Stored as plaintext on the board, shared over Freenet."
-                )
-                .font(.caption2)
-
-                if controller.draftVisibility == .zk {
-                    SecureField("Passphrase for zero-knowledge (8+ characters)", text: $controller.draftPassphrase)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.caption)
-                    SecureField("Passphrase to open sealed posts on this board", text: $controller.openPassphrase)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.caption)
-                }
-
-                Button(controller.posting ? "Posting…" : "Post to my board") {
-                    controller.publish()
+                    .lineLimit(1)
+                Spacer()
+                Button(panelOpen ? "Hide board" : "Show board") {
+                    panelOpen.toggle()
                 }
                 .font(.caption.weight(.semibold))
-                .disabled(controller.posting)
+            }
+            Text(controller.notice.isEmpty ? "Tap a teal sample board on the map, or a sample chip in the board panel." : controller.notice)
+                .font(.caption2)
+                .lineLimit(2)
+            if panelOpen {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        sampleChips
+                        if let sample = controller.viewedSample {
+                            sampleBoard(sample)
+                        } else {
+                            ownBoard
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 330)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.95)))
+        .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 4)
+    }
 
-                if !controller.status.isEmpty {
-                    Text(controller.status)
+    private var sampleChips: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Sample boards")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(Color(red: 0.06, green: 0.46, blue: 0.43))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(controller.data.sampleBoards, id: \.id) { board in
+                        let active = controller.viewedSample?.id == board.id
+                        Button(board.name + (active ? " ✓" : "")) {
+                            controller.selectSampleBoard(board.id)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(active ? Color(red: 0.05, green: 0.58, blue: 0.53) : Color(red: 0.94, green: 0.99, blue: 0.98)))
+                        .foregroundColor(active ? .white : Color(red: 0.06, green: 0.37, blue: 0.35))
+                        .overlay(Capsule().stroke(Color(red: 0.6, green: 0.84, blue: 0.81), lineWidth: 1))
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sampleBoard(_ sample: SampleBoard) -> some View {
+        Text("\(sample.name) board — \(sample.address) · \(sample.boardId)")
+            .font(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: 4) {
+            Text("How to add a simple post to this board")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(Color(red: 0.06, green: 0.37, blue: 0.35))
+            Text(controller.sampleGuide)
+                .font(.caption2)
+                .foregroundColor(Color(red: 0.07, green: 0.31, blue: 0.29))
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.94, green: 0.99, blue: 0.98)))
+        HStack(spacing: 6) {
+            Button("Back to my board") {
+                controller.closeSampleBoard()
+            }
+            .font(.caption2.weight(.semibold))
+            Button("Show on map") {
+                controller.moveCamera(lng: sample.center.lng, lat: sample.center.lat, zoom: controller.contract.view.locationZoom)
+            }
+            .font(.caption2.weight(.semibold))
+        }
+        ForEach(controller.viewedPosts, id: \.id) { post in
+            postRow(post)
+        }
+    }
+
+    @ViewBuilder
+    private var ownBoard: some View {
+        if !controller.boardId.isEmpty {
+            Text("Your location board: \(controller.boardId)")
+                .font(.caption.weight(.semibold))
+            Text("\(controller.posts.count) posts · one board per map cell (\(controller.contract.board.cellDegrees)°).")
+                .font(.caption2)
+        }
+        Text(controller.boardRule)
+            .font(.caption2)
+        Text("To add a simple post: stay inside the board cell, pick a type, write a short note, choose Public or Zero-knowledge, then press Post to my board. Teal sample boards on the map open in this panel and show the same steps.")
+            .font(.caption2)
+
+        ForEach(controller.posts, id: \.id) { post in
+            postRow(post)
+        }
+
+        Text("Post to this board")
+            .font(.caption.weight(.semibold))
+        Picker("Post type", selection: $controller.draftKind) {
+            Text("Note").tag(PostKind.note)
+            Text("Snapshot").tag(PostKind.snapshot)
+            Text("Video").tag(PostKind.video)
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: controller.draftKind) { newKind in
+            if newKind != .note {
+                if let media = controller.draftMedia, UsaRules.postKindForMime(media.mime, controller.contract) != newKind {
+                    controller.clearMedia()
+                }
+            }
+        }
+
+        TextField(
+            controller.draftKind == .note ? "What should people nearby know?" : "Caption (optional)",
+            text: $controller.draftText
+        )
+        .textFieldStyle(.roundedBorder)
+        .font(.caption)
+        .onChange(of: controller.draftText) { value in
+            if value.count > controller.contract.board.maxTextLength {
+                controller.draftText = String(value.prefix(controller.contract.board.maxTextLength))
+            }
+        }
+
+        if controller.draftKind != .note {
+            HStack(spacing: 8) {
+                Button(controller.draftKind == .snapshot ? "Choose snapshot" : "Choose video") {
+                    showMediaPicker = true
+                }
+                .font(.caption.weight(.semibold))
+                if let media = controller.draftMedia {
+                    Text("\(media.size / 1024) KB \(media.mime)")
                         .font(.caption2)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
         }
-        .frame(maxHeight: 350)
+
+        Picker("Visibility", selection: $controller.draftVisibility) {
+            Text("Public").tag(PostVisibility.public)
+            Text("Zero-knowledge").tag(PostVisibility.zk)
+        }
+        .pickerStyle(.segmented)
+        Text(
+            controller.draftVisibility == .zk
+                ? "Sealed on your device. Only people with the passphrase can open it."
+                : "Public. Stored as plaintext on the board, shared over Freenet."
+        )
+        .font(.caption2)
+
+        if controller.draftVisibility == .zk {
+            SecureField("Passphrase for zero-knowledge (8+ characters)", text: $controller.draftPassphrase)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+            SecureField("Passphrase to open sealed posts on this board", text: $controller.openPassphrase)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+        }
+
+        Button(controller.posting ? "Posting…" : "Post to my board") {
+            controller.publish()
+        }
+        .font(.caption.weight(.semibold))
+        .disabled(controller.posting)
+
+        if !controller.status.isEmpty {
+            Text(controller.status)
+                .font(.caption2)
+        }
     }
 
     private func publicRowText(_ post: BoardPost) -> String {

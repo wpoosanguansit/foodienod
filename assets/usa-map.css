@@ -1,20 +1,26 @@
 /* USA map and location boards (components/usa-map/web) */
 
+/* Full-screen map with the board panel floating over it. */
+#usa.section {
+  padding: 0;
+}
+
 .usa-shell {
-  display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
-  gap: 16px;
-  align-items: start;
+  position: relative;
+  height: calc(100dvh - 124px);
+  min-height: 480px;
+  overflow: hidden;
+  background: #eef1f4;
 }
 
 .usa-canvas {
-  position: relative;
-  min-height: 560px;
-  height: 72vh;
-  max-height: 760px;
-  border-radius: 18px;
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
   overflow: hidden;
-  border: 1px solid #e2ded3;
   background: #eef1f4;
 }
 
@@ -32,15 +38,30 @@
 }
 
 .usa-controls {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  width: min(390px, calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   border-radius: 18px;
-  border: 1px solid #e2ded3;
-  background: #fffdf8;
+  border: 1px solid rgba(226, 222, 211, 0.9);
+  background: rgba(255, 253, 248, 0.95);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px -20px rgba(31, 42, 68, 0.45);
   color: #1f2a44;
   min-width: 0;
+}
+
+.usa-controls.is-sample {
+  border-color: #99d5cf;
 }
 
 .usa-breadcrumb {
@@ -260,7 +281,7 @@ button.usa-crumb {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 360px;
+  max-height: 260px;
   overflow-y: auto;
 }
 
@@ -379,22 +400,135 @@ button.usa-crumb {
   cursor: pointer;
 }
 
+.usa-popup-btn--sample {
+  border-color: #0d9488;
+  background: #0d9488;
+}
+
 .usa-help {
   margin: 12px 0 0;
   font-size: 0.84rem;
   color: #5b6475;
 }
 
+/* Sample boards on the map and in the panel */
+.usa-sample-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #ece7db;
+}
+
+.usa-sample-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.usa-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.usa-chip {
+  border: 1px solid #99d5cf;
+  background: #f0fdfa;
+  color: #115e59;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.usa-chip:hover {
+  background: #ccfbf1;
+}
+
+.usa-chip.is-active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+
+.usa-badge--sample {
+  background: #ccfbf1;
+  color: #115e59;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+.usa-board-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #5b6475;
+}
+
+.usa-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f0fdfa;
+  border: 1px solid #99d5cf;
+  font-size: 0.82rem;
+  color: #134e4a;
+}
+
+.usa-guide h4 {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #115e59;
+}
+
+.usa-guide ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.4;
+}
+
+.usa-guide code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  background: #ffffff;
+  border: 1px solid #b5e4df;
+  border-radius: 6px;
+  padding: 1px 4px;
+  overflow-wrap: anywhere;
+}
+
+.usa-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 @media (max-width: 900px) {
   .usa-shell {
-    grid-template-columns: 1fr;
+    height: calc(100dvh - 108px);
+    min-height: 360px;
   }
   .usa-canvas {
-    min-height: 360px;
-    height: 52vh;
-    border-radius: 16px;
+    border-radius: 0;
   }
   .usa-controls {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 58%;
     border-radius: 16px;
     padding: 12px;
   }

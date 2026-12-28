@@ -35,7 +35,8 @@ let package = Package(
             resources: [
                 .copy("Resources/contract.json"),
                 .copy("Resources/regions.json"),
-                .copy("Resources/places.json")
+                .copy("Resources/places.json"),
+                .copy("Resources/boards.json")
             ]
         ),
         .target(

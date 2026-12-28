@@ -121,9 +121,21 @@ try {
   const first = await evaluate(`(() => {
     const c = document.getElementById('usa-canvas');
     const ctr = document.getElementById('usa-controls');
-    return { level: c.dataset.usaLevel, loc: c.dataset.usaLocation, board: c.dataset.usaBoard, canPost: ctr?.dataset.canPost, places: c.dataset.usaPlaces, states: c.dataset.usaStates, cities: c.dataset.usaCities };
+    return { level: c.dataset.usaLevel, loc: c.dataset.usaLocation, board: c.dataset.usaBoard, canPost: ctr?.dataset.canPost, places: c.dataset.usaPlaces, states: c.dataset.usaStates, cities: c.dataset.usaCities, sampleBoards: c.dataset.usaSampleBoards };
   })()`);
   check(first.places === "18" && first.states === "51" && first.cities === "80", "map data counts load (18 places, 51 states, 80 cities)");
+  check(first.sampleBoards === "6", "six sample boards are on the map");
+  const sampleChips = await evaluate(`document.querySelectorAll('[data-usa-view-board]').length`);
+  check(sampleChips === 6, "the panel lists the six sample boards");
+  const fullscreen = await evaluate(`(() => {
+    const shell = document.querySelector('.usa-shell').getBoundingClientRect();
+    const canvas = document.getElementById('usa-canvas').getBoundingClientRect();
+    const panel = document.getElementById('usa-controls').getBoundingClientRect();
+    const pos = getComputedStyle(document.getElementById('usa-controls')).position;
+    return { shellW: shell.width, canvasW: canvas.width, canvasH: canvas.height, panelW: panel.width, overlay: pos === 'absolute' && panel.left > canvas.left && panel.top >= canvas.top && panel.right <= canvas.right + 1 };
+  })()`);
+  check(fullscreen.canvasW >= fullscreen.shellW - 2 && fullscreen.canvasH > 500, `map fills the screen width and height (${Math.round(fullscreen.canvasW)}x${Math.round(fullscreen.canvasH)})`);
+  check(fullscreen.overlay, "board panel floats over the map");
   check(/^b:-?\d+:-?\d+$/.test(first.board || ""), `board follows the current cell (${first.board})`);
   check(first.canPost === "true", "posting is enabled for the current-location board");
   check((first.loc || "").startsWith("-122.4194"), "user location was reported to the server");
@@ -136,6 +148,7 @@ try {
     document.getElementById('usa-search-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   })()`);
   await waitFor(`document.getElementById('usa-canvas')?.dataset.usaAddress?.includes('Tartine') === true`, "address drill");
+  await waitFor(`document.querySelector('.usa-crumb--address')?.textContent.includes('Tartine') === true`, "address breadcrumb");
   const afterSearch = await evaluate(`(() => ({
     level: document.getElementById('usa-canvas').dataset.usaLevel,
     address: document.getElementById('usa-canvas').dataset.usaAddress,
@@ -146,6 +159,29 @@ try {
   check(afterSearch.address.includes("600 Guerrero St"), "address text shows the restaurant street address");
   check(afterSearch.crumb.includes("Tartine"), "breadcrumb shows the drilled address");
   check(/^-122\.42/.test(afterSearch.picked || ""), "address pin is placed at the restaurant");
+
+  // Open a sample board from the panel, read its guide, then go back.
+  await evaluate(`document.querySelector('[data-usa-view-board="sb-tartine"]').click()`);
+  await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === "sb-tartine"`, "sample board panel", 8000);
+  const samplePanel = await evaluate(`(() => ({
+    guide: document.getElementById('usa-guide')?.textContent || '',
+    posts: document.getElementById('usa-posts')?.textContent || '',
+    viewData: document.getElementById('usa-view-board-data') ? JSON.parse(document.getElementById('usa-view-board-data').textContent) : null,
+    board: document.getElementById('usa-controls')?.dataset.board,
+    canPost: document.getElementById('usa-controls')?.dataset.canPost,
+    ring: document.getElementById('usa-canvas')?.dataset.usaSampleBoard,
+  }))()`);
+  check(samplePanel.guide.includes("adb emu geo fix -122.42475 37.76175"), "sample board shows the posting guide with the cell center");
+  check(samplePanel.posts.includes("Morning bun"), "sample board shows its seeded posts");
+  check(samplePanel.viewData?.boardId === "b:-81617:25174", "sample board data reaches the map highlight");
+  check(samplePanel.ring === "b:-81617:25174", "viewed sample board is highlighted on the map");
+  check(samplePanel.board === first.board && samplePanel.canPost === "true", "opening a sample board keeps the posting board at the current location");
+  await evaluate(`document.querySelector('[data-usa-show-board="sb-tartine"]').click()`);
+  await sleep(900);
+  await evaluate(`document.querySelector('[data-usa-view-close]').click()`);
+  await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === ""`, "back to my board", 8000);
+  const closed = await evaluate(`(() => ({ title: document.getElementById('usa-board-title')?.textContent || '', form: document.getElementById('usa-post-form') !== null, viewData: document.getElementById('usa-view-board-data') !== null, ring: document.getElementById('usa-canvas')?.dataset.usaSampleBoard }))()`);
+  check(closed.title.includes("Your location board") && closed.form && !closed.viewData && closed.ring === "", "back to my board clears the sample board panel and highlight");
 
   // Post a public note to the current-location board.
   const publicText = `Public note ${Date.now()}`;

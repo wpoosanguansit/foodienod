@@ -17,25 +17,34 @@ public enum UsaResources {
         guard let placesURL = resourceURL(named: "places", bundle: bundle) else {
             return Either.left(UsaError("Missing bundled places.json"))
         }
+        let boardsData = resourceURL(named: "boards", bundle: bundle).flatMap { try? Data(contentsOf: $0) } ?? Data()
         return parse(
             contractData: (try? Data(contentsOf: contractURL)) ?? Data(),
             regionsData: (try? Data(contentsOf: regionsURL)) ?? Data(),
-            placesData: (try? Data(contentsOf: placesURL)) ?? Data()
+            placesData: (try? Data(contentsOf: placesURL)) ?? Data(),
+            boardsData: boardsData
         )
     }
 
-    public static func parse(contractData: Data, regionsData: Data, placesData: Data) -> Either<UsaError, UsaData> {
+    public static func parse(
+        contractData: Data,
+        regionsData: Data,
+        placesData: Data,
+        boardsData: Data = Data()
+    ) -> Either<UsaError, UsaData> {
         do {
             let decoder = JSONDecoder()
             let contract = try decoder.decode(UsaContract.self, from: contractData)
             let regions = try decoder.decode(RegionsFile.self, from: regionsData)
             let placesFile = try decoder.decode(PlacesFile.self, from: placesData)
+            let boardsFile = boardsData.isEmpty ? BoardsFile(boards: []) : try decoder.decode(BoardsFile.self, from: boardsData)
             return Either.right(
                 UsaData(
                     contract: contract,
                     states: regions.states,
                     cities: regions.cities ?? [],
-                    places: placesFile.places
+                    places: placesFile.places,
+                    sampleBoards: boardsFile.boards
                 )
             )
         } catch {
@@ -58,4 +67,8 @@ struct RegionsFile: Codable {
 
 struct PlacesFile: Codable {
     let places: [Place]
+}
+
+struct BoardsFile: Codable {
+    let boards: [SampleBoard]
 }

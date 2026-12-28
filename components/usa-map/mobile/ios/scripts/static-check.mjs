@@ -31,6 +31,7 @@ const resources = "Sources/FoodienodUsaMapCore/Resources";
 const contract = readJson(join(root, resources, "contract.json"), "bundled contract.json");
 const regions = readJson(join(root, resources, "regions.json"), "bundled regions.json");
 const places = readJson(join(root, resources, "places.json"), "bundled places.json");
+const boards = readJson(join(root, resources, "boards.json"), "bundled boards.json");
 
 if (contract) {
   check(contract.provider?.styleUrl === "https://tiles.openfreemap.org/styles/bright", "style URL matches OpenFreeMap Bright");
@@ -53,7 +54,15 @@ if (places) {
   check(places.places?.length === 18, "places.json has 18 places");
   check(new Set((places.places || []).map((p) => p.id)).size === 18, "place ids are unique");
 }
-for (const name of ["contract.json", "regions.json", "places.json"]) {
+if (boards) {
+  check(boards.boards?.length === 6, "boards.json has 6 sample boards");
+  check(new Set((boards.boards || []).map((b) => b.id)).size === 6, "sample board ids are unique");
+  check(
+    (boards.boards || []).every((b) => b.boardId === `b:${Math.floor(b.center.lng / 0.0015)}:${Math.floor(b.center.lat / 0.0015)}`),
+    "each sample board id matches the cell of its center",
+  );
+}
+for (const name of ["contract.json", "regions.json", "places.json", "boards.json"]) {
   const sharedFile = join(shared, name);
   if (existsSync(sharedFile)) {
     const same = readFileSync(sharedFile, "utf8") === readFileSync(join(root, resources, name), "utf8");
@@ -69,7 +78,7 @@ check(pkg.includes('name: "FoodienodUsaMap"'), "package name is FoodienodUsaMap"
 check(pkg.includes("https://github.com/bow-swift/bow.git") && pkg.includes('exact: "0.8.0"'), "Bow 0.8.0 dependency");
 check(pkg.includes("https://github.com/maplibre/maplibre-gl-native-distribution.git"), "MapLibre iOS dependency");
 check(pkg.includes('name: "FoodienodUsaMapCore"') && pkg.includes('name: "FoodienodUsaMapUI"'), "core and UI targets");
-check(pkg.includes('.copy("Resources/contract.json")') && pkg.includes('.copy("Resources/regions.json")') && pkg.includes('.copy("Resources/places.json")'), "JSON resources bundled");
+check(pkg.includes('.copy("Resources/contract.json")') && pkg.includes('.copy("Resources/regions.json")') && pkg.includes('.copy("Resources/places.json")') && pkg.includes('.copy("Resources/boards.json")'), "JSON resources bundled");
 check(pkg.includes(".iOS(.v15)"), "iOS 15 platform");
 
 // Required files and Swift tokens.
@@ -84,16 +93,18 @@ const requiredFiles = {
     "public static func validatePost",
     "public static func mergePosts",
     "public static func makePostId",
+    "public static func sampleBoardPosts",
+    "public static func nearestSampleBoard",
     "Option<StateRegion>",
     "Option<Place>",
   ],
   "Sources/FoodienodUsaMapCore/UsaBoardJSON.swift": ["public enum UsaBoardJSON", "cleanPost", "boardState(from"],
   "Sources/FoodienodUsaMapCore/UsaZk.swift": ["PBKDF2-SHA256", "CCKeyDerivationPBKDF", "AES.GCM.seal", "AES.GCM.open", "public static func prepareKey", "public static func encryptBytes", "public static func decryptBytes"],
   "Sources/FoodienodUsaMapCore/UsaRelay.swift": ["public protocol FreenetTransport", "RelayFreenetTransport", "fetchBoard", "api/usa/media", "publishPost", "uploadMedia"],
-  "Sources/FoodienodUsaMapUI/UsaMapController.swift": ["public final class UsaMapController", "CLLocationManagerDelegate", "requestCurrentLocation", "setLocation", "onMapTap", "publish()", "openPost", "UsaZk.prepareKey", "UsaZk.openPayload"],
-  "Sources/FoodienodUsaMapUI/UsaMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "didFinishLoading", "dismantleUIView", "usa-places", "usa-user", "usa-board"],
-  "Sources/FoodienodUsaMapUI/UsaMapView.swift": ["public struct FoodienodUsaMapScreen", "public struct FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "UsaMediaPicker", "Open sealed post"],
-  "Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift": ["final class UsaMapCoreTests", "testDefaultViewIsLocationOrUsaFallback", "testDrillLevelsFollowZoomThresholds", "testDistanceAndBoardRadiusHoldAtTheBoundary", "testSealedPostFromWebOpensOnIOSAndBack", "testZeroKnowledgeSealsPostAndMediaAndOpensOnlyWithPassphrase"],
+  "Sources/FoodienodUsaMapUI/UsaMapController.swift": ["public final class UsaMapController", "CLLocationManagerDelegate", "requestCurrentLocation", "setLocation", "onMapTap", "publish()", "openPost", "UsaZk.prepareKey", "UsaZk.openPayload", "selectSampleBoard", "sampleGuide"],
+  "Sources/FoodienodUsaMapUI/UsaMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "didFinishLoading", "dismantleUIView", "usa-places", "usa-user", "usa-board", "usa-sample-boards", "usa-sample-view"],
+  "Sources/FoodienodUsaMapUI/UsaMapView.swift": ["public struct FoodienodUsaMapScreen", "public struct FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "UsaMediaPicker", "Open sealed post", "How to add a simple post to this board", "Show board"],
+  "Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift": ["final class UsaMapCoreTests", "testDefaultViewIsLocationOrUsaFallback", "testDrillLevelsFollowZoomThresholds", "testDistanceAndBoardRadiusHoldAtTheBoundary", "testSealedPostFromWebOpensOnIOSAndBack", "testZeroKnowledgeSealsPostAndMediaAndOpensOnlyWithPassphrase", "testSampleBoardsAreSeededAtTheirCell"],
 };
 for (const [rel, tokens] of Object.entries(requiredFiles)) {
   const file = join(root, rel);
