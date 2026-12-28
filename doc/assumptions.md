@@ -148,3 +148,9 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | ID | Assumption | Why | If wrong |
 | --- | --- | --- | --- |
 | A-083 | The Lean popup model (`PopupState`, `popupStep`, `autoAlpha`, `edgeAlpha`, `combinedAlpha`) follows the rules written in the web, Android, and iOS map code, using natural numbers scaled by 5000 and 80 instead of floating-point time and pixels. Lean does not model the DOM, timers, animation frames, MapLibre popup placement, touch hit testing, or the car simulation. | The popup rules are small and pure, so they can be proved once for all three platforms; timers and rendering are covered by the browser, emulator, and UI checks in `doc/verification.md` sections 34–36. | If the popup constants or click rules change, update the Lean model and re-run `npm run proof`; if formal timer or geometry proofs are needed, a larger model and Mathlib would be required. |
+
+## Assumption tied to P-060 (broad Lean proofs)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-084 | The broader Lean model uses natural numbers for normalized ingredient keys and dish ids, char lists for clamped text and lines, and string tokens for search; it proves the structural rules, not regex, Unicode casing, substring matching, floating-point layout/projection, data invariants, or the car simulation. | These types keep the model small, free of Mathlib, and fast to check, while the JS tests and browser runs cover concrete strings, floats, and data. | If the JS helpers change their rules, update the Lean model and re-run `npm run proof`; a mismatch in string or float behaviour needs JS tests rather than Lean. |

@@ -1134,3 +1134,18 @@ This file records every user prompt in order, with the requirements taken from i
   - AC204. README and doc index counts match the files; no duplicate verification section numbers.
   - AC205. `proofs/Foodienod.lean` proves the popup toggle and fade rules (second click closes and keeps the selection, another car opens a new popup, a click after the fade reopens it, opacity is the smaller of the edge fade and `1 - elapsed / 5000`, and the popup hides after 5 seconds); the file compiles with no errors or warnings and the README proof map matches it.
 - **Result:** Done. `npm run check:all` exit 0 (43/43 JS tests, Lean exit 0 with no warnings, 20/20 Rust tests). All record counts match. Fixed the stale numbers and the duplicate verification heading listed above. Added the Lean popup toggle and fade model with 18 new theorems (see `proofs/README.md`). No app code changed. See T-046, D-069, A-083, and `doc/verification.md` section 38.
+
+## P-060 — Extend the Lean proofs to cover all pure rules
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > work more on the proofs in lean. prove all aspects and make sure they pass those proofs before commit
+- **Requirement taken from this prompt:**
+  - R86. The Lean model covers the pure rules for matching and sorted matches, id sanitizing and deduplication, text clamping and title case, toggle, search tokens and score order, dish ranking, section hashes, ingredient and step parsing, graph edges, pluralize, drag clamping, and the car popup toggle and fade. All theorems compile before a commit.
+- **What changed:**
+  - Extended `proofs/Foodienod.lean` from 26 to 126 theorems (100 added). New models: complete match filter and insertion sort (`findMatches`, `findSorted`, `OrderedByMissing`), sanitize deduplication (`addUniqueEnd`, `sanitizeStep`, `sanitize`), toggle membership and no-duplicate rules, deduplicated keys (`dedupKeys`), graph edges (`buildEdges`, `ValidDishes`, `allKeys`, `countKeys`), search tokens and blank query (`searchTokens`, `searchQuery`), relevance score order (`matchBaseScore`, `relevanceScore`), dish ranking (`FeedItem`, `sumTarget`, `rankDishes`, `Descending`), section hash mapping (`resolveSection`), step and ingredient parsing (`parseSteps`, `parseIngredients`), title case (`titleCaseChars`), pluralize (`pluralizeText`), drag clamp (`clampTo`), and the popup extra rules (time reset, positive alpha, exact 1/3/5/6 s alpha values, edge fade monotone and saturation, visibility equivalence, selected-car click hides the popup).
+  - Updated `proofs/README.md` with a theorem-to-code-and-test map for every model, and a clear list of the parts still tested only in JS (regex and Unicode normalization, floating-point layout and projection, map simulation, data invariants) or not covered by Lean (DOM, timers, service worker, fetch). Added assumption A-084 for the abstract types and simplifications in the new models.
+- **Acceptance criteria:**
+  - AC206. `lean proofs/Foodienod.lean` exits 0 on Lean 4.37.1 with no errors or warnings and has 126 theorems; `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
+  - AC207. `proofs/README.md` maps every new model and theorem to the code and tests, states what is still tested only in JS, and the record counts in README and the doc index match the files.
+- **Result:** Done. `lean proofs/Foodienod.lean` exits 0 with no output (Lean 4.37.1); `npm run check:all` exit 0 (43/43 JS, Lean, 20/20 Rust). `proofs/README.md` updated; records P-060/R86, T-047, D-070, A-084, verification section 39, plan step 94, and CSV row SPA-15 added. No app code changed. See `doc/verification.md` section 39.
