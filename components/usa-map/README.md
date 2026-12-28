@@ -414,6 +414,23 @@ xcodebuild -scheme FoodienodUsaMap-Package \
   -destination 'platform=iOS Simulator,name=iPhone 15' test
 node scripts/static-check.mjs
 
+# Android sample on an emulator (relay on 4173 in the repo root):
+adb install -r components/usa-map/mobile/android/sample/build/outputs/apk/debug/sample-debug.apk
+adb shell pm grant com.foodienod.usamap.sample android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.foodienod.usamap.sample android.permission.ACCESS_COARSE_LOCATION
+adb emu geo fix -122.4194 37.7749
+adb shell am start -n com.foodienod.usamap.sample/com.foodienod.usamap.sample.MainActivity
+
+# iOS sample in the Simulator (see mobile/ios/Sample/README.md):
+cd components/usa-map/mobile/ios/Sample && xcodegen generate && cd ..
+xcodebuild -project Sample/UsaSample.xcodeproj -scheme UsaSample \
+  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -derivedDataPath /tmp/usa-ios-sample-dd build
+xcrun simctl install booted /tmp/usa-ios-sample-dd/Build/Products/Debug-iphonesimulator/UsaSample.app
+xcrun simctl privacy booted grant location com.foodienod.usamap.sample
+xcrun simctl location booted set 37.7749,-122.4194
+xcrun simctl launch booted com.foodienod.usamap.sample
+
 # Any machine or Pi board (plain Node, no toolchains):
 node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 ```
@@ -436,15 +453,20 @@ Xcode 27.3):
   opens with the passphrase, relay keeps both posts, zero console errors.
   Run against a local server; it does not test media upload in the browser.
 - Android: `:usamap:testDebugUnitTest` 13/13 pass; `:sample:assembleDebug`
-  builds a debug APK. The screen was not run on an emulator or device.
+  builds a debug APK. The sample ran on the `Pixel_7_Pro_API_34` emulator: the
+  Bright map opens at San Francisco, board `b:-81613:25183`, 69 m notice, and
+  11 relay posts load.
 - iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 14/14 core tests;
   `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
-  with no warnings in the component files. The SwiftUI screen was not launched.
+  with no warnings in the component files. The sample in `mobile/ios/Sample/`
+  ran in the iPhone 15 Simulator full screen: Bright map at San Francisco,
+  board `b:-81613:25183`, 69 m notice, and 11 relay posts load.
 - Pi boards (Tailscale SSH, plain Node check script): pi03 web 103/0 and proofs
   50/0; pi05 android 97/0; pi10 ios 83/0. See `doc/usa-map-pi-boards.md`.
 - Not checked: real Freenet node transport, Safari/Firefox, live device GPS,
-  Android/iOS UI interaction, media upload through the browser UI, and
-  moderation/abuse paths (out of scope).
+  posting and sealed-post opening through the mobile UIs, the mobile media
+  picker, media upload through the browser UI, and moderation/abuse paths (out
+  of scope).
 
 ---
 

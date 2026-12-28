@@ -1,0 +1,30 @@
+name: UsaSample
+options:
+  bundleIdPrefix: com.foodienod
+packages:
+  FoodienodUsaMap:
+    path: ..
+targets:
+  UsaSample:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSLocationWhenInUseUsageDescription: Shows the board where you are and lets you post only there.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    dependencies:
+      - package: FoodienodUsaMap
+        product: FoodienodUsaMapUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.foodienod.usamap.sample
+        GENERATE_INFOPLIST_FILE: NO

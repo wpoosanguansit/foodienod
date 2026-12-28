@@ -86,6 +86,27 @@ stability, state/city/restaurant lookup and search, draft validation, 200-post
 board cap, commutative/idempotent merge, cleanPost, zero-knowledge sealing and
 opening, and a sealed post produced by the web core opening on Android.
 
+## Run the sample on an emulator
+
+Start the relay in the repository root first (`PORT=4173 node server/index.js`).
+The sample reaches it at `http://10.0.2.2:4173`, so its manifest sets
+`android:usesCleartextTraffic="true"`. The library manifest does not set it;
+real apps should use HTTPS.
+
+```bash
+emulator -avd Pixel_7_Pro_API_34 &
+./gradlew :sample:installDebug
+adb shell pm grant com.foodienod.usamap.sample android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.foodienod.usamap.sample android.permission.ACCESS_COARSE_LOCATION
+adb emu geo fix -122.4194 37.7749
+adb shell am start -n com.foodienod.usamap.sample/com.foodienod.usamap.sample.MainActivity
+```
+
+The app asks GPS and network providers once and keeps the first fix, so the
+emulator GPS fix arrives even when the network provider stays silent. A board
+is not loaded when the relay is unreachable; the map, pins, and search still
+work from the bundled data.
+
 ## Notes and limits
 
 - OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
@@ -100,4 +121,6 @@ opening, and a sealed post produced by the web core opening on Android.
 - When the relay is unreachable, the map, search, and pins still work from the
   bundled data; the board panel shows a load status.
 - The module was built and unit-tested on the Mac (Gradle, AGP 9.5.3, Kotlin
-  2.5.0). The sample APK built; the screen was not run on a device or emulator.
+  2.5.0). The sample app ran on the `Pixel_7_Pro_API_34` emulator: Bright
+  tiles, San Francisco location, board `b:-81613:25183`, and the 11 relay
+  posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).

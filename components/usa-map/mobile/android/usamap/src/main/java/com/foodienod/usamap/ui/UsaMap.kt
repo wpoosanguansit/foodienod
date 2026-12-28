@@ -219,31 +219,31 @@ fun FoodienodUsaMap(
             return
         }
         try {
-            val provider = when {
-                locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-                else -> null
-            }
-            if (provider == null) {
+            // Ask every enabled provider once and keep the first fix. On phones the
+            // network provider often answers first; on emulators and outdoors GPS does.
+            val providers = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+            ).filter { locationManager.isProviderEnabled(it) }
+            if (providers.isEmpty()) {
                 state.locateFailure("Location is off. Showing the USA.")
                 return
             }
-            locationManager.requestSingleUpdate(
-                provider,
-                object : LocationListener {
-                    override fun onLocationChanged(location: Location) {
-                        state.setLocation(location.longitude, location.latitude)
-                    }
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    state.setLocation(location.longitude, location.latitude)
+                }
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
-                    override fun onProviderEnabled(provider: String) {}
+                override fun onProviderEnabled(provider: String) {}
 
-                    override fun onProviderDisabled(provider: String) {}
-                },
-                Looper.getMainLooper(),
-            )
+                override fun onProviderDisabled(provider: String) {}
+            }
+            for (provider in providers) {
+                locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+            }
         } catch (_: SecurityException) {
             state.locateFailure("Location permission was not given. Showing the USA.")
         } catch (_: Exception) {

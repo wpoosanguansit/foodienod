@@ -161,6 +161,7 @@ try {
   // Post a sealed note, then open it in place with the passphrase.
   const sealedText = `Sealed note ${Date.now()}`;
   const pass = "taco-night-2026";
+  const zkBefore = await evaluate(`document.querySelectorAll('.usa-post--zk').length`);
   await evaluate(`(() => {
     document.getElementById('usa-kind').value = 'note';
     document.getElementById('usa-note').value = ${JSON.stringify(sealedText)};
@@ -168,7 +169,7 @@ try {
     document.getElementById('usa-passphrase').value = ${JSON.stringify(pass)};
     document.getElementById('usa-post-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   })()`);
-  await waitFor(`document.querySelector('.usa-post--zk') !== null`, "sealed post rendered", 12000);
+  await waitFor(`document.querySelectorAll('.usa-post--zk').length > ${zkBefore}`, "sealed post rendered", 12000);
   const sealedLeak = await evaluate(`document.getElementById('usa-posts').textContent.includes(${JSON.stringify(sealedText)})`);
   check(sealedLeak === false, "sealed post does not show its plaintext in the board panel");
   await evaluate(`(() => {

@@ -94,6 +94,28 @@ board cap, commutative/idempotent merge, cleanPost, board state JSON, zero-
 knowledge sealing and opening, and a sealed post produced by the web core
 opening on iOS.
 
+## Run the sample in the Simulator
+
+`Sample/` is a small host app generated with `xcodegen` (see
+`Sample/README.md`). Start the relay in the repository root
+(`PORT=4173 node server/index.js`), then:
+
+```bash
+cd Sample
+xcodegen generate
+xcodebuild -project UsaSample.xcodeproj -scheme UsaSample \
+  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -derivedDataPath /tmp/usa-ios-sample-dd build
+xcrun simctl install booted /tmp/usa-ios-sample-dd/Build/Products/Debug-iphonesimulator/UsaSample.app
+xcrun simctl privacy booted grant location com.foodienod.usamap.sample
+xcrun simctl location booted set 37.7749,-122.4194
+xcrun simctl launch booted com.foodienod.usamap.sample
+```
+
+Keep `UILaunchScreen` and `NSLocationWhenInUseUsageDescription` in the host
+app's `Info.plist`: without the first the app runs letterboxed, and without the
+second the location prompt cannot be shown.
+
 ## Notes and limits
 
 - OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
@@ -105,4 +127,6 @@ opening on iOS.
   prove who wrote the post, and it does not hide that a post exists or which
   cell it belongs to.
 - The package builds for the iOS Simulator and the 14 core tests pass there.
-  The SwiftUI screen was compiled but not run in the Simulator.
+  The SwiftUI screen ran in the iPhone 15 Simulator (iOS 17.0) via `Sample/`:
+  Bright tiles, San Francisco location, board `b:-81613:25183`, and the 11
+  relay posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).
