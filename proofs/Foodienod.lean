@@ -2,8 +2,9 @@
 # Foodienod core logic proofs
 
 This file is a Lean 4 model (no Mathlib) of the pure rules in `src/logic.js`,
-the car popup toggle and fade rules shared by the web, Android, and iOS maps,
-and the graph, search, ranking, parsing, and clamping rules around them.
+`src/state.js`, `src/view-helpers.js`, the shared car map contract and
+simulation rules, and the car popup toggle and fade rules shared by the web,
+Android, and iOS maps.
 
 What is proved:
 
@@ -11,19 +12,29 @@ What is proved:
   matching dishes, and sorting keeps every match ordered by missing count;
 * sanitized stored ids come from the stored list and the allow-list, have no
   duplicates, and never grow the list;
-* clamped text never exceeds its limit; drag clamping stays inside its bounds;
-* toggle grows by at most one item, removes the id when present, adds it when
-  absent, keeps no duplicates, and toggling twice keeps membership;
-* deduplicated ingredient keys keep every key, have no duplicates, and do not
-  grow; dish keys and starter pairings use the same rules;
+* ingredient normalization: ASCII lower-casing, allowed characters, space
+  collapse, both-end trim, aliases, plural rules, and eleven concrete
+  normalization examples;
+* text helpers: clamping, title case, label truncation with a bound, HTML
+  escaping of the five special characters, aria strings, and pluralize;
+* toggle membership and uniqueness, deduplicated dish keys, picker ordering,
+  recipe validation shape, local feed cap, and the top-4 feed limit;
 * search keeps only items whose haystack holds every query token, every
-  matching item is returned, and an empty query keeps all items;
+  matching item is returned, and an empty query keeps all items; score order;
 * ranking scores feed items plus local support, keeps only positive scores,
   is sorted from high to low, and respects the limit;
+* graph edges link real endpoints, have no duplicates under valid dishes, and
+  edge count matches key count;
 * section hashes map to a known id and fall back to the first id;
-* parsed steps have no empty lines and never grow the input;
-* the car popup toggles on a click, closes on a second click of the selected
-  car, reopens after the fade, and hides when the 5-second auto fade ends.
+* parsed steps have no empty lines and never grow the input; ingredient fields
+  stay bounded;
+* car map rules: speed bands and their order, car id parsing and round-trip,
+  one-tick movement and respawn bounds, dt clamp, follow zoom, zoom commands,
+  scale whitelist, map selection, minimum gap forward and backward on one
+  road, and weighted road picking;
+* the car popup toggles on a click, closes on a second click only while it is
+  visible, reopens after the fade with a new timer, and hides when the
+  5-second auto fade ends; edge and auto fade bounds and combined opacity.
 
 The exact JavaScript string (Unicode/regex), timer, floating-point, layout,
 and DOM behaviour is checked by `tests/logic.test.js`, `tests/state.test.js`,
@@ -1237,6 +1248,846 @@ theorem parseIngredients_fields_from_input (raw : List (List Char × List Char �
   obtain ⟨entry, hentry, rfl⟩ := hitem.1
   exact ⟨entry, hentry, rfl, rfl, rfl⟩
 
+/-! ## Ingredient normalization and display text helpers -/
+
+def isSpaceC (c : Char) : Bool :=
+  c = ' ' || c = '\t' || c = '\n' || c = '\r'
+
+def dropWhileC : List Char → List Char
+  | [] => []
+  | c :: cs => if isSpaceC c then dropWhileC cs else c :: cs
+
+theorem length_dropWhileC_le : ∀ (xs : List Char), (dropWhileC xs).length ≤ xs.length
+  | [] => by simp [dropWhileC]
+  | c :: cs => by
+      simp only [dropWhileC]
+      split
+      · exact Nat.le_trans (length_dropWhileC_le cs) (Nat.le_succ _)
+      · simp only [List.length_cons]; omega
+
+def trimTail (xs : List Char) : List Char :=
+  (dropWhileC xs.reverse).reverse
+
+theorem length_trimTail_le (xs : List Char) : (trimTail xs).length ≤ xs.length := by
+  unfold trimTail
+  calc ((dropWhileC xs.reverse).reverse).length
+      = (dropWhileC xs.reverse).length := List.length_reverse
+    _ ≤ xs.reverse.length := length_dropWhileC_le xs.reverse
+    _ = xs.length := List.length_reverse
+
+/-- Trim whitespace from both ends. -/
+def trimEnds (xs : List Char) : List Char :=
+  dropWhileC (trimTail xs)
+
+theorem length_trimEnds_le (xs : List Char) : (trimEnds xs).length ≤ xs.length := by
+  unfold trimEnds
+  exact Nat.le_trans (length_dropWhileC_le _) (length_trimTail_le xs)
+
+
+def lowerChar (c : Char) : Char :=
+  if 'A' ≤ c ∧ c ≤ 'Z' then Char.ofNat (c.toNat + 32) else c
+
+def isAllowedC (c : Char) : Bool :=
+  (('a' ≤ c ∧ c ≤ 'z') || ('0' ≤ c ∧ c ≤ '9') || isSpaceC c || c = '-')
+
+def sanitizeChar (c : Char) : Char :=
+  if isAllowedC c then c else ' '
+
+def collapseSpaces : List Char → List Char
+  | [] => []
+  | c :: cs =>
+      if isSpaceC c then
+        match collapseSpaces cs with
+        | [] => []
+        | rest => ' ' :: rest
+      else c :: collapseSpaces cs
+
+def cleanChars (xs : List Char) : List Char :=
+  trimEnds (collapseSpaces (xs.map lowerChar |>.map sanitizeChar))
+
+def endsWith (suf xs : List Char) : Bool :=
+  let n := suf.length
+  if xs.length < n then false else (xs.drop (xs.length - n)) == suf
+
+def aliases : List (List Char × List Char) :=
+  [ ("tomatoes".toList, "tomato".toList),
+    ("potatoes".toList, "potato".toList),
+    ("peaches".toList, "peach".toList),
+    ("chillies".toList, "chilli".toList),
+    ("chilies".toList, "chilli".toList),
+    ("chili".toList, "chilli".toList),
+    ("chillis".toList, "chilli".toList),
+    ("ramen noodles".toList, "ramen".toList),
+    ("noodles".toList, "ramen".toList),
+    ("miso paste".toList, "miso".toList) ]
+
+def lookupAlias (xs : List Char) : Option (List Char) :=
+  (aliases.find? (fun p => p.1 == xs)).map (fun p => p.2)
+
+def stripPlural (xs : List Char) : List Char :=
+  if endsWith "ies".toList xs && 4 < xs.length then
+    xs.take (xs.length - 3) ++ ['y']
+  else if endsWith "s".toList xs && 3 < xs.length &&
+      !endsWith "ss".toList xs && !endsWith "us".toList xs && !endsWith "is".toList xs then
+    xs.take (xs.length - 1)
+  else xs
+
+def normalize (xs : List Char) : List Char :=
+  let clean := cleanChars xs
+  if clean.isEmpty then []
+  else match lookupAlias clean with
+    | some a => a
+    | none =>
+      let stripped := stripPlural clean
+      match lookupAlias stripped with
+      | some a => a
+      | none => stripped
+
+
+/-- Concrete normalization examples that match `tests/logic.test.js`. -/
+
+theorem length_collapseSpaces_le : ∀ xs : List Char,
+    (collapseSpaces xs).length ≤ xs.length
+  | [] => by simp [collapseSpaces]
+  | c :: cs => by
+      have ih := length_collapseSpaces_le cs
+      unfold collapseSpaces
+      split
+      · rename_i h
+        cases hcs : collapseSpaces cs with
+        | nil => simp
+        | cons x rest =>
+            simp only [hcs, List.length_cons] at ih ⊢
+            omega
+      · simp only [List.length_cons]
+        omega
+
+theorem length_cleanChars_le (xs : List Char) :
+    (cleanChars xs).length ≤ xs.length := by
+  unfold cleanChars
+  calc (trimEnds (collapseSpaces (xs.map lowerChar |>.map sanitizeChar))).length
+      ≤ (collapseSpaces (xs.map lowerChar |>.map sanitizeChar)).length :=
+        length_trimEnds_le _
+    _ ≤ (xs.map lowerChar |>.map sanitizeChar).length :=
+        length_collapseSpaces_le _
+    _ = xs.length := by simp
+
+theorem isAllowedC_sanitizeChar (c : Char) : isAllowedC (sanitizeChar c) = true := by
+  unfold sanitizeChar
+  by_cases h : isAllowedC c = true
+  · simp [h]
+  · simp [h]
+    decide
+
+theorem normalize_tomatoes : normalize "  Tomatoes ".toList = "tomato".toList := by decide
+theorem normalize_black_beans : normalize "Black beans".toList = "black bean".toList := by decide
+theorem normalize_ramen_noodles : normalize "ramen noodles".toList = "ramen".toList := by decide
+theorem normalize_peaches_punctuation : normalize "Peaches!".toList = "peach".toList := by decide
+theorem normalize_couscous : normalize "couscous".toList = "couscous".toList := by decide
+theorem normalize_empty : normalize "".toList = "".toList := by decide
+theorem normalize_chillies : normalize "chillies".toList = "chilli".toList := by decide
+theorem normalize_ies_plural : normalize "cookies".toList = "cooky".toList := by decide
+theorem normalize_keeps_ss : normalize "class".toList = "class".toList := by decide
+theorem normalize_keeps_us : normalize "bus".toList = "bus".toList := by decide
+theorem normalize_basil : normalize "basil".toList = "basil".toList := by decide
+
+def truncateLabel (maxLen : Nat) (xs : List Char) : List Char :=
+  if xs.length > maxLen then
+    trimTail (xs.take (maxLen - 1)) ++ ['…']
+  else xs
+
+theorem truncateLabel_length_le (maxLen : Nat) (xs : List Char) (h : 1 ≤ maxLen) :
+    (truncateLabel maxLen xs).length ≤ maxLen := by
+  unfold truncateLabel
+  split
+  · rename_i hlt
+    rw [List.length_append]
+    have h1 : (trimTail (xs.take (maxLen - 1))).length ≤ (xs.take (maxLen - 1)).length :=
+      length_trimTail_le _
+    have h2 : (xs.take (maxLen - 1)).length ≤ maxLen - 1 := by
+      simp only [List.length_take]
+      exact Nat.min_le_left _ _
+    simp only [List.length_singleton]
+    omega
+  · rename_i hge
+    omega
+
+def escChar (c : Char) : List Char :=
+  match c with
+  | '&' => "&amp;".toList
+  | '<' => "&lt;".toList
+  | '>' => "&gt;".toList
+  | '"' => "&quot;".toList
+  | '\'' => "&#39;".toList
+  | _ => [c]
+
+def esc (xs : List Char) : List Char := xs.flatMap escChar
+
+theorem escChar_length_ge (c : Char) : 1 ≤ (escChar c).length := by
+  unfold escChar
+  split <;> simp
+
+theorem esc_length_ge (xs : List Char) : xs.length ≤ (esc xs).length := by
+  induction xs with
+  | nil => simp [esc]
+  | cons c cs ih =>
+    have hc := escChar_length_ge c
+    simp only [esc, List.flatMap_cons, List.length_append, List.length_cons] at ih ⊢
+    omega
+
+theorem truncateLabel_short (maxLen : Nat) (xs : List Char) (h : xs.length ≤ maxLen) :
+    truncateLabel maxLen xs = xs := by
+  unfold truncateLabel
+  rw [ite_eq_right (by omega : ¬ xs.length > maxLen)]
+
+
+def ariaBool (b : Bool) : List Char :=
+  if b then "true".toList else "false".toList
+
+theorem ariaBool_true : ariaBool true = "true".toList := rfl
+theorem ariaBool_false : ariaBool false = "false".toList := rfl
+
+theorem esc_lt : esc "<".toList = "&lt;".toList := rfl
+theorem esc_gt : esc ">".toList = "&gt;".toList := rfl
+theorem esc_amp : esc "&".toList = "&amp;".toList := rfl
+theorem esc_dquote : esc "\"".toList = "&quot;".toList := rfl
+theorem esc_squote : esc "'".toList = "&#39;".toList := rfl
+
+/-! ## Picker order, recipe validation, and local feed rules -/
+
+def pickerAll {α : Type} [DecidableEq α] (all selected : List α) (keep : α → Bool) : List α :=
+  let selectedItems := all.filter (fun x => decide (x ∈ selected))
+  let rest := all.filter (fun x => decide (x ∉ selected) && keep x)
+  selectedItems ++ rest
+
+theorem picker_selected_present {α : Type} [DecidableEq α] (all selected : List α)
+    (keep : α → Bool) (x : α) (hx : x ∈ all) (hsel : x ∈ selected) :
+    x ∈ pickerAll all selected keep := by
+  unfold pickerAll
+  apply List.mem_append.mpr
+  left
+  rw [List.mem_filter]
+  exact ⟨hx, by simp [hsel]⟩
+
+theorem picker_rest_present {α : Type} [DecidableEq α] (all selected : List α)
+    (keep : α → Bool) (x : α) (hx : x ∈ all) (hnot : x ∉ selected) (hk : keep x = true) :
+    x ∈ pickerAll all selected keep := by
+  unfold pickerAll
+  apply List.mem_append.mpr
+  right
+  rw [List.mem_filter]
+  refine ⟨hx, ?_⟩
+  simp [hnot, hk]
+
+theorem picker_selected_and_rest_disjoint {α : Type} [DecidableEq α] (all selected : List α)
+    (keep : α → Bool) (x : α) :
+    x ∈ all.filter (fun y => decide (y ∈ selected)) →
+    x ∈ all.filter (fun y => decide (y ∉ selected) && keep y) → False := by
+  intro h1 h2
+  have hsel := of_decide_eq_true (List.mem_filter.mp h1).2
+  have h2' := Bool.and_eq_true_iff.mp (List.mem_filter.mp h2).2
+  have hnot := of_decide_eq_true h2'.1
+  exact hnot hsel
+
+theorem picker_nodup {α : Type} [DecidableEq α] (all selected : List α)
+    (keep : α → Bool) (h : all.Nodup) :
+    (pickerAll all selected keep).Nodup := by
+  unfold pickerAll
+  rw [List.nodup_append]
+  constructor
+  · exact List.Pairwise.filter _ h
+  · constructor
+    · exact List.Pairwise.filter _ h
+    · intro x hx y hy
+      have hxsel := of_decide_eq_true (List.mem_filter.mp hx).2
+      have hynot := of_decide_eq_true (Bool.and_eq_true_iff.mp (List.mem_filter.mp hy).2).1
+      intro hxy
+      subst hxy
+      exact hynot hxsel
+
+structure RecipeDraft where
+  name : Nat
+  country : Nat
+  story : Nat
+  ingredientCount : Nat
+  steps : Nat
+
+def AcceptableRecipe (r : RecipeDraft) : Prop :=
+  0 < r.name ∧ 0 < r.country ∧ 0 < r.story ∧
+    2 ≤ r.ingredientCount ∧ 3 ≤ r.steps
+
+theorem acceptable_recipe_has_name_country_story (r : RecipeDraft)
+    (h : AcceptableRecipe r) : 0 < r.name ∧ 0 < r.country ∧ 0 < r.story :=
+  ⟨h.1, h.2.1, h.2.2.1⟩
+
+theorem acceptable_recipe_has_two_ingredients (r : RecipeDraft)
+    (h : AcceptableRecipe r) : 2 ≤ r.ingredientCount :=
+  h.2.2.2.1
+
+theorem acceptable_recipe_has_three_steps (r : RecipeDraft)
+    (h : AcceptableRecipe r) : 3 ≤ r.steps :=
+  h.2.2.2.2
+
+def submitPost (feedLen : Nat) (valid : Bool) : Nat × Bool :=
+  if valid then (min 20 (feedLen + 1), true) else (feedLen, false)
+
+theorem submitPost_valid_caps_feed (feedLen : Nat) :
+    (submitPost feedLen true).1 ≤ 20 := by
+  unfold submitPost
+  simp only [ite_true]
+  exact Nat.min_le_left _ _
+
+theorem submitPost_invalid_keeps_feed (feedLen : Nat) :
+    submitPost feedLen false = (feedLen, false) := by
+  unfold submitPost
+  rw [ite_eq_right (by decide : ¬ (false = true))]
+
+def feedTop4 (xs : List Nat) : List Nat := xs.take 4
+
+theorem feedTop4_length_le (xs : List Nat) : (feedTop4 xs).length ≤ 4 := by
+  unfold feedTop4
+  rw [List.length_take]
+  exact Nat.min_le_left _ _
+
+def dishKeys {α β : Type} [DecidableEq β] (f : α → β) (ingredients : List α) : List β :=
+  dedupKeys (ingredients.map f)
+
+theorem dishKeys_nodup {α β : Type} [DecidableEq β] (f : α → β) (ingredients : List α) :
+    (dishKeys f ingredients).Nodup := by
+  unfold dishKeys
+  exact dedupKeys_nodup _
+
+theorem dishKeys_mem {α β : Type} [DecidableEq β] (f : α → β) (ingredients : List α) (k : β) :
+    k ∈ dishKeys f ingredients ↔ ∃ x ∈ ingredients, f x = k := by
+  unfold dishKeys
+  rw [dedupKeys_mem, List.mem_map]
+
+theorem dishKeys_are_normalized_unique {α β : Type} [DecidableEq β]
+    (f : α → β) (ingredients : List α) :
+    (dishKeys f ingredients).Nodup ∧
+    ∀ k ∈ dishKeys f ingredients, ∃ x ∈ ingredients, f x = k := by
+  exact ⟨dishKeys_nodup f ingredients, fun k hk => (dishKeys_mem f ingredients k).mp hk⟩
+
+theorem no_match_under_two {picks ingredients : List Nat} (h : picks.length < 2) :
+    ¬ DishMatches picks ingredients := by
+  intro hm
+  have hvalid := hm.1
+  unfold ValidSelection at hvalid
+  omega
+
+
+/-! ## Car map simulation and scale controls -/
+
+inductive SpeedBand where
+  | slow
+  | medium
+  | fast
+  deriving Repr, DecidableEq
+
+def bandRank : SpeedBand → Nat
+  | .slow => 0
+  | .medium => 1
+  | .fast => 2
+
+def speedBand (slowT fastT speed : Nat) : SpeedBand :=
+  if speed ≥ fastT then .fast else if speed ≥ slowT then .medium else .slow
+
+theorem speedBand_fast (slowT fastT speed : Nat) (h : fastT ≤ speed) :
+    speedBand slowT fastT speed = .fast := by
+  unfold speedBand
+  rw [ite_eq_left h]
+
+theorem speedBand_slow (slowT fastT speed : Nat) (hlow : slowT ≤ fastT)
+    (h : speed < slowT) :
+    speedBand slowT fastT speed = .slow := by
+  unfold speedBand
+  have hf : ¬ fastT ≤ speed := by omega
+  have hs : ¬ slowT ≤ speed := by omega
+  rw [ite_eq_right hf, ite_eq_right hs]
+
+theorem speedBand_medium (slowT fastT speed : Nat) (_hlow : slowT ≤ fastT)
+    (hs : slowT ≤ speed) (hf : speed < fastT) :
+    speedBand slowT fastT speed = .medium := by
+  unfold speedBand
+  have hnot : ¬ fastT ≤ speed := by omega
+  rw [ite_eq_right hnot, ite_eq_left hs]
+
+theorem speedBand_monotone (slowT fastT a b : Nat) (h : a ≤ b) :
+    bandRank (speedBand slowT fastT a) ≤ bandRank (speedBand slowT fastT b) := by
+  unfold speedBand
+  by_cases hb : fastT ≤ b
+  · rw [ite_eq_left hb]
+    by_cases ha : fastT ≤ a
+    · rw [ite_eq_left ha]
+      unfold bandRank
+      decide
+    · rw [ite_eq_right ha]
+      by_cases has : slowT ≤ a
+      · rw [ite_eq_left has]
+        unfold bandRank
+        decide
+      · rw [ite_eq_right has]
+        unfold bandRank
+        decide
+  · rw [ite_eq_right hb]
+    by_cases ha : fastT ≤ a
+    · have : fastT ≤ b := by omega
+      exact absurd this hb
+    rw [ite_eq_right ha]
+    by_cases hbs : slowT ≤ b
+    · rw [ite_eq_left hbs]
+      by_cases has : slowT ≤ a
+      · rw [ite_eq_left has]
+        unfold bandRank
+        decide
+      · rw [ite_eq_right has]
+        unfold bandRank
+        decide
+    · rw [ite_eq_right hbs]
+      have hnot : ¬ slowT ≤ a := by omega
+      rw [ite_eq_right hnot]
+      unfold bandRank
+      decide
+
+theorem speedBand_band_cases (slowT fastT speed : Nat) (_h : slowT ≤ fastT) :
+    speedBand slowT fastT speed = .slow ∨
+      speedBand slowT fastT speed = .medium ∨
+      speedBand slowT fastT speed = .fast := by
+  unfold speedBand
+  by_cases hf : fastT ≤ speed
+  · rw [ite_eq_left hf]; right; right; rfl
+  · rw [ite_eq_right hf]
+    by_cases hs : slowT ≤ speed
+    · rw [ite_eq_left hs]; right; left; rfl
+    · rw [ite_eq_right hs]; left; rfl
+
+def carIndex? (n count : Nat) : Option Nat :=
+  if 1 ≤ n ∧ n ≤ count then some (n - 1) else none
+
+def carNumber (i : Nat) : Nat := i + 1
+
+theorem carId_roundtrip (i count : Nat) (h : i < count) :
+    carIndex? (carNumber i) count = some i := by
+  unfold carIndex?
+  have hc : 1 ≤ carNumber i ∧ carNumber i ≤ count := by unfold carNumber; omega
+  rw [ite_eq_left hc]
+  simp [carNumber]
+
+theorem carId_zero_out_of_range (count : Nat) : carIndex? 0 count = none := by
+  unfold carIndex?
+  rw [ite_eq_right (by omega : ¬ (1 ≤ 0 ∧ 0 ≤ count))]
+
+theorem carId_too_large_out_of_range (n count : Nat) (h : count < n) :
+    carIndex? n count = none := by
+  unfold carIndex?
+  rw [ite_eq_right (by omega : ¬ (1 ≤ n ∧ n ≤ count))]
+
+theorem carIndex_valid (n count i : Nat) (h : carIndex? n count = some i) :
+    1 ≤ n ∧ n ≤ count ∧ i = n - 1 := by
+  unfold carIndex? at h
+  by_cases hc : 1 ≤ n ∧ n ≤ count
+  · rw [ite_eq_left hc] at h
+    injection h with heq
+    exact ⟨hc.1, hc.2, heq.symm⟩
+  · rw [ite_eq_right hc] at h
+    cases h
+
+def advance (d len nextLen dir speed dt : Int) : Int × Bool :=
+  let d' := d + dir * speed * dt
+  if d' < 0 ∨ len < d' then
+    ((if 0 < dir then 0 else nextLen), true)
+  else (d', false)
+
+theorem advance_no_respawn (d len nextLen dir speed dt : Int)
+    (h0 : 0 ≤ d + dir * speed * dt) (h1 : d + dir * speed * dt ≤ len) :
+    advance d len nextLen dir speed dt = (d + dir * speed * dt, false) := by
+  unfold advance
+  rw [ite_eq_right (by omega : ¬ (d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt))]
+
+theorem advance_forward_respawn (d len nextLen dir speed dt : Int)
+    (hdir : 0 < dir) (h : len < d + dir * speed * dt) :
+    advance d len nextLen dir speed dt = (0, true) := by
+  unfold advance
+  have hcond : d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt := Or.inr h
+  rw [ite_eq_left hcond, ite_eq_left hdir]
+
+theorem advance_backward_respawn (d len nextLen dir speed dt : Int)
+    (hdir : dir < 0) (h : d + dir * speed * dt < 0) :
+    advance d len nextLen dir speed dt = (nextLen, true) := by
+  unfold advance
+  have hcond : d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt := Or.inl h
+  have hn : ¬ (0 < dir) := by omega
+  rw [ite_eq_left hcond, ite_eq_right hn]
+
+theorem advance_respawn_count (d len nextLen dir speed dt : Int) :
+    (advance d len nextLen dir speed dt).2 = true ↔
+      d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt := by
+  unfold advance
+  by_cases h : d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt
+  · rw [ite_eq_left h]
+    simp [h]
+  · rw [ite_eq_right h]
+    simp [h]
+
+theorem advance_bounds (d len nextLen dir speed dt : Int) (hnext : 0 ≤ nextLen) :
+    0 ≤ (advance d len nextLen dir speed dt).1 ∧
+    ((advance d len nextLen dir speed dt).2 = true →
+      (advance d len nextLen dir speed dt).1 ≤ nextLen) ∧
+    ((advance d len nextLen dir speed dt).2 = false →
+      (advance d len nextLen dir speed dt).1 ≤ len) := by
+  unfold advance
+  by_cases h : d + dir * speed * dt < 0 ∨ len < d + dir * speed * dt
+  · rw [ite_eq_left h]
+    constructor
+    · split <;> omega
+    · constructor
+      · intro _; split <;> omega
+      · intro hfalse; cases hfalse
+  · rw [ite_eq_right h]
+    have h0 : 0 ≤ d + dir * speed * dt := by omega
+    have h1 : d + dir * speed * dt ≤ len := by omega
+    refine ⟨h0, ?_, ?_⟩
+    · intro htrue; cases htrue
+    · intro _; exact h1
+
+def clamp01 (x : Int) : Int :=
+  if x < 0 then 0 else if 1 < x then 1 else x
+
+theorem clamp01_bounds (x : Int) : 0 ≤ clamp01 x ∧ clamp01 x ≤ 1 := by
+  unfold clamp01
+  by_cases h0 : x < 0
+  · rw [ite_eq_left h0]
+    decide
+  · rw [ite_eq_right h0]
+    by_cases h1 : 1 < x
+    · rw [ite_eq_left h1]
+      decide
+    · rw [ite_eq_right h1]
+      omega
+
+theorem clamp01_caps_high (x : Int) (h : 1 ≤ x) : clamp01 x = 1 := by
+  unfold clamp01
+  have h0 : ¬ x < 0 := by omega
+  rw [ite_eq_right h0]
+  by_cases h1 : 1 < x
+  · rw [ite_eq_left h1]
+  · rw [ite_eq_right h1]
+    omega
+
+theorem clamp01_caps_low (x : Int) (h : x ≤ 0) : clamp01 x = 0 := by
+  unfold clamp01
+  by_cases h0 : x < 0
+  · rw [ite_eq_left h0]
+  · rw [ite_eq_right h0]
+    rw [ite_eq_right (by omega : ¬ (1 < x))]
+    omega
+
+theorem clamp01_keeps_mid (x : Int) (h0 : 0 ≤ x) (h1 : x ≤ 1) : clamp01 x = x := by
+  unfold clamp01
+  rw [ite_eq_right (by omega : ¬ x < 0), ite_eq_right (by omega : ¬ 1 < x)]
+
+def followZoom (current : Nat) : Nat := max current 152
+
+theorem followZoom_at_least_current (z : Nat) : z ≤ followZoom z := by
+  unfold followZoom
+  exact Nat.le_max_left _ _
+
+theorem followZoom_at_least_min (z : Nat) : 152 ≤ followZoom z := by
+  unfold followZoom
+  exact Nat.le_max_right _ _
+
+inductive ZoomCommand where
+  | none
+  | some (id : Nat) (delta : Int)
+
+def requestZoom (counter : Nat) (cmd : ZoomCommand) (delta : Int) : Nat × ZoomCommand :=
+  if delta = 0 then (counter, cmd) else (counter + 1, ZoomCommand.some (counter + 1) delta)
+
+theorem requestZoom_zero (counter : Nat) (cmd : ZoomCommand) :
+    requestZoom counter cmd 0 = (counter, cmd) := by
+  unfold requestZoom
+  rw [ite_eq_left rfl]
+
+theorem requestZoom_nonzero (counter : Nat) (cmd : ZoomCommand) (delta : Int) (h : delta ≠ 0) :
+    requestZoom counter cmd delta = (counter + 1, ZoomCommand.some (counter + 1) delta) := by
+  unfold requestZoom
+  rw [ite_eq_right h]
+
+def cycleScale (scales : List Nat) (index : Nat) : Nat :=
+  scales[(index + 1) % scales.length]!
+
+-- Previous index exists and length > 0; index+1 mod length < length.
+theorem cycleScale_index_lt (scales : List Nat) (index : Nat) (h : 0 < scales.length) :
+    (index + 1) % scales.length < scales.length := by
+  exact Nat.mod_lt _ h
+
+-- Selecting a valid car updates to its index; invalid keeps current.
+def applyMapSelect (current : Option Nat) (n count : Nat) : Option Nat :=
+  match carIndex? n count with
+  | some i => some i
+  | none => current
+
+theorem applyMapSelect_valid (current : Option Nat) (n count : Nat) (h1 : 1 ≤ n) (h2 : n ≤ count) :
+    applyMapSelect current n count = some (n - 1) := by
+  unfold applyMapSelect carIndex?
+  have hc : 1 ≤ n ∧ n ≤ count := ⟨h1, h2⟩
+  simp only [hc, and_self, ite_true]
+
+theorem applyMapSelect_invalid (current : Option Nat) (n count : Nat)
+    (h : ¬ (1 ≤ n ∧ n ≤ count)) :
+    applyMapSelect current n count = current := by
+  unfold applyMapSelect carIndex?
+  rw [ite_eq_right h]
+
+-- Speed scale whitelist: accepted when listed, rejected otherwise.
+def applySpeed (current : Nat) (allowed : List Nat) (scale : Nat) : Nat :=
+  if scale ∈ allowed then scale else current
+
+theorem applySpeed_allowed (current : Nat) (allowed : List Nat) (scale : Nat)
+    (h : scale ∈ allowed) : applySpeed current allowed scale = scale := by
+  unfold applySpeed
+  rw [ite_eq_left h]
+
+theorem applySpeed_rejected (current : Nat) (allowed : List Nat) (scale : Nat)
+    (h : scale ∉ allowed) : applySpeed current allowed scale = current := by
+  unfold applySpeed
+  rw [ite_eq_right h]
+
+theorem applySpeed_idempotent (current : Nat) (allowed : List Nat) (scale : Nat) :
+    applySpeed (applySpeed current allowed scale) allowed scale =
+      applySpeed current allowed scale := by
+  by_cases h : scale ∈ allowed
+  · rw [applySpeed_allowed _ _ _ h, applySpeed_allowed _ _ _ h]
+  · rw [applySpeed_rejected _ _ _ h, applySpeed_rejected _ _ _ h]
+
+/-! ## Minimum gap enforcement and road picking -/
+
+def Gapped (gap : Nat) : List Nat → Prop
+  | [] => True
+  | [_] => True
+  | a :: b :: rest => (b = 0 ∨ b + gap ≤ a) ∧ Gapped gap (b :: rest)
+
+def enforceDown (gap : Nat) : Option Nat → List Nat → List Nat
+  | _, [] => []
+  | none, x :: xs => x :: enforceDown gap (some x) xs
+  | some limit, x :: xs =>
+      let x' := if x > limit - gap then limit - gap else x
+      x' :: enforceDown gap (some x') xs
+
+theorem min_gap_step (gap l x : Nat) :
+    let x' := if x > l - gap then l - gap else x
+    x' = 0 ∨ x' + gap ≤ l := by
+  dsimp only
+  by_cases h : x > l - gap
+  · rw [ite_eq_left h]
+    by_cases hg : gap ≤ l
+    · right; omega
+    · left; omega
+  · rw [ite_eq_right h]
+    by_cases hg : gap ≤ l
+    · right; omega
+    · left; omega
+
+theorem enforceDown_gapped_some (gap : Nat) (l : Nat) (xs : List Nat) :
+    Gapped gap (enforceDown gap (some l) xs) ∧
+    (∀ y, (enforceDown gap (some l) xs).head? = some y → y = 0 ∨ y + gap ≤ l) := by
+  induction xs generalizing l with
+  | nil =>
+    constructor
+    · simp [enforceDown, Gapped]
+    · intro y hy
+      simp [enforceDown] at hy
+  | cons x xs ih =>
+    let x' := (if x > l - gap then l - gap else x)
+    have hx' : x' = 0 ∨ x' + gap ≤ l := by
+      dsimp only [x']
+      exact min_gap_step gap l x
+    have hres : enforceDown gap (some l) (x :: xs) =
+        x' :: enforceDown gap (some x') xs := by
+      simp only [enforceDown]
+      rfl
+    have ih' := ih x'
+    constructor
+    · rw [hres]
+      cases htail : enforceDown gap (some x') xs with
+      | nil => simp [Gapped]
+      | cons y ys =>
+        have hhead := ih'.2 y (by rw [htail]; rfl)
+        have hgtail := ih'.1
+        rw [htail] at hgtail
+        exact ⟨hhead, hgtail⟩
+    · intro y hy
+      rw [hres] at hy
+      simp only [List.head?_cons, Option.some.injEq] at hy
+      rw [← hy]
+      exact hx'
+
+theorem enforceDown_gapped (gap : Nat) (limit : Option Nat) (xs : List Nat) :
+    Gapped gap (enforceDown gap limit xs) := by
+  cases limit with
+  | some l => exact (enforceDown_gapped_some gap l xs).1
+  | none =>
+    cases xs with
+    | nil => simp [enforceDown, Gapped]
+    | cons x xs =>
+      have h := enforceDown_gapped_some gap x xs
+      simp only [enforceDown]
+      cases htail : enforceDown gap (some x) xs with
+      | nil => simp [Gapped]
+      | cons y ys =>
+        have hhead := h.2 y (by rw [htail]; rfl)
+        have hgtail := h.1
+        rw [htail] at hgtail
+        exact ⟨hhead, hgtail⟩
+
+def reflect (len : Nat) (xs : List Nat) : List Nat :=
+  xs.map (fun d => len - d)
+
+def GappedUp (gap len : Nat) : List Nat → Prop
+  | [] => True
+  | [_] => True
+  | a :: b :: rest => (b = len ∨ a + gap ≤ b) ∧ GappedUp gap len (b :: rest)
+
+theorem reflect_reflect (len : Nat) (xs : List Nat) (h : ∀ d ∈ xs, d ≤ len) :
+    reflect len (reflect len xs) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have hx : x ≤ len := h x (by simp)
+    have hxs : ∀ d ∈ xs, d ≤ len := fun d hd => h d (List.mem_cons_of_mem x hd)
+    unfold reflect at ih ⊢
+    simp only [List.map_cons]
+    rw [ih hxs]
+    congr 1
+    omega
+
+theorem enforceDown_all_le (gap : Nat) (limit : Option Nat) (xs : List Nat) (M : Nat)
+    (hxs : ∀ x ∈ xs, x ≤ M) (hlim : ∀ l, limit = some l → l ≤ M) :
+    ∀ y ∈ enforceDown gap limit xs, y ≤ M := by
+  induction xs generalizing limit with
+  | nil => simp [enforceDown]
+  | cons x xs ih =>
+    have hxM : x ≤ M := hxs x (by simp)
+    have hxs' : ∀ z ∈ xs, z ≤ M := fun z hz => hxs z (List.mem_cons_of_mem x hz)
+    intro y hy
+    cases limit with
+    | none =>
+      simp only [enforceDown, List.mem_cons] at hy
+      rcases hy with rfl | hyxs
+      · exact hxM
+      · exact ih (some x) hxs' (fun l hl => by injection hl with hl'; rw [← hl']; exact hxM) y hyxs
+    | some l =>
+      let x' := if x > l - gap then l - gap else x
+      have hxle : x' ≤ x := by
+        dsimp only [x']
+        by_cases h : x > l - gap
+        · rw [ite_eq_left h]; omega
+        · rw [ite_eq_right h]; omega
+      have hres : enforceDown gap (some l) (x :: xs) =
+          x' :: enforceDown gap (some x') xs := by
+        simp only [enforceDown]; rfl
+      rw [hres, List.mem_cons] at hy
+      rcases hy with rfl | hyxs
+      · omega
+      · exact ih (some x') hxs' (fun l hl => by injection hl with hl'; rw [← hl']; omega) y hyxs
+
+theorem gapped_reflect_up (gap len : Nat) (es : List Nat)
+    (hbound : ∀ e ∈ es, e ≤ len) :
+    Gapped gap es → GappedUp gap len (reflect len es) := by
+  induction es with
+  | nil => intro _; simp [reflect, GappedUp]
+  | cons a rest ih =>
+    cases rest with
+    | nil => intro _; simp [reflect, GappedUp]
+    | cons b bs =>
+      intro hg
+      have ha : a ≤ len := hbound a (by simp)
+      have hb : b ≤ len := hbound b (by simp)
+      have hbrest : ∀ e ∈ b :: bs, e ≤ len := fun e he => hbound e (List.mem_cons_of_mem a he)
+      have hg' := hg
+      simp only [Gapped] at hg'
+      rcases hg' with ⟨hstep, hgtail⟩
+      have ih' := ih hbrest hgtail
+      simp only [reflect, List.map_cons]
+      change ((len - b) = len ∨ (len - a) + gap ≤ len - b) ∧
+        GappedUp gap len ((len - b) :: List.map (fun d => len - d) bs)
+      constructor
+      · rcases hstep with hzero | hgap
+        · left
+          omega
+        · right
+          omega
+      · simpa only [reflect, List.map_cons] using ih'
+
+def enforceUp (gap len : Nat) (xs : List Nat) : List Nat :=
+  reflect len (enforceDown gap none (reflect len xs))
+
+theorem reflect_all_le (len : Nat) (xs : List Nat) :
+    ∀ e ∈ reflect len xs, e ≤ len := by
+  intro e he
+  rw [reflect] at he
+  rcases List.mem_map.mp he with ⟨d, hd, rfl⟩
+  omega
+
+theorem enforceDown_all_le_of_none (gap : Nat) (xs : List Nat) (M : Nat)
+    (hxs : ∀ x ∈ xs, x ≤ M) :
+    ∀ y ∈ enforceDown gap none xs, y ≤ M :=
+  enforceDown_all_le gap none xs M hxs (fun l hl => by cases hl)
+
+theorem enforceUp_gapped (gap len : Nat) (xs : List Nat) :
+    GappedUp gap len (enforceUp gap len xs) := by
+  unfold enforceUp
+  have h1 : ∀ e ∈ reflect len xs, e ≤ len := reflect_all_le len xs
+  have h2 : Gapped gap (enforceDown gap none (reflect len xs)) :=
+    enforceDown_gapped gap none (reflect len xs)
+  have h3 : ∀ e ∈ enforceDown gap none (reflect len xs), e ≤ len :=
+    enforceDown_all_le_of_none gap (reflect len xs) len h1
+  exact gapped_reflect_up gap len (enforceDown gap none (reflect len xs)) h3 h2
+
+def pickIdx (target : Nat) : List Nat → Nat
+  | [] => 0
+  | c :: cs => if target ≤ c then 0 else 1 + pickIdx target cs
+
+theorem pickIdx_eq_length_of_all_lt (target : Nat) (cum : List Nat)
+    (h : ∀ c ∈ cum, c < target) : pickIdx target cum = cum.length := by
+  induction cum with
+  | nil => rfl
+  | cons c cs ih =>
+    have hc : ¬ target ≤ c := by
+      have := h c (by simp); omega
+    rw [pickIdx, ite_eq_right hc]
+    rw [ih (fun x hx => h x (List.mem_cons_of_mem c hx))]
+    simp only [List.length_cons]
+    omega
+
+theorem pickIdx_sound (target : Nat) (cum : List Nat)
+    (h : ∃ c ∈ cum, target ≤ c) :
+    pickIdx target cum < cum.length ∧
+    ∃ c, cum[pickIdx target cum]? = some c ∧ target ≤ c := by
+  induction cum with
+  | nil => rcases h with ⟨c, hc, _⟩; cases hc
+  | cons c cs ih =>
+    by_cases hc : target ≤ c
+    · rw [pickIdx, ite_eq_left hc]
+      constructor
+      · simp only [List.length_cons]
+        omega
+      · exact ⟨c, rfl, hc⟩
+    · rw [pickIdx, ite_eq_right hc]
+      have hcs : ∃ d ∈ cs, target ≤ d := by
+        rcases h with ⟨d, hd, htd⟩
+        rcases List.mem_cons.mp hd with rfl | hd'
+        · exact absurd htd hc
+        · exact ⟨d, hd', htd⟩
+      rcases ih hcs with ⟨hlt, d, hget, htd⟩
+      constructor
+      · simp only [List.length_cons]
+        omega
+      · refine ⟨d, ?_, htd⟩
+        rw [show 1 + pickIdx target cs = pickIdx target cs + 1 by omega]
+        rw [List.getElem?_cons_succ]
+        exact hget
+
 /-! ## Car popup toggle and fade -/
 
 /-- Popup state shared by the web, Android, and iOS car maps. -/
@@ -1246,21 +2097,32 @@ structure PopupState where
   openedAt : Nat
   deriving Repr, DecidableEq
 
-/-- Inputs that change the popup state. `clickCar` is a tap on a car;
-`selectCar` is a programmatic selection that opens the popup; `syncSelected` is
-the web state sync, which keeps a closed popup closed for the same car. -/
 inductive PopupEvent
   | clickCar (id : Nat) (time : Nat)
   | selectCar (id : Nat) (time : Nat)
   | syncSelected (id : Nat) (time : Nat)
 
-/-- Model of the popup toggle on all three platforms: a click on another car
-selects it and opens its popup; a click on the selected car closes an open
-popup and keeps the selection; a click on the selected car after it faded
-reopens the popup with a new timer. -/
+def popupFadeMs : Nat := 5000
+
+def edgeAlpha (edge : Nat) : Nat :=
+  if edge ≤ 40 then 0 else min 80 (edge - 40)
+
+def autoAlpha (elapsed : Nat) : Nat :=
+  if elapsed ≥ popupFadeMs then 0 else popupFadeMs - elapsed
+
+def combinedAlpha (edge elapsed : Nat) : Nat :=
+  min (edgeAlpha edge) (autoAlpha elapsed)
+
+def popupVisible (s : PopupState) (now : Nat) : Prop :=
+  s.popupOpen = true ∧ autoAlpha (now - s.openedAt) > 0
+
+instance popupVisibleDecidable (s : PopupState) (now : Nat) : Decidable (popupVisible s now) := by
+  unfold popupVisible
+  infer_instance
+
 def popupStep (s : PopupState) : PopupEvent → PopupState
   | .clickCar id t =>
-      if s.selected = some id ∧ s.popupOpen = true then
+      if s.selected = some id ∧ popupVisible s t then
         { s with popupOpen := false }
       else
         { selected := some id, popupOpen := true, openedAt := t }
@@ -1269,32 +2131,37 @@ def popupStep (s : PopupState) : PopupEvent → PopupState
       if s.selected = some id then s
       else { selected := some id, popupOpen := true, openedAt := t }
 
-/-- The 5-second popup fade duration in milliseconds. -/
-def popupFadeMs : Nat := 5000
-
-/-- Edge fade: fully opaque at least 40 px from the edge, fading to 0 over the
-next 80 px, on a 0–80 scale. -/
-def edgeAlpha (edge : Nat) : Nat :=
-  if edge ≤ 40 then 0 else min 80 (edge - 40)
-
-/-- Auto-fade alpha in 1/5000 units: 5000 at open, 0 after 5 seconds. -/
-def autoAlpha (elapsed : Nat) : Nat :=
-  if elapsed ≥ popupFadeMs then 0 else popupFadeMs - elapsed
-
-/-- Popup opacity is the smaller of the edge fade and the auto fade. -/
-def combinedAlpha (edge elapsed : Nat) : Nat :=
-  min (edgeAlpha edge) (autoAlpha elapsed)
-
-/-- The popup is visible while it is open and the auto fade has not ended. -/
-def popupVisible (s : PopupState) (now : Nat) : Prop :=
-  s.popupOpen = true ∧ autoAlpha (now - s.openedAt) > 0
-
 theorem autoAlpha_at_open : autoAlpha 0 = popupFadeMs := by
   simp [autoAlpha, popupFadeMs]
 
 theorem autoAlpha_zero_after_fade (elapsed : Nat) (h : elapsed ≥ popupFadeMs) :
     autoAlpha elapsed = 0 := by
-  simp [autoAlpha, h]
+  unfold autoAlpha
+  rw [ite_eq_left h]
+
+theorem autoAlpha_pos_iff (elapsed : Nat) :
+    autoAlpha elapsed > 0 ↔ elapsed < popupFadeMs := by
+  unfold autoAlpha popupFadeMs
+  by_cases h : elapsed ≥ 5000
+  · rw [ite_eq_left h]
+    omega
+  · rw [ite_eq_right h]
+    omega
+
+theorem autoAlpha_eq_sub (elapsed : Nat) (h : elapsed < popupFadeMs) :
+    autoAlpha elapsed = popupFadeMs - elapsed := by
+  unfold autoAlpha
+  rw [ite_eq_right (by omega : ¬ elapsed ≥ popupFadeMs)]
+
+theorem autoAlpha_step (t : Nat) (h : t < popupFadeMs) :
+    autoAlpha (t + 1) = autoAlpha t - 1 := by
+  rw [autoAlpha_eq_sub t h]
+  by_cases hlt : t + 1 < popupFadeMs
+  · rw [autoAlpha_eq_sub (t + 1) hlt]
+    omega
+  · have heq : t + 1 = popupFadeMs := by omega
+    rw [heq, autoAlpha_zero_after_fade _ (by omega)]
+    omega
 
 theorem autoAlpha_le_max (elapsed : Nat) : autoAlpha elapsed ≤ popupFadeMs := by
   unfold autoAlpha popupFadeMs
@@ -1303,19 +2170,15 @@ theorem autoAlpha_le_max (elapsed : Nat) : autoAlpha elapsed ≤ popupFadeMs := 
 theorem autoAlpha_antitone (a b : Nat) (h : a ≤ b) :
     autoAlpha b ≤ autoAlpha a := by
   unfold autoAlpha popupFadeMs
-  split <;> split <;> omega
-
-theorem autoAlpha_positive_before_fade (elapsed : Nat) (h : elapsed < popupFadeMs) :
-    autoAlpha elapsed > 0 := by
-  have hnot : ¬ elapsed ≥ popupFadeMs := by omega
-  unfold autoAlpha
-  simp only [hnot, ite_false]
-  omega
-
-theorem autoAlpha_at_one_three_five_six_seconds :
-    autoAlpha 1000 = 4000 ∧ autoAlpha 3000 = 2000 ∧
-    autoAlpha 5000 = 0 ∧ autoAlpha 6000 = 0 := by
-  decide
+  by_cases ha : a ≥ 5000
+  · have hb : b ≥ 5000 := by omega
+    rw [ite_eq_left ha, ite_eq_left hb]
+    simp
+  · by_cases hb : b ≥ 5000
+    · rw [ite_eq_left hb, ite_eq_right ha]
+      omega
+    · rw [ite_eq_right hb, ite_eq_right ha]
+      omega
 
 theorem edgeAlpha_le_max (edge : Nat) : edgeAlpha edge ≤ 80 := by
   unfold edgeAlpha
@@ -1323,18 +2186,34 @@ theorem edgeAlpha_le_max (edge : Nat) : edgeAlpha edge ≤ 80 := by
   · omega
   · exact Nat.min_le_left _ _
 
-theorem edgeAlpha_monotone (a b : Nat) (h : a ≤ b) : edgeAlpha a ≤ edgeAlpha b := by
+theorem edgeAlpha_zero_of_le (edge : Nat) (h : edge ≤ 40) : edgeAlpha edge = 0 := by
   unfold edgeAlpha
-  split <;> split <;> omega
+  rw [ite_eq_left h]
 
-theorem edgeAlpha_at_forty : edgeAlpha 40 = 0 := by
-  simp [edgeAlpha]
-
-theorem edgeAlpha_saturates (edge : Nat) (h : 120 ≤ edge) : edgeAlpha edge = 80 := by
-  have h1 : ¬ edge ≤ 40 := by omega
+theorem edgeAlpha_full_of_ge (edge : Nat) (h : 120 ≤ edge) : edgeAlpha edge = 80 := by
   unfold edgeAlpha
-  simp only [h1, ite_false]
-  exact Nat.min_eq_left (by omega)
+  rw [ite_eq_right (by omega : ¬ edge ≤ 40)]
+  apply Nat.min_eq_left
+  omega
+
+theorem edgeAlpha_antitone (a b : Nat) (h : a ≤ b) :
+    edgeAlpha a ≤ edgeAlpha b := by
+  unfold edgeAlpha
+  by_cases ha : a ≤ 40
+  · rw [ite_eq_left ha]
+    omega
+  · have hb : ¬ b ≤ 40 := by omega
+    rw [ite_eq_right ha, ite_eq_right hb]
+    have hsub : a - 40 ≤ b - 40 := by omega
+    by_cases h80 : b - 40 ≤ 80
+    · calc min 80 (a - 40) ≤ a - 40 := Nat.min_le_right _ _
+        _ ≤ b - 40 := hsub
+        _ = min 80 (b - 40) := by rw [Nat.min_eq_right h80]
+    · have hmin : min 80 (b - 40) = 80 := by
+        apply Nat.min_eq_left
+        omega
+      rw [hmin]
+      exact Nat.min_le_left _ _
 
 theorem combinedAlpha_le_auto (edge elapsed : Nat) :
     combinedAlpha edge elapsed ≤ autoAlpha elapsed := by
@@ -1346,49 +2225,117 @@ theorem combinedAlpha_le_edge (edge elapsed : Nat) :
   unfold combinedAlpha
   exact Nat.min_le_left _ _
 
-theorem combinedAlpha_le_max (edge elapsed : Nat) :
-    combinedAlpha edge elapsed ≤ 80 :=
-  Nat.le_trans (combinedAlpha_le_edge edge elapsed) (edgeAlpha_le_max edge)
-
 theorem combinedAlpha_zero_after_fade (edge elapsed : Nat) (h : elapsed ≥ popupFadeMs) :
     combinedAlpha edge elapsed = 0 := by
   unfold combinedAlpha
-  simp [autoAlpha_zero_after_fade elapsed h]
+  rw [autoAlpha_zero_after_fade elapsed h]
+  exact Nat.min_zero _
 
 theorem combinedAlpha_full_at_open (edge : Nat) (h : 120 ≤ edge) :
     combinedAlpha edge 0 = 80 := by
-  have h1 : ¬ edge ≤ 40 := by omega
-  have h2 : min 80 (edge - 40) = 80 := by
-    apply Nat.min_eq_left
-    omega
-  unfold combinedAlpha edgeAlpha autoAlpha popupFadeMs
-  simp [h1, h2]
+  unfold combinedAlpha
+  rw [edgeAlpha_full_of_ge edge h, autoAlpha_at_open]
+  apply Nat.min_eq_left
+  simp [popupFadeMs]
 
-theorem combinedAlpha_monotone_edge (a b elapsed : Nat) (h : a ≤ b) :
+theorem edgeAlpha_zero_iff (edge : Nat) : edgeAlpha edge = 0 ↔ edge ≤ 40 := by
+  unfold edgeAlpha
+  by_cases h : edge ≤ 40
+  · rw [ite_eq_left h]
+    simp [h]
+  · rw [ite_eq_right h]
+    constructor
+    · intro hmin
+      rcases Nat.min_eq_zero_iff.mp hmin with h80 | hsub
+      · omega
+      · omega
+    · intro h; omega
+
+theorem autoAlpha_zero_iff (elapsed : Nat) :
+    autoAlpha elapsed = 0 ↔ elapsed ≥ popupFadeMs := by
+  unfold autoAlpha
+  by_cases h : elapsed ≥ popupFadeMs
+  · rw [ite_eq_left h]
+    simp [h]
+  · rw [ite_eq_right h]
+    constructor
+    · intro he; omega
+    · intro hh; exact absurd hh h
+
+theorem combinedAlpha_zero_iff (edge elapsed : Nat) :
+    combinedAlpha edge elapsed = 0 ↔ edge ≤ 40 ∨ elapsed ≥ popupFadeMs := by
+  unfold combinedAlpha
+  rw [Nat.min_eq_zero_iff, edgeAlpha_zero_iff, autoAlpha_zero_iff]
+
+theorem combinedAlpha_antitone_elapsed (edge a b : Nat) (h : a ≤ b) :
+    combinedAlpha edge b ≤ combinedAlpha edge a := by
+  unfold combinedAlpha
+  have hauto := autoAlpha_antitone a b h
+  by_cases hb : autoAlpha b ≤ edgeAlpha edge
+  · rw [Nat.min_eq_right hb, Nat.le_min]
+    exact ⟨hb, hauto⟩
+  · have hlt : edgeAlpha edge < autoAlpha b := Nat.lt_of_not_ge hb
+    have hle : edgeAlpha edge ≤ autoAlpha b := Nat.le_of_lt hlt
+    rw [Nat.min_eq_left hle, Nat.le_min]
+    exact ⟨Nat.le_refl _, by omega⟩
+
+theorem combinedAlpha_antitone_edge (a b elapsed : Nat) (h : a ≤ b) :
     combinedAlpha a elapsed ≤ combinedAlpha b elapsed := by
   unfold combinedAlpha
-  have he := edgeAlpha_monotone a b h
-  omega
+  have hedge := edgeAlpha_antitone a b h
+  by_cases hb : autoAlpha elapsed ≤ edgeAlpha b
+  · rw [Nat.min_eq_right hb]
+    exact Nat.min_le_right _ _
+  · have hlt : edgeAlpha b < autoAlpha elapsed := Nat.lt_of_not_ge hb
+    rw [Nat.min_eq_left (Nat.le_of_lt hlt)]
+    exact Nat.le_trans (Nat.min_le_left _ _) hedge
+
+theorem combinedAlpha_le_max (edge elapsed : Nat) :
+    combinedAlpha edge elapsed ≤ 80 := by
+  exact Nat.le_trans (combinedAlpha_le_edge edge elapsed) (edgeAlpha_le_max edge)
+
+theorem popupVisible_iff (s : PopupState) (now : Nat) :
+    popupVisible s now ↔ s.popupOpen = true ∧ now - s.openedAt < popupFadeMs := by
+  unfold popupVisible
+  rw [autoAlpha_pos_iff]
+
+theorem popupVisible_time_iff (s : PopupState) (now : Nat) :
+    popupVisible s now ↔ s.popupOpen = true ∧ now < s.openedAt + popupFadeMs := by
+  have hpos : 0 < popupFadeMs := by decide
+  rw [popupVisible_iff]
+  constructor
+  · intro h; rcases h with ⟨ho, hel⟩
+    refine ⟨ho, ?_⟩
+    by_cases h : s.openedAt ≤ now
+    · omega
+    · omega
+  · intro h; rcases h with ⟨ho, hlt⟩
+    refine ⟨ho, ?_⟩
+    by_cases h : s.openedAt ≤ now
+    · omega
+    · rw [Nat.sub_eq_zero_of_le (by omega : now ≤ s.openedAt)]
+      omega
 
 theorem click_other_opens (s : PopupState) (id t : Nat) (h : s.selected ≠ some id) :
     (popupStep s (.clickCar id t)).selected = some id ∧
     (popupStep s (.clickCar id t)).popupOpen = true ∧
     (popupStep s (.clickCar id t)).openedAt = t := by
-  have hc : ¬ (s.selected = some id ∧ s.popupOpen = true) := fun h' => h h'.1
+  have hc : ¬ (s.selected = some id ∧ popupVisible s t) := fun h' => h h'.1
   simp [popupStep, hc]
 
-theorem click_selected_open_closes (s : PopupState) (id t : Nat)
-    (hs : s.selected = some id) (ho : s.popupOpen = true) :
+theorem click_selected_visible_closes (s : PopupState) (id t : Nat)
+    (hs : s.selected = some id) (ho : s.popupOpen = true)
+    (hv : autoAlpha (t - s.openedAt) > 0) :
     (popupStep s (.clickCar id t)).popupOpen = false ∧
-    (popupStep s (.clickCar id t)).selected = s.selected :=
-  by
-    have hc : s.selected = some id ∧ s.popupOpen = true := ⟨hs, ho⟩
-    simp [popupStep, hc]
+    (popupStep s (.clickCar id t)).selected = s.selected := by
+  have hc : s.selected = some id ∧ popupVisible s t := ⟨hs, ⟨ho, hv⟩⟩
+  simp [popupStep, hc]
 
 theorem click_same_car_keeps_selection (s : PopupState) (id t : Nat) :
     (popupStep s (.clickCar id t)).selected = some id := by
-  by_cases hc : s.selected = some id ∧ s.popupOpen = true
-  · simp [popupStep, hc]
+  by_cases hc : s.selected = some id ∧ popupVisible s t
+  · have hs : s.selected = some id := hc.1
+    simp [popupStep, hc]
   · simp [popupStep, hc]
 
 theorem click_selected_closed_reopens (s : PopupState) (id t : Nat)
@@ -1396,28 +2343,13 @@ theorem click_selected_closed_reopens (s : PopupState) (id t : Nat)
     (popupStep s (.clickCar id t)).popupOpen = true ∧
     (popupStep s (.clickCar id t)).openedAt = t ∧
     (popupStep s (.clickCar id t)).selected = some id := by
-  have hn : ¬ (s.selected = some id ∧ s.popupOpen = true) := fun h' => by
-    rw [hc] at h'
-    exact Bool.false_ne_true h'.2
-  simp [popupStep, hn]
-
-theorem programmatic_selection_opens (s : PopupState) (id t : Nat) :
-    (popupStep s (.selectCar id t)).selected = some id ∧
-    (popupStep s (.selectCar id t)).popupOpen = true ∧
-    (popupStep s (.selectCar id t)).openedAt = t :=
-  ⟨rfl, rfl, rfl⟩
-
-theorem sync_same_selected_keeps_state (s : PopupState) (id t : Nat)
-    (hs : s.selected = some id) :
-    popupStep s (.syncSelected id t) = s := by
-  simp [popupStep, hs]
-
-theorem sync_other_selected_opens (s : PopupState) (id t : Nat)
-    (h : s.selected ≠ some id) :
-    (popupStep s (.syncSelected id t)).selected = some id ∧
-    (popupStep s (.syncSelected id t)).popupOpen = true ∧
-    (popupStep s (.syncSelected id t)).openedAt = t := by
-  simp [popupStep, h]
+  have hnv : ¬ popupVisible s t := by
+    unfold popupVisible
+    rw [hc]
+    intro h
+    exact Bool.false_ne_true h.1
+  have hnot : ¬ (s.selected = some id ∧ popupVisible s t) := fun h' => hnv h'.2
+  simp [popupStep, hnot]
 
 theorem closed_popup_not_visible (s : PopupState) (now : Nat)
     (h : s.popupOpen = false) : ¬ popupVisible s now := by
@@ -1433,26 +2365,120 @@ theorem popup_hides_after_five_seconds (s : PopupState) (now : Nat)
   rw [autoAlpha_zero_after_fade (now - s.openedAt) h] at hz
   omega
 
-theorem popupVisible_iff (s : PopupState) (now : Nat) :
-    popupVisible s now ↔ s.popupOpen = true ∧ now - s.openedAt < popupFadeMs := by
+theorem click_selected_after_fade_reopens (s : PopupState) (id t : Nat)
+    (_hs : s.selected = some id) (hf : t - s.openedAt ≥ popupFadeMs) :
+    (popupStep s (.clickCar id t)).popupOpen = true ∧
+    (popupStep s (.clickCar id t)).openedAt = t ∧
+    (popupStep s (.clickCar id t)).selected = some id := by
+  have hnv : ¬ popupVisible s t := popup_hides_after_five_seconds s t hf
+  have hnot : ¬ (s.selected = some id ∧ popupVisible s t) := fun h' => hnv h'.2
+  simp [popupStep, hnot]
+
+theorem programmatic_selection_opens (s : PopupState) (id t : Nat) :
+    (popupStep s (.selectCar id t)).selected = some id ∧
+    (popupStep s (.selectCar id t)).popupOpen = true ∧
+    (popupStep s (.selectCar id t)).openedAt = t :=
+  ⟨rfl, rfl, rfl⟩
+
+theorem sync_same_selected_keeps_state (s : PopupState) (id t : Nat)
+    (hs : s.selected = some id) :
+    popupStep s (.syncSelected id t) = s := by
+  simp [popupStep, hs]
+
+theorem sync_other_selected_opens (s : PopupState) (id t : Nat)
+    (hs : s.selected ≠ some id) :
+    (popupStep s (.syncSelected id t)).selected = some id ∧
+    (popupStep s (.syncSelected id t)).popupOpen = true ∧
+    (popupStep s (.syncSelected id t)).openedAt = t := by
+  have hnot : ¬ (s.selected = some id) := hs
+  simp [popupStep, hnot]
+
+theorem popup_visible_at_open (s : PopupState) (now : Nat)
+    (ho : s.popupOpen = true) (hat : s.openedAt = now) : popupVisible s now := by
+  unfold popupVisible
+  rw [ho, hat]
   constructor
-  · intro hv
-    refine ⟨hv.1, ?_⟩
-    by_cases hlt : now - s.openedAt < popupFadeMs
-    · exact hlt
-    · have hzero : autoAlpha (now - s.openedAt) = 0 :=
-        autoAlpha_zero_after_fade _ (by omega)
-      have hpos := hv.2
-      rw [hzero] at hpos
-      omega
-  · intro h
-    exact ⟨h.1, autoAlpha_positive_before_fade _ h.2⟩
+  · rfl
+  · rw [Nat.sub_self, autoAlpha_at_open]
+    decide
 
 theorem reopened_popup_is_full_at_click (s : PopupState) (id t : Nat)
     (hs : s.selected ≠ some id) (edge : Nat) (he : 120 ≤ edge) :
     combinedAlpha edge (t - (popupStep s (.clickCar id t)).openedAt) = 80 := by
-  have hc : ¬ (s.selected = some id ∧ s.popupOpen = true) := fun h' => hs h'.1
-  simp [popupStep, hc, combinedAlpha_full_at_open edge he]
+  have hc : ¬ (s.selected = some id ∧ popupVisible s t) := fun h' => hs h'.1
+  simp only [popupStep, hc, ite_false]
+  rw [Nat.sub_self, combinedAlpha_full_at_open edge he]
+
+theorem click_selected_faded_reopens_full (s : PopupState) (id t : Nat)
+    (_hs : s.selected = some id) (hf : t - s.openedAt ≥ popupFadeMs)
+    (edge : Nat) (he : 120 ≤ edge) :
+    (popupStep s (.clickCar id t)).popupOpen = true ∧
+    combinedAlpha edge (t - (popupStep s (.clickCar id t)).openedAt) = 80 := by
+  have hnv : ¬ popupVisible s t := popup_hides_after_five_seconds s t hf
+  have hnot : ¬ (s.selected = some id ∧ popupVisible s t) := fun h' => hnv h'.2
+  constructor
+  · simp [popupStep, hnot]
+  · simp only [popupStep, hnot, ite_false]
+    rw [Nat.sub_self, combinedAlpha_full_at_open edge he]
+
+theorem click_close_then_reopen (s : PopupState) (id t1 t2 : Nat)
+    (hs : s.selected = some id) (ho : s.popupOpen = true)
+    (hv : autoAlpha (t1 - s.openedAt) > 0) :
+    let s1 := popupStep s (.clickCar id t1)
+    let s2 := popupStep s1 (.clickCar id t2)
+    s1.popupOpen = false ∧ s2.popupOpen = true ∧
+    s2.openedAt = t2 ∧ s2.selected = some id := by
+  have hc : s.selected = some id ∧ popupVisible s t1 := ⟨hs, ⟨ho, hv⟩⟩
+  have hs1 : popupStep s (.clickCar id t1) = { s with popupOpen := false } := by
+    simp [popupStep, hc]
+  have hnot : ¬ (({ s with popupOpen := false } : PopupState).selected = some id ∧
+      popupVisible { s with popupOpen := false } t2) := by
+    intro h'
+    have hclose := closed_popup_not_visible { s with popupOpen := false } t2 rfl
+    exact hclose h'.2
+  dsimp only
+  rw [hs1]
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · simp [popupStep, hnot]
+  · simp [popupStep, hnot]
+  · simp [popupStep, hnot]
+
+
+theorem autoAlpha_positive_before_fade (elapsed : Nat) (h : elapsed < popupFadeMs) :
+    autoAlpha elapsed > 0 :=
+  (autoAlpha_pos_iff elapsed).2 h
+
+theorem autoAlpha_at_one_three_five_six_seconds :
+    autoAlpha 1000 = 4000 ∧ autoAlpha 3000 = 2000 ∧
+    autoAlpha 5000 = 0 ∧ autoAlpha 6000 = 0 := by
+  decide
+
+theorem edgeAlpha_monotone (a b : Nat) (h : a ≤ b) : edgeAlpha a ≤ edgeAlpha b :=
+  edgeAlpha_antitone a b h
+
+theorem edgeAlpha_at_forty : edgeAlpha 40 = 0 :=
+  edgeAlpha_zero_of_le 40 (by decide)
+
+theorem edgeAlpha_saturates (edge : Nat) (h : 120 ≤ edge) : edgeAlpha edge = 80 :=
+  edgeAlpha_full_of_ge edge h
+
+theorem combinedAlpha_monotone_edge (a b elapsed : Nat) (h : a ≤ b) :
+    combinedAlpha a elapsed ≤ combinedAlpha b elapsed :=
+  combinedAlpha_antitone_edge a b elapsed h
+
+theorem click_selected_open_closes (s : PopupState) (id t : Nat)
+    (hs : s.selected = some id) (ho : s.popupOpen = true)
+    (hv : autoAlpha (t - s.openedAt) > 0) :
+    (popupStep s (.clickCar id t)).popupOpen = false ∧
+    (popupStep s (.clickCar id t)).selected = s.selected :=
+  click_selected_visible_closes s id t hs ho hv
+
+theorem click_selected_open_hides_popup (s : PopupState) (id now : Nat)
+    (hs : s.selected = some id) (ho : s.popupOpen = true)
+    (hv : autoAlpha (now - s.openedAt) > 0) :
+    ¬ popupVisible (popupStep s (.clickCar id now)) now := by
+  have hclose := click_selected_open_closes s id now hs ho hv
+  exact closed_popup_not_visible _ _ hclose.1
 
 theorem click_other_resets_timer (s : PopupState) (id t now : Nat)
     (h : s.selected ≠ some id) (hnow : now - t < popupFadeMs) :
@@ -1462,10 +2488,5 @@ theorem click_other_resets_timer (s : PopupState) (id t now : Nat)
   rw [hopen.2.2]
   exact hnow
 
-theorem click_selected_open_hides_popup (s : PopupState) (id now : Nat)
-    (hs : s.selected = some id) (ho : s.popupOpen = true) :
-    ¬ popupVisible (popupStep s (.clickCar id now)) now := by
-  have hclose := click_selected_open_closes s id now hs ho
-  exact closed_popup_not_visible _ _ hclose.1
 
 end Foodienod

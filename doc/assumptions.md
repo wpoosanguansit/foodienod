@@ -154,3 +154,9 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | ID | Assumption | Why | If wrong |
 | --- | --- | --- | --- |
 | A-084 | The broader Lean model uses natural numbers for normalized ingredient keys and dish ids, char lists for clamped text and lines, and string tokens for search; it proves the structural rules, not regex, Unicode casing, substring matching, floating-point layout/projection, data invariants, or the car simulation. | These types keep the model small, free of Mathlib, and fast to check, while the JS tests and browser runs cover concrete strings, floats, and data. | If the JS helpers change their rules, update the Lean model and re-run `npm run proof`; a mismatch in string or float behaviour needs JS tests rather than Lean. |
+
+## Assumption tied to P-061 (complete Lean proofs)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-085 | The extended Lean models use `List Char` for text and normalization (ASCII lower-casing, five whitespace characters, allowed characters, the alias list, and the `ies`/`s` plural rules), natural numbers and integers scaled by map units for car rules (speed thresholds, car ids, distance, dt, zoom, minimum gap, cumulative road weights), and a `RecipeDraft` record of lengths for recipe validation. Lean does not prove road geometry and sampling, driver data, 1,000-car integration, map projection, floating-point layout, regex/Unicode rules beyond the modelled characters, data invariants, timers, DOM, or the Rust implementation. | These types keep the model small, free of Mathlib, and fast to check, while the JS tests, mobile tests, and browser runs cover concrete strings, floats, roads, and data. | If the JS helpers or map rules change, update the Lean model and re-run `npm run proof`; a mismatch in string or float behaviour needs JS tests rather than Lean. |

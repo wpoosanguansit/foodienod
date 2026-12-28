@@ -158,11 +158,11 @@ These are in the Backlog lane of `doc/board-tasks.csv`.
 
 | Lane | Tasks |
 | --- | --- |
-| Done (68) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, SPA-07, SPA-08, SPA-09, SPA-10, SPA-11, SPA-12, SPA-13, SPA-14, SPA-15, MAP-01, MAP-02, MAP-03, MAP-04, MAP-05, MAP-06, MAP-07, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
+| Done (69) | FDN-01, DOM-01, DOM-02, PRF-01, UX-01, UX-02, UX-03, UX-04, UX-05, UX-06, UX-07, UX-08, UX-09, UX-10, UX-11, UX-12, UX-13, UX-14, UX-15, SPA-01, SPA-02, SPA-03, SPA-04, SPA-05, SPA-06, SPA-07, SPA-08, SPA-09, SPA-10, SPA-11, SPA-12, SPA-13, SPA-14, SPA-15, SPA-16, MAP-01, MAP-02, MAP-03, MAP-04, MAP-05, MAP-06, MAP-07, UX-16, HTM-01, HTM-02, HTM-03, SOC-01, SOC-02, LOC-01, SUB-01, MOB-01, VER-01, VER-02, OPS-02, OPS-06, OPS-07, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-10, DB-11, API-01, API-02, API-03, API-04, API-05 |
 | Blocked (2) | OPS-01 (board import), OPS-04 (post new work to a running board) |
 | Backlog (21) | PLT-01, PLT-02, MOD-01, GRA-01, GRA-02, CHEF-01, CHEF-02, OFF-01, MOB-02, QA-01, SEC-01, OPS-03, OPS-05, OPS-08, REC-01, REC-02, REC-03, REC-04, DB-07, DB-08 (remaining hardening), DB-09 |
 
-Total: 91 data rows in `doc/board-tasks.csv`.
+Total: 92 data rows in `doc/board-tasks.csv`.
 
 Suggested owners:
 
@@ -205,3 +205,4 @@ Suggested owners:
 | 92 | Add the 5-second popup auto fade with click reset on web, Android, and iOS so all three behave the same; verify and update docs; push (P-058, MAP-07) | Buffy / QA | `components/map/*`, `doc/*`, `git push` | Done |
 | 93 | Prove the current state: run `npm run check:all`, audit record counts against the files, fix stale doc numbers and the duplicate verification heading, and extend the Lean proofs to the car popup toggle and 5-second fade rules (P-059, SPA-14) | Technical writer / QA | `proofs/Foodienod.lean`, `proofs/README.md`, `README.md`, `doc/*`, `git push` | 43/43 JS, Lean exit 0 no warnings (18 popup theorems), 20/20 Rust; counts match (P-059, R85, T-046, D-069, A-083, 90 CSV rows); docs corrected and pushed | Done |
 | 94 | Extend the Lean proofs to every pure rule (matching sort, sanitize dedupe, toggle membership, dedup keys, graph edges, search tokens and score order, ranking, section hash, parsing, title case, pluralize, drag clamp, extra popup rules), update the proof map, and verify all checks pass (P-060, SPA-15) | Technical writer / QA | `proofs/Foodienod.lean`, `proofs/README.md`, `doc/*`, `git push` | 126 theorems (100 added), Lean exit 0 no warnings; 43/43 JS, 20/20 Rust; records match (P-060, R86, T-047, D-070, A-084, 91 CSV rows) | Done |
+| 95 | Complete the Lean proofs for normalization, display helpers, state helpers, and car map rules (speed bands, car ids, movement and respawn, dt clamp, zoom, selection, speed whitelist, minimum gap both directions, weighted road picking), make popup clicks time-aware, update the proof map, and verify all checks pass (P-061, SPA-16) | Technical writer / QA | `proofs/Foodienod.lean`, `proofs/README.md`, `doc/*`, `git commit` | 224 theorems (98 added), Lean exit 0 no warnings; 43/43 JS, 20/20 Rust; records match (P-061, R87, T-048, D-071, A-085, 92 CSV rows) | Done |

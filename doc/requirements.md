@@ -1149,3 +1149,18 @@ This file records every user prompt in order, with the requirements taken from i
   - AC206. `lean proofs/Foodienod.lean` exits 0 on Lean 4.37.1 with no errors or warnings and has 126 theorems; `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
   - AC207. `proofs/README.md` maps every new model and theorem to the code and tests, states what is still tested only in JS, and the record counts in README and the doc index match the files.
 - **Result:** Done. `lean proofs/Foodienod.lean` exits 0 with no output (Lean 4.37.1); `npm run check:all` exit 0 (43/43 JS, Lean, 20/20 Rust). `proofs/README.md` updated; records P-060/R86, T-047, D-070, A-084, verification section 39, plan step 94, and CSV row SPA-15 added. No app code changed. See `doc/verification.md` section 39.
+
+## P-061 — Complete the Lean proofs: normalization, display helpers, state, and car map rules
+
+- **Date:** 2026-12-27
+- **Prompt:**
+  > work more on the proofs in lean.  prove all aspects and make sure they pass those proofs before commit
+- **Requirement taken from this prompt:**
+  - R87. The Lean model also covers ingredient normalization, label truncation, HTML escaping, aria strings, picker order, recipe validation, local feed rules, car speed bands, car id parsing, tick movement and respawn, dt clamp, follow zoom and zoom commands, map selection and speed controls, minimum gap enforcement in both directions, weighted road picking, and time-aware popup click rules. All theorems compile with no warnings before a commit.
+- **What changed:**
+  - Extended `proofs/Foodienod.lean` from 126 to 224 theorems (98 added). New models: ingredient normalization on `List Char` (`lowerChar`, `isAllowedC`, `sanitizeChar`, `collapseSpaces`, `cleanChars`, `trimEnds`, `lookupAlias`, `stripPlural`, `normalize`) with general length lemmas and eleven concrete `normalize_*` examples; display helpers (`truncateLabel`, `esc`, `ariaBool`); state helpers (`pickerAll`, `RecipeDraft`/`AcceptableRecipe`, `submitPost`, `feedTop4`, `dishKeys`); car map rules (`speedBand`, `carIndex?`, `advance`, `clamp01`, `followZoom`, `requestZoom`, `cycleScale`, `applyMapSelect`, `applySpeed`); one-road minimum gap forward and backward (`Gapped`, `enforceDown`, `reflect`, `GappedUp`, `enforceUp`); weighted road picking (`pickIdx`); and a time-aware popup click rule that closes the popup only while it is visible at the click time, with the click after the fade reopening it even if the old open flag is still set.
+  - Updated `proofs/README.md` with every new model and theorem, and narrowed the remaining JS-only and non-Lean lists to floating-point layout/projection, road geometry and sampling, driver data, 1,000-car integration, Unicode/regex details, data invariants, HTML parsing/XSS beyond the five escapes, timers, DOM, and Rust.
+- **Acceptance criteria:**
+  - AC208. `lean proofs/Foodienod.lean` exits 0 on Lean 4.37.1 with no errors or warnings and has 224 theorems; `npm run check:all` passes (43/43 JS, Lean, 20/20 Rust).
+  - AC209. `proofs/README.md` maps every new model and theorem to the code and tests, states what is still tested only in JS, and the record counts in README and the doc index match the files.
+- **Result:** Done. `lean proofs/Foodienod.lean` exits 0 with no output (Lean 4.37.1); `npm run check:all` exit 0 (43/43 JS, Lean, 20/20 Rust). `proofs/README.md` updated; records P-061/R87, T-048, D-071, A-085, verification section 40, plan step 95, and CSV row SPA-16 added. No app code changed. See `doc/verification.md` section 40.
