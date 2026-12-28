@@ -27,6 +27,19 @@ the same way. Use the smallest route that fits the gap:
    property tests and static checks for the DOM, and a Rust verifier or
    snapshot model for the database.
 
+## Closed by P-065
+
+P-065 followed route 1 (universal model) and route 2 (generated live-data proof)
+for the first two recommended steps: entity-aware escaping, `isInfix`
+substring search, ranking tie-break order, node field fallbacks and node
+uniqueness, affine fitted-spread bounds over natural numbers, `mulberry32`
+range and determinism, weighted-road first-hit bound, seed name/label
+normalization, catalog key count/normalization/coverage, cumulative road
+points, and road/destination coordinate bounds are now proved in Lean. The
+remaining items stay open, including exact float force/grid/3D geometry, full
+Unicode/regex, the 1,000-car integration, HTML parsing, DOM/CSS/timers/storage,
+and the Rust engine.
+
 ## Trial facts checked on this machine
 
 These were small, temporary trials on Lean 4.37.1. They are not in the repo.

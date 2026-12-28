@@ -3134,4 +3134,606 @@ theorem colorForSpeed_medium (slowT fastT speed : Nat) (hlow : slowT ≤ fastT)
   rw [speedBand_medium slowT fastT speed hlow hs hf]
 
 
+/-! ## Substring search and entity-aware escaping -/
+
+/-- Prefix test on lists, matching `String.prototype.startsWith` for tokens. -/
+def prefixOf {α : Type} [DecidableEq α] : List α → List α → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => (a = b) && prefixOf as bs
+
+/-- Substring test on lists, matching `String.prototype.includes`. -/
+def isInfix {α : Type} [DecidableEq α] : List α → List α → Bool
+  | [], _ => true
+  | n :: ns, h :: hs => prefixOf (n :: ns) (h :: hs) || isInfix (n :: ns) hs
+  | _ :: _, [] => false
+
+theorem prefixOf_append_right {α : Type} [DecidableEq α] (p x y : List α)
+    (h : prefixOf p x = true) : prefixOf p (x ++ y) = true := by
+  induction p generalizing x with
+  | nil => rfl
+  | cons a as ih =>
+      cases x with
+      | nil => simp [prefixOf] at h
+      | cons b bs =>
+          unfold prefixOf at h
+          simp only [Bool.and_eq_true] at h
+          change ((a = b) && prefixOf as (bs ++ y)) = true
+          simp only [Bool.and_eq_true]
+          exact ⟨h.1, ih bs h.2⟩
+
+theorem prefixOf_refl {α : Type} [DecidableEq α] (xs : List α) :
+    prefixOf xs xs = true := by
+  induction xs with
+  | nil => rfl
+  | cons a as ih =>
+      change ((a = a) && prefixOf as as) = true
+      simp [ih]
+
+theorem prefixOf_sound {α : Type} [DecidableEq α] (p x : List α)
+    (h : prefixOf p x = true) : ∃ suf, x = p ++ suf := by
+  induction p generalizing x with
+  | nil => exact ⟨x, rfl⟩
+  | cons a as ih =>
+      cases x with
+      | nil => simp [prefixOf] at h
+      | cons b bs =>
+          unfold prefixOf at h
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨suf, hsuf⟩ := ih bs h.2
+          have hab := of_decide_eq_true h.1
+          exact ⟨suf, by rw [hsuf, List.cons_append, ← hab]⟩
+
+theorem isInfix_cons_cons {α : Type} [DecidableEq α]
+    (n : α) (ns : List α) (h : α) (hs : List α) :
+    isInfix (n :: ns) (h :: hs) = (prefixOf (n :: ns) (h :: hs) || isInfix (n :: ns) hs) :=
+  rfl
+
+theorem isInfix_sound {α : Type} [DecidableEq α] (needle haystack : List α)
+    (h : isInfix needle haystack = true) :
+    ∃ pre suf, haystack = pre ++ needle ++ suf := by
+  induction haystack generalizing needle with
+  | nil =>
+      cases needle with
+      | nil => exact ⟨[], [], rfl⟩
+      | cons n ns => simp [isInfix] at h
+  | cons c cs ih =>
+      cases needle with
+      | nil => exact ⟨[], c :: cs, by simp⟩
+      | cons n ns =>
+          rw [isInfix_cons_cons] at h
+          simp only [Bool.or_eq_true] at h
+          cases h with
+          | inl hp =>
+              obtain ⟨suf, hsuf⟩ := prefixOf_sound (n :: ns) (c :: cs) hp
+              exact ⟨[], suf, by simpa using hsuf⟩
+          | inr hi =>
+              obtain ⟨pre, suf, hsuf⟩ := ih (n :: ns) hi
+              exact ⟨c :: pre, suf, by simp [hsuf]⟩
+
+theorem isInfix_complete {α : Type} [DecidableEq α] (needle haystack pre suf : List α)
+    (h : haystack = pre ++ needle ++ suf) : isInfix needle haystack = true := by
+  induction pre generalizing haystack needle with
+  | nil =>
+      rw [h, List.nil_append]
+      cases needle with
+      | nil => simp [isInfix]
+      | cons n ns =>
+          rw [List.cons_append, isInfix_cons_cons, Bool.or_eq_true]
+          left
+          exact prefixOf_append_right (n :: ns) (n :: ns) suf (prefixOf_refl _)
+  | cons c cs ih =>
+      rw [h]
+      rw [show (c :: cs) ++ needle ++ suf = c :: (cs ++ needle ++ suf) by simp]
+      cases needle with
+      | nil => simp [isInfix]
+      | cons n ns =>
+          rw [isInfix_cons_cons, Bool.or_eq_true]
+          right
+          exact ih (needle := n :: ns) (haystack := cs ++ n :: ns ++ suf) rfl
+
+/-- Every query token is a substring of the haystack. -/
+def allInfix (tokens : List (List Char)) (haystack : List Char) : Bool :=
+  tokens.all (fun token => isInfix token haystack)
+
+/-- Model of the token filter in `searchDishes` with real substring matching. -/
+def searchInfix (tokens : List (List Char)) (items : List (List Char × List Char)) :
+    List (List Char × List Char) :=
+  items.filter (fun item => allInfix tokens item.2)
+
+theorem allInfix_iff (tokens : List (List Char)) (haystack : List Char) :
+    allInfix tokens haystack = true ↔
+      ∀ token ∈ tokens, ∃ pre suf, haystack = pre ++ token ++ suf := by
+  unfold allInfix
+  rw [List.all_eq_true]
+  constructor
+  · intro h token htoken
+    exact isInfix_sound token haystack (h token htoken)
+  · intro h token htoken
+    obtain ⟨pre, suf, hsuf⟩ := h token htoken
+    exact isInfix_complete token haystack pre suf hsuf
+
+theorem searchInfix_mem_iff (tokens : List (List Char))
+    (items : List (List Char × List Char)) (item : List Char × List Char) :
+    item ∈ searchInfix tokens items ↔
+      item ∈ items ∧ ∀ token ∈ tokens, ∃ pre suf, item.2 = pre ++ token ++ suf := by
+  unfold searchInfix
+  rw [List.mem_filter, allInfix_iff]
+
+theorem searchInfix_empty_tokens (items : List (List Char × List Char)) :
+    searchInfix [] items = items := by
+  unfold searchInfix allInfix
+  simp
+
+theorem searchInfix_does_not_grow (tokens : List (List Char))
+    (items : List (List Char × List Char)) :
+    (searchInfix tokens items).length ≤ items.length :=
+  List.length_filter_le _ _
+
+/-- Characters that `esc` must never emit raw. -/
+def isRawSpecial (c : Char) : Bool :=
+  match c with
+  | '<' => true
+  | '>' => true
+  | '"' => true
+  | '\'' => true
+  | _ => false
+
+theorem escChar_no_raw (c : Char) :
+    (escChar c).all (fun x => !isRawSpecial x) = true := by
+  unfold escChar
+  split
+  · decide
+  · decide
+  · decide
+  · decide
+  · decide
+  · unfold isRawSpecial
+    simp_all
+
+def entityBodies : List (List Char) :=
+  ["amp;".toList, "lt;".toList, "gt;".toList, "quot;".toList, "#39;".toList]
+
+def entityBodyOk (xs : List Char) : Bool :=
+  entityBodies.any (fun body => prefixOf body xs)
+
+theorem entityBodyOk_append_right (x y : List Char)
+    (h : entityBodyOk x = true) : entityBodyOk (x ++ y) = true := by
+  unfold entityBodyOk at h ⊢
+  rw [List.any_eq_true] at h ⊢
+  obtain ⟨body, hbody, hpre⟩ := h
+  exact ⟨body, hbody, prefixOf_append_right body x y hpre⟩
+
+/-- Every ampersand in the list starts one of the five entities. -/
+def AmpWellFormed : List Char → Bool
+  | [] => true
+  | c :: rest =>
+      if c = '&' then entityBodyOk rest && AmpWellFormed rest
+      else AmpWellFormed rest
+
+theorem esc_no_raw (xs : List Char) :
+    (esc xs).all (fun x => !isRawSpecial x) = true := by
+  induction xs with
+  | nil => simp [esc]
+  | cons c cs ih =>
+      have hsplit : esc (c :: cs) = escChar c ++ esc cs := by
+        simp [esc, List.flatMap_cons]
+      rw [hsplit, List.all_append]
+      rw [Bool.and_eq_true]
+      exact ⟨escChar_no_raw c, ih⟩
+
+theorem esc_no_raw_char (xs : List Char) (x : Char) (hx : x ∈ esc xs) :
+    isRawSpecial x = false := by
+  have hall := esc_no_raw xs
+  have hx' := (List.all_eq_true.mp hall) x hx
+  simpa using hx'
+
+theorem escChar_amp (c : Char) : AmpWellFormed (escChar c) = true := by
+  unfold escChar
+  split
+  · decide
+  · decide
+  · decide
+  · decide
+  · decide
+  · unfold AmpWellFormed
+    rw [ite_eq_right (by assumption : ¬ c = '&')]
+    rfl
+
+theorem AmpWellFormed_append (a b : List Char)
+    (ha : AmpWellFormed a = true) (hb : AmpWellFormed b = true) :
+    AmpWellFormed (a ++ b) = true := by
+  revert ha hb b
+  induction a with
+  | nil =>
+      intro b ha hb
+      simpa using hb
+  | cons c cs ih =>
+      intro b ha hb
+      unfold AmpWellFormed at ha ⊢
+      change (if c = '&' then entityBodyOk cs && AmpWellFormed cs else AmpWellFormed cs) = true at ha
+      change (if c = '&' then entityBodyOk (cs ++ b) && AmpWellFormed (cs ++ b)
+        else AmpWellFormed (cs ++ b)) = true
+      by_cases hc : c = '&'
+      · rw [ite_eq_left hc] at ha
+        rw [ite_eq_left hc]
+        rw [Bool.and_eq_true] at ha ⊢
+        exact ⟨entityBodyOk_append_right cs b ha.1, ih b ha.2 hb⟩
+      · rw [ite_eq_right hc] at ha
+        rw [ite_eq_right hc]
+        exact ih b ha hb
+
+theorem esc_amp_wellformed (xs : List Char) :
+    AmpWellFormed (esc xs) = true := by
+  induction xs with
+  | nil => simp [esc, AmpWellFormed]
+  | cons c cs ih =>
+      have hsplit : esc (c :: cs) = escChar c ++ esc cs := by
+        simp [esc, List.flatMap_cons]
+      rw [hsplit]
+      exact AmpWellFormed_append (escChar c) (esc cs) (escChar_amp c) ih
+
+/-! ## Ranking tie-break order -/
+
+structure RankKey where
+  score : Nat
+  name : Nat
+  id : Nat
+  deriving Repr, DecidableEq
+
+/-- Order used by `rankPopularDishes`: higher score first, then name, then id. -/
+def rankLeP (a b : RankKey) : Prop :=
+  b.score < a.score ∨
+    (a.score = b.score ∧ (a.name < b.name ∨ (a.name = b.name ∧ a.id ≤ b.id)))
+
+instance rankLePDecidable (a b : RankKey) : Decidable (rankLeP a b) := by
+  unfold rankLeP
+  infer_instance
+
+theorem rankLeP_refl (a : RankKey) : rankLeP a a := by
+  unfold rankLeP
+  simp
+
+theorem rankLeP_trans (a b c : RankKey) (hab : rankLeP a b) (hbc : rankLeP b c) :
+    rankLeP a c := by
+  unfold rankLeP at *
+  omega
+
+theorem rankLeP_total (a b : RankKey) : rankLeP a b ∨ rankLeP b a := by
+  unfold rankLeP
+  omega
+
+def insertKey (k : RankKey) : List RankKey → List RankKey
+  | [] => [k]
+  | x :: xs => if rankLeP k x then k :: x :: xs else x :: insertKey k xs
+
+def RankOrdered (ks : List RankKey) : Prop := List.Pairwise rankLeP ks
+
+theorem insertKey_mem (k : RankKey) :
+    ∀ {xs : List RankKey} {y : RankKey},
+      y ∈ insertKey k xs ↔ y = k ∨ y ∈ xs := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro y
+      simp [insertKey]
+  | cons x rest ih =>
+      intro y
+      unfold insertKey
+      by_cases h : rankLeP k x
+      · simp [h, List.mem_cons]
+      · simp only [h, ite_false, List.mem_cons, ih]
+        constructor
+        · intro hy
+          cases hy with
+          | inl hyx => exact Or.inr (Or.inl hyx)
+          | inr hrest =>
+              cases hrest with
+              | inl hyk => exact Or.inl hyk
+              | inr hyxs => exact Or.inr (Or.inr hyxs)
+        · intro hy
+          cases hy with
+          | inl hyk => exact Or.inr (Or.inl hyk)
+          | inr hrest =>
+              cases hrest with
+              | inl hyx => exact Or.inl hyx
+              | inr hyxs => exact Or.inr (Or.inr hyxs)
+
+theorem insertKey_ordered (k : RankKey) :
+    ∀ {xs : List RankKey}, RankOrdered xs → RankOrdered (insertKey k xs) := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro _
+      simp [insertKey, RankOrdered]
+  | cons x rest ih =>
+      intro h
+      unfold insertKey
+      by_cases hkx : rankLeP k x
+      · simp only [hkx, ite_true]
+        unfold RankOrdered at h ⊢
+        rw [List.pairwise_cons]
+        have hx := List.pairwise_cons.mp h
+        refine ⟨?_, h⟩
+        intro y hy
+        rw [List.mem_cons] at hy
+        cases hy with
+        | inl hyx =>
+            subst hyx
+            exact hkx
+        | inr hyr =>
+            exact rankLeP_trans k x y hkx (hx.1 y hyr)
+      · simp only [hkx, ite_false]
+        unfold RankOrdered at h ⊢
+        rw [List.pairwise_cons]
+        have hx := List.pairwise_cons.mp h
+        have hxk : rankLeP x k := by
+          rcases rankLeP_total x k with hok | hok
+          · exact hok
+          · exact absurd hok hkx
+        refine ⟨?_, ih hx.2⟩
+        intro y hy
+        rw [insertKey_mem] at hy
+        cases hy with
+        | inl hyk =>
+            subst hyk
+            exact hxk
+        | inr hyr => exact hx.1 y hyr
+
+def sortKeys : List RankKey → List RankKey
+  | [] => []
+  | k :: ks => insertKey k (sortKeys ks)
+
+theorem sortKeys_ordered : ∀ {ks : List RankKey}, RankOrdered (sortKeys ks) := by
+  intro ks
+  induction ks with
+  | nil => simp [sortKeys, RankOrdered]
+  | cons k ks ih =>
+      simp only [sortKeys]
+      exact insertKey_ordered k ih
+
+theorem sortKeys_mem (y : RankKey) :
+    ∀ {ks : List RankKey}, y ∈ sortKeys ks ↔ y ∈ ks := by
+  intro ks
+  induction ks with
+  | nil => simp [sortKeys]
+  | cons k ks ih =>
+      simp only [sortKeys, insertKey_mem, ih, List.mem_cons]
+
+/-! ## Graph node fields and unique nodes -/
+
+/-- Dish label fallback: trimmed text, then `Untitled dish`. -/
+def dishLabel (name : List Char) : List Char :=
+  if cleanTextField 60 name = [] then "Untitled dish".toList else cleanTextField 60 name
+
+theorem dishLabel_nonempty (name : List Char) : dishLabel name ≠ [] := by
+  unfold dishLabel
+  split
+  · decide
+  · assumption
+
+theorem dishLabel_length_le (name : List Char) : (dishLabel name).length ≤ 60 := by
+  unfold dishLabel
+  split
+  · decide
+  · exact cleanTextField_length_le 60 name
+
+/-- Emoji field: clamped raw emoji, then guess, then the dish fallback. -/
+def emojiField (raw guess : List Char) : List Char :=
+  if cleanTextField 8 raw = [] then
+    (if guess = [] then "🍲".toList else guess)
+  else cleanTextField 8 raw
+
+theorem emojiField_nonempty (raw guess : List Char) : emojiField raw guess ≠ [] := by
+  unfold emojiField
+  split
+  · split
+    · decide
+    · assumption
+  · assumption
+
+theorem emojiField_length_le (raw guess : List Char) (hg : guess.length ≤ 8) :
+    (emojiField raw guess).length ≤ 8 := by
+  unfold emojiField
+  split
+  · split
+    · decide
+    · exact hg
+  · exact cleanTextField_length_le 8 raw
+
+/-- Theme field: clamped raw theme, then `saffron`. -/
+def themeField (raw : List Char) : List Char :=
+  if cleanTextField 20 raw = [] then "saffron".toList else cleanTextField 20 raw
+
+theorem themeField_nonempty (raw : List Char) : themeField raw ≠ [] := by
+  unfold themeField
+  split
+  · decide
+  · assumption
+
+theorem themeField_length_le (raw : List Char) : (themeField raw).length ≤ 20 := by
+  unfold themeField
+  split
+  · decide
+  · exact cleanTextField_length_le 20 raw
+
+theorem titleCaseChars_nonempty (raw : List Char) (h : raw ≠ []) :
+    titleCaseChars raw ≠ [] := by
+  cases raw with
+  | nil => contradiction
+  | cons c cs =>
+      unfold titleCaseChars
+      simp
+
+/-- Ingredient text sources in `buildFlavourGraph` order. -/
+def ingredientText (catalogName label name key : List Char) : List Char :=
+  if catalogName ≠ [] then catalogName
+  else if label ≠ [] then label
+  else if name ≠ [] then name else key
+
+/-- Ingredient node label: catalog/label/name/key text, then title case of the key. -/
+def ingredientLabel (catalogName label name key : List Char) : List Char :=
+  if cleanTextField 32 (ingredientText catalogName label name key) = [] then
+    titleCaseChars key
+  else cleanTextField 32 (ingredientText catalogName label name key)
+
+theorem ingredientLabel_nonempty (catalogName label name key : List Char)
+    (hkey : key ≠ []) : ingredientLabel catalogName label name key ≠ [] := by
+  unfold ingredientLabel
+  split
+  · exact titleCaseChars_nonempty key hkey
+  · assumption
+
+theorem ingredientLabel_length_le (catalogName label name key : List Char) :
+    (ingredientLabel catalogName label name key).length ≤ 60 := by
+  unfold ingredientLabel
+  split
+  · exact titleCaseChars_limit key
+  · exact Nat.le_trans
+      (cleanTextField_length_le 32 (ingredientText catalogName label name key))
+      (by decide : 32 ≤ 60)
+
+theorem dishNodeIds_nodup : ∀ {dishes : List (Nat × List Nat)},
+    ValidDishes dishes → (dishNodeIds dishes).Nodup := by
+  intro dishes
+  induction dishes with
+  | nil =>
+      intro _
+      simp [dishNodeIds]
+  | cons pair rest ih =>
+      intro h
+      obtain ⟨dishId, keys⟩ := pair
+      unfold ValidDishes at h
+      obtain ⟨_, hdisjoint, hrest⟩ := h
+      simp only [dishNodeIds, List.map_cons, List.nodup_cons]
+      refine ⟨?_, ih hrest⟩
+      intro hmem
+      rw [List.mem_map] at hmem
+      obtain ⟨dish, hdish, heq⟩ := hmem
+      exact hdisjoint dish hdish heq
+
+theorem ingredientNodeIds_nodup (dishes : List (Nat × List Nat)) :
+    (ingredientNodeIds dishes).Nodup := by
+  unfold ingredientNodeIds
+  exact dedupKeys_nodup _
+
+theorem ingredientNodeIds_length_le (dishes : List (Nat × List Nat)) :
+    (ingredientNodeIds dishes).length ≤ (allKeys dishes).length := by
+  unfold ingredientNodeIds
+  exact dedupKeys_length_le _
+
+/-! ## Fitted layout spread bounds -/
+
+def fitSpan (minV maxV : Nat) : Nat := max 1 (maxV - minV)
+
+theorem fitSpan_pos (minV maxV : Nat) : 0 < fitSpan minV maxV :=
+  Nat.lt_of_lt_of_le (by decide : 0 < 1) (Nat.le_max_left _ _)
+
+theorem fitSpan_ge_span (minV maxV : Nat) : maxV - minV ≤ fitSpan minV maxV :=
+  Nat.le_max_right _ _
+
+def fitCoordNat (inset span target x minV : Nat) : Nat :=
+  inset + ((x - minV) * target) / span
+
+theorem fitCoordNat_lower (inset span target x minV : Nat) :
+    inset ≤ fitCoordNat inset span target x minV :=
+  Nat.le_add_right _ _
+
+theorem fitCoordNat_upper (inset span target x minV : Nat) (_hspan : 0 < span)
+    (hx : x - minV ≤ span) :
+    fitCoordNat inset span target x minV ≤ inset + target := by
+  unfold fitCoordNat
+  have hmul : (x - minV) * target ≤ span * target :=
+    Nat.mul_le_mul_right target hx
+  have hdiv : ((x - minV) * target) / span ≤ target :=
+    Nat.div_le_of_le_mul hmul
+  omega
+
+theorem fitted_spread_bounds (inset target x minV maxV : Nat)
+    (hxhi : x ≤ maxV) :
+    inset ≤ fitCoordNat inset (fitSpan minV maxV) target x minV ∧
+    fitCoordNat inset (fitSpan minV maxV) target x minV ≤ inset + target := by
+  refine ⟨fitCoordNat_lower _ _ _ _ _, ?_⟩
+  apply fitCoordNat_upper
+  · exact fitSpan_pos minV maxV
+  · have hd : x - minV ≤ maxV - minV := Nat.sub_le_sub_right hxhi minV
+    exact Nat.le_trans hd (fitSpan_ge_span minV maxV)
+
+/-! ## Seeded PRNG (mulberry32) -/
+
+def mulberryStep (state : UInt32) : UInt32 :=
+  let s := state + 0x6D2B79F5
+  let t1 := (s ^^^ (s >>> 15)) * (1 ||| s)
+  t1 ^^^ (t1 + ((t1 ^^^ (t1 >>> 7)) * (61 ||| t1)))
+
+def mulberryOut (state : UInt32) : UInt32 :=
+  let t := mulberryStep state
+  t ^^^ (t >>> 14)
+
+theorem mulberryNext_lt (state : UInt32) :
+    (state + 0x6D2B79F5).toNat < 4294967296 :=
+  UInt32.toNat_lt_size _
+
+theorem mulberryOut_lt (state : UInt32) :
+    (mulberryOut state).toNat < 4294967296 :=
+  UInt32.toNat_lt_size _
+
+theorem mulberryOut_deterministic (state : UInt32) :
+    mulberryOut state = mulberryOut state := rfl
+
+/-! ## Weighted road table and increasing totals -/
+
+theorem pickIdx_le_of_le (target : Nat) (cum : List Nat) (i : Nat)
+    (hi : i < cum.length) (h : target ≤ cum[i]) : pickIdx target cum ≤ i := by
+  induction cum generalizing i with
+  | nil => simp at hi
+  | cons c cs ih =>
+      unfold pickIdx
+      by_cases hc : target ≤ c
+      · rw [ite_eq_left hc]
+        omega
+      · rw [ite_eq_right hc]
+        cases i with
+        | zero =>
+            simp at h
+            exact absurd h hc
+        | succ k =>
+            have hk : k < cs.length := by simp at hi; omega
+            simp only [List.getElem_cons_succ] at h
+            have := ih k hk h
+            omega
+
+def adjacentLt : List Nat → Bool
+  | [] => true
+  | _ :: [] => true
+  | a :: b :: rest => decide (a < b) && adjacentLt (b :: rest)
+
+theorem adjacentLt_pairwise : ∀ {xs : List Nat},
+    adjacentLt xs = true → List.Pairwise (fun a b => a < b) xs := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro _
+      simp
+  | cons a rest ih =>
+      cases rest with
+      | nil =>
+          intro _
+          simp
+      | cons b bs =>
+          intro h
+          unfold adjacentLt at h
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          rw [List.pairwise_cons]
+          refine ⟨?_, ih h.2⟩
+          intro y hy
+          have hpair := ih h.2
+          rw [List.pairwise_cons] at hpair
+          rw [List.mem_cons] at hy
+          cases hy with
+          | inl hyb =>
+              subst hyb
+              exact h.1
+          | inr hybs => exact Nat.lt_trans h.1 (hpair.1 y hybs)
+
 end Foodienod

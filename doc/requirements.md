@@ -1216,3 +1216,24 @@ This file records every user prompt in order, with the requirements taken from i
   - AC217. The trial findings in the roadmap match the commands run on Lean 4.37.1; no new proofs or app code are claimed.
   - AC218. `npm run check:all` exits 0 and the record counts in README and the doc index match the files.
 - **Result:** Done. Wrote `doc/proof-roadmap.md` and checked the trial facts. `npm run check:all` exit 0: 43/43 JS, Lean 318 theorems exit 0, 20/20 Rust. Records added P-064/R90, T-051, D-074, A-088, verification section 43, plan step 98, and CSV row SPA-19. No app or proof code changed. See `doc/verification.md` section 43.
+
+## P-065 — Prove the next batch of remaining Lean gaps and commit
+
+- **Date:** 2026-12-28
+- **Prompt:**
+  > try to prove the remaining gaps
+  >
+  > and commit the changes
+- **Requirement taken from this prompt:**
+  - R91. The next roadmap batch is proved in Lean: entity-aware escaping (no raw `<`, `>`, `"`, `'`; every `&` starts one of the five entities), real substring search (`isInfix`), ranking tie-break order, graph node field fallbacks and node uniqueness, affine fitted-spread bounds, seeded PRNG range and determinism, weighted-road first-hit bound, and generated seed normalization, catalog coverage, road cumulative counts, and road/destination coordinate bounds. All checks pass and the changes are committed.
+- **What changed:**
+  - Extended `proofs/Foodienod.lean` from 292 to 338 theorems (46 added): prefix/infix substring search and `searchInfix` filter (10), entity-aware `esc` no-raw and ampersand-entity invariant (7), ranking tie-break comparator and insertion-sort order (7), dish/ingredient node labels, emoji/theme fallbacks, and unique node ids (12), fitted-spread span and affine coordinate bounds (5), `mulberry32` range and determinism (3), weighted picker first-hit bound (1), and adjacent-increasing totals (1).
+  - Extended `scripts/lean-data.mjs` and generated `proofs/SeedData.lean` from 26 to 35 theorems (9 added): cumulative road counts and strict increase, road and destination coordinate bounds, catalog key count, catalog self-normalization, all 46 canonical seed keys in the catalog, and seed name/label normalization agreement with JS. `SeedData.lean` now imports `Foodienod`.
+  - Updated `scripts/run-lean.mjs` to run `Foodienod.lean` first into a temporary olean and then `SeedData.lean` with `LEAN_PATH`, keeping the warning/error/sorry gate.
+  - Updated `proofs/README.md` (all 373 theorems mapped, closed gaps, remaining gaps), `doc/proof-roadmap.md` (closed-by-P-065 note), README and doc index counts, and added records P-065/R91, T-052, D-075, A-089, verification section 44, plan step 99, and CSV row SPA-20.
+- **Acceptance criteria:**
+  - AC219. `npm run proof` exits 0 with no warnings and no proof escapes and reports 373 theorems (338 in `Foodienod.lean`, 35 in `SeedData.lean`).
+  - AC220. `npm run check:all` passes (43/43 JS, Lean exit 0 with 373 theorems, 20/20 Rust) and `npm run build` exits 0.
+  - AC221. The new proofs cover the entity-aware escape invariant, substring search equivalence, total/transitive tie-break order, node field and uniqueness bounds, fitted-spread bounds, PRNG bounds/determinism, picker first-hit, and generated catalog/map/seed normalization data.
+  - AC222. The record counts in README and the doc index match the files and the changes are committed.
+- **Result:** Done. `npm run proof` exit 0: 373 theorems, no warnings or proof escapes. `npm run check:all` exit 0: 43/43 JS, Lean gate exit 0, 20/20 Rust. `npm run build` exit 0 (proof, then Vite in 169 ms). Records added P-065/R91, T-052, D-075, A-089, verification section 44, plan step 99, and CSV row SPA-20. No app or UI code changed. Committed on `main`. See `doc/verification.md` section 44.

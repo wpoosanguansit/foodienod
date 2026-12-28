@@ -178,3 +178,9 @@ Every assumption behind Foodienod is listed here. If an assumption changes, add 
 | ID | Assumption | Why | If wrong |
 | --- | --- | --- | --- |
 | A-088 | `doc/proof-roadmap.md` records ways to prove or verify the remaining gaps after P-063. Its trial results were measured on Lean 4.37.1 with temporary files that are not committed; the roadmap itself proves no new rule. | The plan needs realistic routes and costs without changing the proof build or claiming coverage that does not exist yet. | When a gap is closed or the Lean/JS toolchain changes, recheck the trial facts and update the roadmap and `proofs/README.md`. |
+
+## Assumption tied to P-065 (next roadmap batch)
+
+| ID | Assumption | Why | If wrong |
+| --- | --- | --- | --- |
+| A-089 | After P-065, Lean proves the new universal string, search, order, node, fit, PRNG, picker, and generated catalog/map/seed-normalization facts, but exact floating-point force/grid layout and 3D projection, exact road geometry/sampling/lane math, the full 1,000-car integration, full Unicode/regex parity, the `guessDishEmoji` keyword table and HTML parser, DOM/CSS/timers/storage/service worker/fetch, and the Rust engine stay on JS/mobile/browser/Rust checks. | These parts need a float model, shared fixed-point code, browser/library code, or a Rust verifier that the current no-Mathlib Lean build does not model. | When one of these is moved into Lean or another verifier, update `proofs/README.md`, the roadmap, and this assumption with a new record. |
