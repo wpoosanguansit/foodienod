@@ -1,0 +1,101 @@
+# Foodienod USA map and location boards — Android
+
+Android library component for the interactive USA map. It opens at the user's
+current location (with a USA overview fallback), drills from country to state
+to city to address, shows restaurant pins, and gives each 0.0015° map cell a
+public board. A user can post a short note, a snapshot, or a short video only
+to the board of their current location (within 150 m of its center). Posts are
+either public or sealed on the device with a passphrase (zero-knowledge).
+
+- **Functional core:** Kotlin + Arrow-KT `2.0.0` (`Either`, `Raise`).
+- **Map:** MapLibre Android SDK `11.8.0` with OpenFreeMap Liberty tiles
+  (`https://tiles.openfreemap.org/styles/liberty`).
+- **UI:** Jetpack Compose wrapper around `MapView`.
+- **Boards and media:** The default `RelayFreenetTransport` talks to the
+  Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
+  is the Freenet bridge and keeps board state with a commutative merge and
+  media on disk. A direct Freenet transport can replace it through the
+  `FreenetTransport` interface.
+- **Zero-knowledge:** PBKDF2-HMAC-SHA256 (210,000 iterations) derives an
+  AES-256-GCM key from the passphrase; the payload JSON and media bytes are
+  encrypted on the device. The envelope is wire-compatible with the web
+  (`components/usa-map/web/zk.ts`) and iOS cores.
+
+## Files
+
+```text
+settings.gradle.kts, build.gradle.kts, gradle.properties, gradlew
+usamap/
+  build.gradle.kts
+  src/main/AndroidManifest.xml                 INTERNET + location permissions
+  src/main/assets/usa/contract.json, regions.json, places.json   copies of components/usa-map/shared
+  src/main/java/com/foodienod/usamap/core/
+    UsaModels.kt        contract, states, cities, places, posts, envelopes
+    UsaRules.kt         pure rules mirroring proofs/UsaMap.lean and web/rules.ts
+    UsaDataLoader.kt    parse/load bundled data (Either<UsaError, UsaData>)
+    UsaBoardJson.kt     relay wire format and cleanPost
+    UsaZk.kt            PBKDF2-SHA256 + AES-256-GCM sealing/opening
+    UsaRelay.kt         FreenetTransport + RelayFreenetTransport
+  src/main/java/com/foodienod/usamap/ui/
+    UsaMapState.kt      Compose state, board actions, composer
+    UsaMap.kt           FoodienodUsaMap composable (MapLibre + panels)
+  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   13 unit tests
+  src/test/resources/usa/...                   copies of components/usa-map/shared
+sample/
+  build.gradle.kts, src/main/java/com/foodienod/usamap/sample/MainActivity.kt
+    Host app that loads the bundled data and shows FoodienodUsaMap
+```
+
+## Use in an Android app
+
+Include `:usamap` as a Gradle module (or copy the module folder), then:
+
+```kotlin
+val data = UsaDataLoader.loadFromAssets(context)
+    .fold({ error -> error("USA data: ${error.message}") }, { it })
+FoodienodUsaMap(
+    data = data,
+    relayBaseUrl = "https://your-foodienod-host", // "http://10.0.2.2:4173" on the emulator
+    modifier = Modifier.fillMaxSize(),
+)
+```
+
+To use a different Freenet transport, pass `transport = MyTransport(...)`
+implementing `FreenetTransport` (`fetchBoard`, `publishPost`, `uploadMedia`,
+`fetchMedia`). The app needs `INTERNET`, `ACCESS_FINE_LOCATION`, and
+`ACCESS_COARSE_LOCATION` (declared in the library manifest for merging).
+
+## Build and test
+
+Requirements: JDK 27, Android SDK (platform 34), Gradle 9.9.4 through the
+wrapper. Create `local.properties` with `sdk.dir=/path/to/Android/sdk` (not
+committed).
+
+```bash
+cd components/usa-map/mobile/android
+./gradlew :usamap:testDebugUnitTest
+./gradlew :sample:assembleDebug      # host app APK
+./gradlew :sample:installDebug       # install on a running emulator or phone
+```
+
+The unit tests cover: shared data and contract, default view (location or USA
+fallback), zoom-to-drill levels, the 150 m posting boundary, board cell
+stability, state/city/restaurant lookup and search, draft validation, 200-post
+board cap, commutative/idempotent merge, cleanPost, zero-knowledge sealing and
+opening, and a sealed post produced by the web core opening on Android.
+
+## Notes and limits
+
+- OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
+- Keep `assets/usa/*` and `src/test/resources/usa/*` in step with
+  `components/usa-map/shared/`.
+- The board is always the cell of the reported current location. Coordinates
+  are self-reported, so a modified client can claim a different location; this
+  is the documented assumption A-090 in `doc/assumptions.md`.
+- Zero-knowledge sealing hides the note and media from the relay. It does not
+  prove who wrote the post, and it does not hide the fact that a post exists or
+  which cell it belongs to.
+- When the relay is unreachable, the map, search, and pins still work from the
+  bundled data; the board panel shows a load status.
+- The module was built and unit-tested on the Mac (Gradle, AGP 9.5.3, Kotlin
+  2.5.0). The sample APK built; the screen was not run on a device or emulator.

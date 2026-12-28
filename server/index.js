@@ -475,7 +475,12 @@ const server = createServer(async (req, res) => {
 
     // Freenet relay: board contract state merge (GET current, POST publish).
     if (pathname.startsWith("/api/usa/freenet/")) {
-      const boardId = pathname.slice("/api/usa/freenet/".length);
+      let boardId = pathname.slice("/api/usa/freenet/".length);
+      try {
+        boardId = decodeURIComponent(boardId);
+      } catch {
+        boardId = "";
+      }
       if (!isValidBoardId(boardId)) {
         send(res, 400, "text/plain; charset=utf-8", "Bad board id");
         return;

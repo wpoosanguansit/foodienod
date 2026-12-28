@@ -1,0 +1,106 @@
+# Foodienod USA map and location boards — iOS
+
+iOS Swift package for the interactive USA map. It opens at the user's current
+location (with a USA overview fallback), drills from country to state to city
+to address, shows restaurant pins, and gives each 0.0015° map cell a public
+board. A user can post a short note, a snapshot, or a short video only to the
+board of their current location (within 150 m of its center). Posts are either
+public or sealed on the device with a passphrase (zero-knowledge).
+
+- **Functional core:** Swift + Bow `0.8.0` (`Either`, `Option`).
+- **Map:** MapLibre Native iOS SDK via
+  `maplibre-gl-native-distribution` (6.31.0 resolved) with OpenFreeMap Liberty
+  tiles (`https://tiles.openfreemap.org/styles/liberty`).
+- **UI:** SwiftUI wrapper (`FoodienodUsaMapScreen` / `FoodienodUsaMapView`)
+  around `MLNMapView`.
+- **Boards and media:** The default `RelayFreenetTransport` talks to the
+  Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
+  is the Freenet bridge; a direct Freenet transport can replace it through the
+  `FreenetTransport` protocol.
+- **Zero-knowledge:** PBKDF2-HMAC-SHA256 (210,000 iterations, CommonCrypto)
+  derives an AES-256-GCM key (CryptoKit) from the passphrase; payload JSON and
+  media bytes are encrypted on the device. The envelope is wire-compatible
+  with the web (`components/usa-map/web/zk.ts`) and Android cores.
+
+## Files
+
+```text
+Package.swift, Package.resolved
+Sources/FoodienodUsaMapCore/
+  UsaModels.swift       contract, states, cities, places, posts, envelopes
+  UsaData.swift         UsaResources.load() -> Either<UsaError, UsaData>
+  UsaRules.swift        pure rules mirroring proofs/UsaMap.lean and web/rules.ts
+  UsaBoardJSON.swift    relay wire format and cleanPost
+  UsaZk.swift           PBKDF2-SHA256 + AES-256-GCM sealing/opening
+  UsaRelay.swift        FreenetTransport + RelayFreenetTransport
+  Resources/contract.json, regions.json, places.json   copies of components/usa-map/shared
+Sources/FoodienodUsaMapUI/                  (iOS only, guarded with #if os(iOS))
+  UsaMapController.swift     location, drill, board, composer, sealed posts
+  UsaMapRepresentable.swift  MLNMapView with pin, user, and board layers
+  UsaMapView.swift           FoodienodUsaMapScreen / FoodienodUsaMapView
+Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   14 unit tests
+scripts/static-check.mjs                     board-friendly static checks
+```
+
+## Use in an iOS app
+
+Add the package to your project (Xcode: **File › Add Package Dependencies ›
+Add Local…**, choose `components/usa-map/mobile/ios`), then:
+
+```swift
+import SwiftUI
+import FoodienodUsaMapUI
+
+struct MapTab: View {
+    var body: some View {
+        FoodienodUsaMapScreen(relayBaseURL: URL(string: "https://your-foodienod-host")!)
+    }
+}
+```
+
+Or pass your own data / transport:
+
+```swift
+let data = UsaResources.load().fold({ fatalError($0.message) }, { $0 })
+FoodienodUsaMapView(data: data, relayBaseURL: relayURL)
+UsaMapController(data: data, relayBaseURL: relayURL, transport: MyTransport())
+```
+
+Add `NSLocationWhenInUseUsageDescription` to the app's `Info.plist`, for
+example: “Shows your location on the USA map and lets you post to the board
+where you are.” The app also needs network access for OpenFreeMap tiles and the
+relay.
+
+## Build and test
+
+The MapLibre xcframework has no macOS slice, so `swift test` on macOS is not
+applicable; build and test on an iOS Simulator scheme with Xcode:
+
+```bash
+cd components/usa-map/mobile/ios
+xcodebuild -scheme FoodienodUsaMap-Package \
+  -destination 'platform=iOS Simulator,name=iPhone 15' test
+xcodebuild -scheme FoodienodUsaMap-Package \
+  -destination 'generic/platform=iOS Simulator' build
+node scripts/static-check.mjs
+```
+
+The unit tests cover: shared data and contract, default view (location or USA
+fallback), zoom-to-drill levels, the 150 m posting boundary, board cell
+stability, state/city/restaurant lookup and search, draft validation, 200-post
+board cap, commutative/idempotent merge, cleanPost, board state JSON, zero-
+knowledge sealing and opening, and a sealed post produced by the web core
+opening on iOS.
+
+## Notes and limits
+
+- OpenFreeMap tiles and the relay load at runtime; no tile data is bundled.
+- Keep `Resources/*.json` in step with `components/usa-map/shared/`.
+- The board is always the cell of the reported current location. Coordinates
+  are self-reported, so a modified client can claim a different location; this
+  is the documented assumption A-090 in `doc/assumptions.md`.
+- Zero-knowledge sealing hides the note and media from the relay. It does not
+  prove who wrote the post, and it does not hide that a post exists or which
+  cell it belongs to.
+- The package builds for the iOS Simulator and the 14 core tests pass there.
+  The SwiftUI screen was compiled but not run in the Simulator.

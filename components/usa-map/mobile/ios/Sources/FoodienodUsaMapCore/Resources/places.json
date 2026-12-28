@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "note": "Sample restaurant and café pins. The map is ready for any place list with the same fields.",
+  "places": [
+    { "id": "pl-tartine", "name": "Tartine Bakery", "category": "bakery", "address": "600 Guerrero St", "city": "San Francisco", "state": "CA", "lng": -122.4241, "lat": 37.7614 },
+    { "id": "pl-zuni", "name": "Zuni Café", "category": "restaurant", "address": "1658 Market St", "city": "San Francisco", "state": "CA", "lng": -122.4217, "lat": 37.7737 },
+    { "id": "pl-house-prime-rib", "name": "House of Prime Rib", "category": "restaurant", "address": "1906 Van Ness Ave", "city": "San Francisco", "state": "CA", "lng": -122.4225, "lat": 37.7936 },
+    { "id": "pl-swan-oyster", "name": "Swan Oyster Depot", "category": "restaurant", "address": "1517 Polk St", "city": "San Francisco", "state": "CA", "lng": -122.4206, "lat": 37.7905 },
+    { "id": "pl-blue-bottle", "name": "Blue Bottle Coffee", "category": "cafe", "address": "66 Mint St", "city": "San Francisco", "state": "CA", "lng": -122.4069, "lat": 37.7823 },
+    { "id": "pl-katz", "name": "Katz's Delicatessen", "category": "restaurant", "address": "205 E Houston St", "city": "New York", "state": "NY", "lng": -73.9874, "lat": 40.7223 },
+    { "id": "pl-via-carota", "name": "Via Carota", "category": "restaurant", "address": "51 Grove St", "city": "New York", "state": "NY", "lng": -74.0006, "lat": 40.7324 },
+    { "id": "pl-joes-pizza", "name": "Joe's Pizza", "category": "restaurant", "address": "7 Carmine St", "city": "New York", "state": "NY", "lng": -74.0018, "lat": 40.7306 },
+    { "id": "pl-franklin", "name": "Franklin Barbecue", "category": "restaurant", "address": "900 E 11th St", "city": "Austin", "state": "TX", "lng": -97.7304, "lat": 30.2702 },
+    { "id": "pl-veracruz", "name": "Veracruz All Natural", "category": "restaurant", "address": "1704 E Cesar Chavez St", "city": "Austin", "state": "TX", "lng": -97.7226, "lat": 30.2545 },
+    { "id": "pl-lou-malnatis", "name": "Lou Malnati's Pizzeria", "category": "restaurant", "address": "439 N Wells St", "city": "Chicago", "state": "IL", "lng": -87.6338, "lat": 41.8905 },
+    { "id": "pl-girl-goat", "name": "Girl & the Goat", "category": "restaurant", "address": "809 W Randolph St", "city": "Chicago", "state": "IL", "lng": -87.6484, "lat": 41.8843 },
+    { "id": "pl-gjelina", "name": "Gjelina", "category": "restaurant", "address": "1429 Abbot Kinney Blvd", "city": "Los Angeles", "state": "CA", "lng": -118.4444, "lat": 33.9906 },
+    { "id": "pl-bianco", "name": "Pizzeria Bianco", "category": "restaurant", "address": "623 E Adams St", "city": "Phoenix", "state": "AZ", "lng": -112.0653, "lat": 33.4492 },
+    { "id": "pl-commanders", "name": "Commander's Palace", "category": "restaurant", "address": "1403 Washington Ave", "city": "New Orleans", "state": "LA", "lng": -90.0851, "lat": 29.9286 },
+    { "id": "pl-canlis", "name": "Canlis", "category": "restaurant", "address": "2576 Aurora Ave N", "city": "Seattle", "state": "WA", "lng": -122.3468, "lat": 47.6429 },
+    { "id": "pl-eventide", "name": "Eventide Oyster Co.", "category": "restaurant", "address": "86 Middle St", "city": "Portland", "state": "ME", "lng": -70.2507, "lat": 43.6567 },
+    { "id": "pl-rose-bakery", "name": "Rose's Luxury", "category": "restaurant", "address": "717 8th St SE", "city": "Washington", "state": "DC", "lng": -76.9952, "lat": 38.8806 }
+  ]
+}

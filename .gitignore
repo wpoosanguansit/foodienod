@@ -10,3 +10,9 @@ components/map/mobile/android/.gradle/
 components/map/mobile/android/build/
 components/map/mobile/android/*/build/
 components/map/mobile/android/local.properties
+components/usa-map/mobile/ios/.build/
+components/usa-map/mobile/ios/.swiftpm/
+components/usa-map/mobile/android/.gradle/
+components/usa-map/mobile/android/build/
+components/usa-map/mobile/android/*/build/
+components/usa-map/mobile/android/local.properties

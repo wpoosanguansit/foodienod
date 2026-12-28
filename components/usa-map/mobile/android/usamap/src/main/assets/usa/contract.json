@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "name": "Foodienod USA Map and Location Boards",
+  "provider": {
+    "map": "MapLibre",
+    "tiles": "OpenFreeMap",
+    "styleUrl": "https://tiles.openfreemap.org/styles/liberty",
+    "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+    "geocoder": "https://nominatim.openstreetmap.org"
+  },
+  "view": {
+    "fallbackCenter": [-98.5795, 39.8283],
+    "fallbackZoom": 3.2,
+    "locationZoom": 16,
+    "minZoom": 2.5,
+    "maxZoom": 19,
+    "stateFitMaxZoom": 7.5,
+    "cityZoom": 12,
+    "addressZoom": 18
+  },
+  "drill": {
+    "levels": ["country", "state", "city", "address"],
+    "levelMinZoom": {
+      "country": 2.5,
+      "state": 5,
+      "city": 10,
+      "address": 15
+    }
+  },
+  "board": {
+    "radiusMeters": 150,
+    "cellDegrees": 0.0015,
+    "maxTextLength": 280,
+    "maxSnapshotBytes": 5242880,
+    "maxVideoBytes": 26214400,
+    "allowedImageTypes": ["image/jpeg", "image/png", "image/webp"],
+    "allowedVideoTypes": ["video/mp4", "video/webm", "video/quicktime"],
+    "maxPostsPerBoard": 200,
+    "publicBoardListLimit": 50
+  },
+  "visibility": {
+    "modes": ["public", "zk"],
+    "default": "public"
+  },
+  "zk": {
+    "kdf": "PBKDF2-SHA256",
+    "iterations": 210000,
+    "cipher": "AES-256-GCM",
+    "saltBytes": 16,
+    "ivBytes": 12,
+    "keyBits": 256,
+    "envelopeVersion": 1
+  },
+  "freenet": {
+    "contractKey": "",
+    "gatewayUrl": "http://127.0.0.1:7509",
+    "commandPath": "/v1/contract/command",
+    "relayPath": "/api/usa/freenet",
+    "stateVersion": 1
+  },
+  "places": {
+    "categories": ["restaurant", "cafe", "bakery", "bar", "grocery"],
+    "visibleMinZoom": 4,
+    "addressSearchMinZoom": 13
+  }
+}
