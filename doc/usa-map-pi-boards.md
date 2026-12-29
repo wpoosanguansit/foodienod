@@ -193,3 +193,14 @@ test-mode or Circle sandbox key. See `doc/verification.md` section 53.
 After the CDP check script was updated, the boards pulled `157598a`:
 pi03 web 272/0 and proofs 60/0, pi05 android 188/0, pi10 ios 175/0 (695/0).
 No app code changed between `51435f2` and `157598a`.
+
+## Work split for P-075 (commit to be pushed)
+
+The P-075 work was broken down so the boards run their own role checks after
+pulling the pushed commit:
+
+| Board | Role packet | Commands | Pass when |
+| --- | --- | --- | --- |
+| pi03 | Web contract/price parity, web rules/render/client tokens (payment box, Save key to Passwords, `$0.01`), relay store price/error tokens, web test names, Lean proof files and theorem counts | `git pull --ff-only origin main && node scripts/usa-map-pi-check.mjs --role web && node scripts/usa-map-pi-check.mjs --role proofs` | 0 failed |
+| pi05 | Android contract copy price 10000, credential dependency (`androidx.credentials`), `CreatePasswordRequest`/`saveMailboxKeyToPasswordManager` tokens, `mailboxKeyExportJson`, Kotlin rule test price | `git fetch origin main && git checkout --detach origin/main && node scripts/usa-map-pi-check.mjs --role android` | 0 failed |
+| pi10 | iOS contract copy price 10000, Security framework `saveMailboxKeyToPasswords` + `kSecAttrSynchronizable`, Save key button, Swift rule test price | `git pull --ff-only origin main && node scripts/usa-map-pi-check.mjs --role ios` | 0 failed |

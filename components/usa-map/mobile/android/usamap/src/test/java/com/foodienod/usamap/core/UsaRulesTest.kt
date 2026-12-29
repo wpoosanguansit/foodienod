@@ -409,7 +409,7 @@ class UsaRulesTest {
     fun mailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys() {
         val data = loadData()
         val c = data.contract
-        assertEquals(1000L, c.mailbox.priceMicros)
+        assertEquals(10000L, c.mailbox.priceMicros)
         assertEquals("USD", c.mailbox.currency)
         assertEquals(30, c.mailbox.periodDays)
         assertEquals(0L, c.mailbox.trialMicros)
@@ -417,10 +417,10 @@ class UsaRulesTest {
         assertEquals("HKDF-SHA256", c.mailbox.kdf)
         assertEquals("AES-256-GCM", c.mailbox.cipher)
         assertEquals("foodienod-mailbox-v1", c.mailbox.hkdfInfo)
-        assertEquals("$0.001", UsaRules.formatMicros(1000))
+        assertEquals("$0.01", UsaRules.formatMicros(10000))
         assertEquals("$0.05", UsaRules.formatMicros(50000))
         assertEquals("$0", UsaRules.formatMicros(0))
-        assertEquals("$0.001 / 30 days", UsaRules.mailboxPriceText(c))
+        assertEquals("$0.01 / 30 days", UsaRules.mailboxPriceText(c))
         val now = 1_767_000_000_000L
         assertTrue(UsaRules.mailboxActive(now + 1, now))
         assertFalse(UsaRules.mailboxActive(now, now))

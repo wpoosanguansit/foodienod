@@ -1,7 +1,9 @@
 package com.foodienod.usamap.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -57,6 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.credentials.CredentialManager
+import androidx.credentials.CreatePasswordRequest
+import androidx.credentials.exceptions.CreateCredentialException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.foodienod.usamap.core.BoardPost
@@ -68,6 +73,9 @@ import com.foodienod.usamap.core.RelayFreenetTransport
 import com.foodienod.usamap.core.SampleBoard
 import com.foodienod.usamap.core.UsaData
 import com.foodienod.usamap.core.UsaRules
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -331,6 +339,41 @@ class AndroidMailboxKeyStore(context: Context) : MailboxKeyStore {
     override fun get(key: String): String? = prefs.getString(key, null)
     override fun put(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** Offer the mailbox key to Google Password Manager (Android's password and passkey wallet). */
+private fun saveMailboxKeyToPasswordManager(context: Context, state: UsaMapState) {
+    val json = state.mailboxKeyExportJson()
+    if (json == null) {
+        state.setMailboxStatusMessage("Create your mailbox key first.")
+        return
+    }
+    val activity = context.findActivity()
+    if (activity == null) {
+        state.setMailboxStatusMessage("Open the app window to save the key to Google Password Manager.")
+        return
+    }
+    val publicKey = state.mailboxOwnerKey ?: ""
+    CoroutineScope(Dispatchers.Main).launch {
+        try {
+            val manager = CredentialManager.create(activity)
+            manager.createCredential(
+                activity,
+                CreatePasswordRequest(id = "Foodienod mailbox $publicKey", password = json),
+            )
+            state.setMailboxStatusMessage("Key offered to Google Password Manager.")
+        } catch (_: CreateCredentialException) {
+            state.setMailboxStatusMessage("Could not save the key to Google Password Manager.")
+        } catch (_: Exception) {
+            state.setMailboxStatusMessage("Could not save the key to Google Password Manager.")
+        }
     }
 }
 
@@ -1021,8 +1064,14 @@ private fun MailboxPanel(
                 }
             }
         }
+        if (state.mailboxOwnerKey != null) {
+            Button(
+                onClick = { saveMailboxKeyToPasswordManager(context, state) },
+                enabled = !state.mailboxPosting,
+            ) { Text("Save key to Google Password Manager", style = MaterialTheme.typography.bodySmall) }
+        }
         Text(
-            "A mailbox costs $price / ${cfg.periodDays} days from your wallet and must be renewed to stay active. Anyone within ${data.contract.board.radiusMeters.toInt()} m of this tile can leave an encrypted text, image, or video for its owner.",
+            "A mailbox costs $price / ${cfg.periodDays} days from your wallet and must be renewed to stay active. Step 1: press an Add button to add funds. Step 2: press Create & pay to take $price from your wallet. Anyone within ${data.contract.board.radiusMeters.toInt()} m of this tile can leave an encrypted text, image, or video for its owner.",
             style = MaterialTheme.typography.bodySmall,
         )
         if (state.mailboxStatus.isNotEmpty()) Text(state.mailboxStatus, style = MaterialTheme.typography.bodySmall)

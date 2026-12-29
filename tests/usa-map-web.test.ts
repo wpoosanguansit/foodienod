@@ -560,7 +560,7 @@ test("public and sealed posts render safely in the board panel", () => {
 });
 
 test("personal mailbox rules price periods and validate fields", () => {
-  assert.equal(contract.mailbox.priceMicros, 1000);
+  assert.equal(contract.mailbox.priceMicros, 10000);
   assert.equal(contract.mailbox.currency, "USD");
   assert.equal(contract.mailbox.periodDays, 30);
   assert.equal(contract.mailbox.trialMicros, 0);
@@ -568,10 +568,11 @@ test("personal mailbox rules price periods and validate fields", () => {
   assert.equal(contract.mailbox.kdf, "HKDF-SHA256");
   assert.equal(contract.mailbox.cipher, "AES-256-GCM");
   assert.equal(contract.mailbox.hkdfInfo, "foodienod-mailbox-v1");
+  assert.equal(formatMicros(10000), "$0.01");
   assert.equal(formatMicros(1000), "$0.001");
   assert.equal(formatMicros(50000), "$0.05");
   assert.equal(formatMicros(0), "$0");
-  assert.equal(mailboxPriceText(), "$0.001 / 30 days");
+  assert.equal(mailboxPriceText(), "$0.01 / 30 days");
   const now = 1767000000000;
   assert.equal(mailboxActive({ expiresAt: now + 1 }, now), true);
   assert.equal(mailboxActive({ expiresAt: now }, now), false);
@@ -753,7 +754,10 @@ test("mailbox tab lists the tile's mailboxes and a composer with encryption", as
   assert.match(listHtml, /data-usa-panel-tab="mailboxes"/);
   assert.match(listHtml, /All mailboxes for this map tile/);
   assert.match(listHtml, /Sam’s tips/);
-  assert.match(listHtml, /Create &amp; pay \$0\.001/);
+  assert.match(listHtml, /Create &amp; pay \$0\.01/);
+  assert.match(listHtml, /Pay for your mailbox · \$0\.01 \/ 30 days/);
+  assert.match(listHtml, /data-usa-mailbox-save-passwords/);
+  assert.match(listHtml, /Save key to Apple Passwords \/ Google Password Manager/);
   assert.match(listHtml, /data-usa-mailbox-open="mb-0123456789ab"/);
   assert.match(listHtml, /data-usa-wallet/);
   assert.match(listHtml, /data-usa-topup/);

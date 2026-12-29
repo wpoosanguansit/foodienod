@@ -650,6 +650,23 @@ class UsaMapState(
         }
     }
 
+    /** Key file JSON (public key, private key, renewal secret) for password-manager saving. */
+    fun mailboxKeyExportJson(): String? {
+        val id = readIdentity() ?: return null
+        return JSONObject()
+            .put("version", 1)
+            .put("kind", "foodienod-mailbox-key")
+            .put("publicKey", id.publicKey)
+            .put("privateKeyBase64", id.privateKeyBase64)
+            .put("renewToken", id.renewToken)
+            .toString()
+    }
+
+    /** Set the mailboxes tab status line from the platform layer. */
+    fun setMailboxStatusMessage(message: String) {
+        mailboxStatus = message
+    }
+
     private fun ensureIdentity(): MailboxIdentity? {
         readIdentity()?.let { return it }
         return when (val created = UsaZk.generateMailboxIdentity()) {

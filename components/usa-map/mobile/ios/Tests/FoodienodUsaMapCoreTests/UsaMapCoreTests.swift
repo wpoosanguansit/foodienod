@@ -423,7 +423,7 @@ final class UsaMapCoreTests: XCTestCase {
 
     func testMailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys() throws {
         let config = try loadData().contract
-        XCTAssertEqual(config.mailbox.priceMicros, 1000)
+        XCTAssertEqual(config.mailbox.priceMicros, 10000)
         XCTAssertEqual(config.mailbox.currency, "USD")
         XCTAssertEqual(config.mailbox.periodDays, 30)
         XCTAssertEqual(config.mailbox.trialMicros, 0)
@@ -431,10 +431,10 @@ final class UsaMapCoreTests: XCTestCase {
         XCTAssertEqual(config.mailbox.kdf, "HKDF-SHA256")
         XCTAssertEqual(config.mailbox.cipher, "AES-256-GCM")
         XCTAssertEqual(config.mailbox.hkdfInfo, "foodienod-mailbox-v1")
-        XCTAssertEqual(UsaRules.formatMicros(1000), "$0.001")
+        XCTAssertEqual(UsaRules.formatMicros(10000), "$0.01")
         XCTAssertEqual(UsaRules.formatMicros(50000), "$0.05")
         XCTAssertEqual(UsaRules.formatMicros(0), "$0")
-        XCTAssertEqual(UsaRules.mailboxPriceText(config), "$0.001 / 30 days")
+        XCTAssertEqual(UsaRules.mailboxPriceText(config), "$0.01 / 30 days")
         let now: Int64 = 1_767_000_000_000
         XCTAssertTrue(UsaRules.mailboxActive(expiresAt: now + 1, now: now))
         XCTAssertFalse(UsaRules.mailboxActive(expiresAt: now, now: now))

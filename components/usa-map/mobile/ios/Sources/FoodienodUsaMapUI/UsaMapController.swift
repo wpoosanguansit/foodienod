@@ -2,6 +2,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import Security
 import Bow
 import FoodienodUsaMapCore
 
@@ -756,6 +757,43 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
             UserDefaults.standard.set(data, forKey: Self.mailboxIdentityKey)
         }
         return created
+    }
+
+    /// Offer the mailbox key to Apple Passwords (iCloud Keychain).
+    public func saveMailboxKeyToPasswords() {
+        guard let identity = readIdentity() else {
+            mailboxStatus = "Create your mailbox key first."
+            return
+        }
+        let payload: [String: Any] = [
+            "version": 1,
+            "kind": "foodienod-mailbox-key",
+            "publicKey": identity.publicKey,
+            "privateKeyRaw": identity.privateKeyRaw,
+            "renewToken": identity.renewToken,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
+            mailboxStatus = "Could not prepare the key for Apple Passwords."
+            return
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+            kSecAttrServer as String: "foodienod.app",
+            kSecAttrAccount as String: identity.publicKey,
+        ]
+        let update: [String: Any] = [kSecValueData as String: data]
+        var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecAttrLabel as String] = "Foodienod mailbox key"
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            item[kSecValueData as String] = data
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        mailboxStatus = status == errSecSuccess
+            ? "Key saved to Apple Passwords (iCloud Keychain)."
+            : "Could not save the key to Apple Passwords."
     }
 
     private func storedWalletId() -> String {

@@ -89,7 +89,7 @@
     "addressSearchMinZoom": 13
   },
   "mailbox": {
-    "priceMicros": 1000,
+    "priceMicros": 10000,
     "currency": "USD",
     "periodDays": 30,
     "trialMicros": 0,

@@ -678,6 +678,25 @@ button.usa-crumb {
 .usa-mailbox-topup:empty {
   display: none;
 }
+.usa-mailbox-pay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #bfd8cf;
+  border-radius: 10px;
+  background: #f2faf7;
+}
+.usa-mailbox-pay h4 {
+  margin: 0;
+  color: #0f5c4d;
+  font-size: 12px;
+}
+.usa-mailbox-wallet-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .usa-mailbox-wallet,
 .usa-mailbox-hint,
 .usa-mailbox-meta,

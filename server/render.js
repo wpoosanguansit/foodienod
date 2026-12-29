@@ -851,8 +851,8 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
   const mailboxes = Array.isArray(u.mailboxes) ? u.mailboxes : [];
   const price = formatMicros(mailboxCfg.priceMicros, mailboxCfg.currency);
   const priceText = mailboxPriceText(usaContract);
-  const walletLine = `<p class="usa-mailbox-wallet" data-usa-wallet>Wallet: loading…</p>
-        <div class="usa-mailbox-topup" data-usa-topup></div>`;
+  const walletLine = `<div class="usa-mailbox-wallet-box"><p class="usa-mailbox-wallet" data-usa-wallet>Wallet: loading…</p>
+        <div class="usa-mailbox-topup" data-usa-topup></div></div>`;
   if (!targetBoardId) {
     return `<section class="usa-board usa-mailboxes" aria-labelledby="usa-mailbox-title">
       <h3 id="usa-mailbox-title">Mailboxes on this tile</h3>
@@ -885,6 +885,11 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
       </div>
       <p class="usa-mailbox-meta">${opened.messageCount} ${opened.messageCount === 1 ? "message" : "messages"} · ${opened.active ? `Active until ${esc(usaWhen(opened.expiresAt))}` : `Expired on ${esc(usaWhen(opened.expiresAt))}`} · renew for ${esc(priceText)}</p>
       <p class="usa-mailbox-key" data-usa-mailbox-owner="${esc(opened.ownerKey)}">Owner key ${esc(shortKey(opened.ownerKey))}</p>
+      <div class="usa-mailbox-pay" data-usa-mailbox-pay>
+        <h4>Pay to renew · ${esc(priceText)}</h4>
+        ${walletLine}
+        <p class="usa-mailbox-hint">Step 1: press an Add button to put money in your wallet. Step 2: press Renew — ${esc(price)} to take ${esc(price)} from your wallet.</p>
+      </div>
       <button class="usa-btn usa-mailbox-renew" type="button" data-usa-mailbox-renew="${esc(opened.id)}" hidden>Renew — ${esc(price)}</button>
       <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
       <h4 class="usa-posts-title">Messages</h4>
@@ -931,14 +936,19 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
         <label class="usa-field" for="usa-mailbox-name"><span>Create your mailbox on this tile</span>
           <input id="usa-mailbox-name" type="text" maxlength="${mailboxCfg.maxNameLength}" placeholder="e.g. Sam’s kitchen tips" autocomplete="off">
         </label>
+        <div class="usa-mailbox-pay" data-usa-mailbox-pay>
+          <h4>Pay for your mailbox · ${esc(priceText)}</h4>
+          ${walletLine}
+          <p class="usa-mailbox-hint">Step 1: press an Add button to put money in your wallet. Step 2: press Create &amp; pay ${esc(price)} to take ${esc(price)} from your wallet.</p>
+        </div>
         <button class="usa-btn usa-btn--primary" type="button" data-usa-mailbox-create data-mailbox-board="${esc(targetBoardId)}">Create &amp; pay ${esc(price)}</button>
-        ${walletLine}
         <div class="usa-mailbox-keys" data-usa-mailbox-keys>
           <h4>Your mailbox keys</h4>
-          <p class="usa-mailbox-hint" data-usa-mailbox-keys-status>Your browser keeps your mailbox private key. Download the key file and keep it safe; the relay never sees the private key.</p>
+          <p class="usa-mailbox-hint" data-usa-mailbox-keys-status>Your browser keeps your mailbox private key. Download the key file or save the key to your password manager; the relay never sees the private key.</p>
           <p class="usa-mailbox-key">Public key <code data-usa-mailbox-pubkey>created on your first mailbox</code></p>
           <div class="usa-mailbox-actions">
             <button class="usa-btn" type="button" data-usa-mailbox-export>Download keys</button>
+            <button class="usa-btn" type="button" data-usa-mailbox-save-passwords>Save key to Apple Passwords / Google Password Manager</button>
             <button class="usa-btn" type="button" data-usa-mailbox-import>Upload key file</button>
           </div>
           <input type="file" accept="application/json,.json" data-usa-mailbox-keyfile hidden>
@@ -951,13 +961,13 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
           <summary>How to create and pay for a mailbox</summary>
           <ol>
             <li>Allow location so the map finds your tile.</li>
-            <li>Your browser creates your mailbox key pair. Press Download keys and keep the file private, or upload a saved key file, or paste a public key you already own.</li>
-            <li>Add funds to your wallet. In demo mode the Add button credits play money and says “Demo mode — no real charge”. With Circle set, the Add button opens a Circle USDC checkout page; pay the exact USDC amount on BASE and wait for confirmation.</li>
+            <li>Your browser creates your mailbox key pair. Press Save key to Apple Passwords / Google Password Manager, or Download keys and keep the file private, or upload a saved key file, or paste a public key you already own.</li>
+            <li>Pay: press an Add button to put money in your wallet. In demo mode the Add button credits play money and says “Demo mode — no real charge”. With Circle set, the Add button opens a Circle USDC checkout page; pay the exact USDC amount on BASE and wait for confirmation.</li>
             <li>Type a mailbox name (unique on this tile) and press Create &amp; pay. ${esc(price)} goes from your wallet for ${mailboxCfg.periodDays} days.</li>
             <li>To renew, open your mailbox and press Renew — ${esc(price)}. Messages open only with the key that matches the mailbox public key; the relay never sees plaintext.</li>
           </ol>
         </details>
-        <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} from your wallet and must be renewed to stay active. Add funds to your wallet with the buttons above. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
+        <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} (${esc(price)}) from your wallet and must be renewed to stay active. Add funds to your wallet with the Add buttons above. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
       </div>
       <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
       <h4 class="usa-posts-title">All mailboxes for this map tile</h4>

@@ -685,7 +685,7 @@ export interface MailboxMessage {
 const MICROS_PER_USD = 1_000_000;
 const DAY_MS = 86_400_000;
 
-/** Short USD text for a micro-payment amount (1000 micros -> "$0.001"). */
+/** Short USD text for a micro-payment amount (10000 micros -> "$0.01"). */
 export function formatMicros(micros: number, currency: string = contract.mailbox.currency): string {
   const value = Number.isFinite(micros) ? Math.max(0, Math.floor(micros)) : 0;
   const usd = (value / MICROS_PER_USD).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");

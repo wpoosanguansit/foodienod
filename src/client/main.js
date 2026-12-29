@@ -600,17 +600,22 @@ function showMailboxIdentity() {
   }
 }
 
+/** Key file JSON: public key, private key, and renewal secret. */
+function mailboxKeyPayload(identity) {
+  return {
+    version: 1,
+    kind: "foodienod-mailbox-key",
+    publicKey: identity.publicKey,
+    privateJwk: identity.privateJwk ?? null,
+    renewToken: identity.renewToken,
+  };
+}
+
 /** Download the key file (public key, private key, renewal secret) to keep. */
 async function downloadMailboxKeys() {
   try {
     const identity = await ensureMailboxIdentity();
-    const payload = {
-      version: 1,
-      kind: "foodienod-mailbox-key",
-      publicKey: identity.publicKey,
-      privateJwk: identity.privateJwk ?? null,
-      renewToken: identity.renewToken,
-    };
+    const payload = mailboxKeyPayload(identity);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -624,6 +629,33 @@ async function downloadMailboxKeys() {
     setMailboxStatus("Key file downloaded. Keep it private: it opens your mailbox messages and renews your mailbox.");
   } catch {
     setMailboxStatus("Could not download the key file.");
+  }
+}
+
+/** Offer the mailbox key to Apple Passwords or Google Password Manager. */
+async function saveMailboxKeyToPasswords() {
+  try {
+    const identity = await ensureMailboxIdentity();
+    const json = JSON.stringify(mailboxKeyPayload(identity));
+    const PasswordCredentialClass = window.PasswordCredential;
+    if (PasswordCredentialClass && navigator.credentials?.store) {
+      const credential = new PasswordCredentialClass({
+        id: `Foodienod mailbox ${identity.publicKey.slice(0, 12)}`,
+        name: "Foodienod mailbox key",
+        password: json,
+      });
+      await navigator.credentials.store(credential);
+      showMailboxIdentity();
+      setMailboxStatus("Key offered to your password manager (Apple Passwords or Google Password Manager).");
+      return;
+    }
+    // Browsers without the Credential Management API: save the key file instead.
+    await downloadMailboxKeys();
+    setMailboxStatus(
+      "This browser cannot open a password manager directly. The key file was downloaded; add it to Apple Passwords or Google Password Manager yourself.",
+    );
+  } catch {
+    setMailboxStatus("Could not open the password manager. Press Download keys to save the key file instead.");
   }
 }
 
@@ -858,6 +890,9 @@ async function createUsaMailbox(button) {
     if (!response.ok || !data.ok) {
       if (data.wallet) showMailboxWallet(data.wallet);
       setMailboxStatus(data.error || `Could not create the mailbox (${response.status}).`);
+      if (String(data.error || "").includes("Not enough wallet balance")) {
+        document.querySelector("[data-usa-mailbox-pay]")?.scrollIntoView({ block: "nearest" });
+      }
       return;
     }
     if (data.wallet) showMailboxWallet(data.wallet);
@@ -986,6 +1021,11 @@ document.addEventListener("click", (event) => {
   const mailboxExportBtn = target.closest("[data-usa-mailbox-export]");
   if (mailboxExportBtn) {
     downloadMailboxKeys();
+    return;
+  }
+  const mailboxSavePasswordsBtn = target.closest("[data-usa-mailbox-save-passwords]");
+  if (mailboxSavePasswordsBtn) {
+    saveMailboxKeyToPasswords();
     return;
   }
   const mailboxImportBtn = target.closest("[data-usa-mailbox-import]");

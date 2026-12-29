@@ -94,7 +94,7 @@ export function createMailboxStore({
     if (wallet.balanceMicros < amount) {
       return {
         ok: false,
-        error: `Not enough wallet balance. A mailbox costs ${formatMicros(amount, cfg.currency)} for ${cfg.periodDays} days. Add funds to your wallet to continue.`,
+        error: `Not enough wallet balance. A mailbox costs ${formatMicros(amount, cfg.currency)} for ${cfg.periodDays} days. Press an Add button to add funds, then try again.`,
       };
     }
     wallet.balanceMicros -= amount;

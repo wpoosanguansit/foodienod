@@ -384,7 +384,13 @@ public struct FoodienodUsaMapView: View {
                     }
                 }
             }
-            Text("A mailbox costs \(price) / \(cfg.periodDays) days from your wallet and must be renewed to stay active. Anyone within \(Int(controller.contract.board.radiusMeters)) m of this tile can leave an encrypted text, image, or video for its owner.")
+            if controller.mailboxOwnerKey != nil {
+                Button("Save key to Apple Passwords") {
+                    controller.saveMailboxKeyToPasswords()
+                }
+                .font(.caption2.weight(.semibold))
+            }
+            Text("A mailbox costs \(price) / \(cfg.periodDays) days from your wallet and must be renewed to stay active. Step 1: press an Add button to add funds. Step 2: press Create & pay to take \(price) from your wallet. Anyone within \(Int(controller.contract.board.radiusMeters)) m of this tile can leave an encrypted text, image, or video for its owner.")
                 .font(.caption2)
             if !controller.mailboxStatus.isEmpty {
                 Text(controller.mailboxStatus)

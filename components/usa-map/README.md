@@ -633,3 +633,12 @@ Xcode 27.3):
   `doc/mailbox-howto.md`. The howto covers demo mode and adding a Stripe
   test-mode or Circle sandbox key to `.env`. See `doc/verification.md`
   section 53.
+- P-075 (2026-12-29): mailboxes now cost $0.01 (10,000 micros) per 30 days.
+  The Mailboxes tab shows a "Pay for your mailbox" box (wallet, Add buttons,
+  two steps) before Create & pay $0.01 and before Renew — $0.01, and adds
+  "Save key to Apple Passwords / Google Password Manager" on web, "Save key
+  to Google Password Manager" on Android (Credential Manager
+  `CreatePasswordRequest`), and "Save key to Apple Passwords" on iOS
+  (synchronizable iCloud Keychain). The CDP flow passed with zero console
+  errors (create and renew each charge $0.01); the password-manager clicks
+  and native builds were not run here. See `doc/verification.md` section 54.

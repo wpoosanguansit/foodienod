@@ -18,17 +18,24 @@ appear in the Mailboxes tab under "How to create and pay for a mailbox".
 
 3. **Keys.** Your browser creates one ECDH P-256 mailbox key pair (public key,
    private key, renewal secret) and keeps it in this browser.
+   - Press **Save key to Apple Passwords / Google Password Manager** to offer
+     the key to your browser's password manager. If the browser does not
+     support this, the key file downloads instead.
    - Press **Download keys** to save `foodienod-mailbox-key.json`. Keep this
      file private: it opens your mailbox messages and renews the mailbox.
    - Press **Upload key file** to load a saved key file on another browser.
    - Or paste your own 65-byte base64 public key and press **Use public key**.
      This browser then has no private key, so it can create the mailbox and
      pay, but messages open only where you keep the matching private key.
+   - On Android the Mailboxes tab has **Save key to Google Password Manager**.
+     On iOS it has **Save key to Apple Passwords** (iCloud Keychain).
    - The relay stores only the public key and a hash of the renewal secret. It
      never sees the private key or message plaintext.
 
-4. **Pay.** Every wallet starts at $0. A mailbox costs $0.001 for 30 days, so
-   you must add funds first.
+4. **Pay.** Every wallet starts at $0. A mailbox costs **$0.01** for 30 days,
+   so you must add funds first.
+   - The **Pay for your mailbox · $0.01 / 30 days** box sits right above
+     **Create & pay $0.01** and shows your wallet balance and the Add buttons.
    - **Demo mode** (no payment keys in `.env`): the **Add $5.00** button credits
      play money at once and the wallet text says "Demo mode — no real charge".
      No real money moves.
@@ -52,13 +59,14 @@ appear in the Mailboxes tab under "How to create and pay for a mailbox".
 
    Restart the relay after editing `.env`.
 
-5. **Create.** Type a mailbox name and press **Create & pay $0.001**. The name
-   must be unique on the tile (case-insensitive). The relay charges $0.001
+5. **Create.** Type a mailbox name and press **Create & pay $0.01**. The name
+   must be unique on the tile (case-insensitive). The relay charges $0.01
    from your wallet and opens the mailbox for 30 days. With $0 in the wallet
-   the relay refuses and says to add funds.
+   the relay refuses and tells you to press an Add button.
 
-6. **Renew.** Open your mailbox (the one that shows **Yours**) and press
-   **Renew — $0.001**. Renewal adds 30 days and charges the wallet again.
+6. **Renew.** Open your mailbox (the one that shows **Yours**). The same
+   payment box and Add buttons sit above **Renew — $0.01**. Renewal adds 30
+   days and charges the wallet again.
 
 7. **Messages.** Anyone within 150 m of the tile center can leave an encrypted
    text, image, or video. The sender encrypts with the mailbox public key; the
