@@ -133,3 +133,21 @@ Sample boards heading and demo credit to $5.048, Android 17/17 unit tests +
 sample APK built, iOS 18/18 Simulator tests + Sample build succeeded. Live
 Circle USDC payment was not run (no `CIRCLE_API_KEY`). See
 `doc/verification.md` section 51.
+
+## Results (P-073, commit `22d36be`)
+
+| Board | Role | Commit checked | Passed | Failed | Exit | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi03 | web | `22d36be` | 272 | 0 | 0 | main; pulled `22d36be` over Tailscale SSH |
+| pi03 | proofs | `22d36be` | 60 | 0 | 0 | 51 theorems in `UsaMap.lean`, 20 in `UsaSeedData.lean`, 444 mapped |
+| pi05 | android | `22d36be` | 188 | 0 | 0 | fetched and detached at `origin/main` |
+| pi10 | ios | `22d36be` | 175 | 0 | 0 | main; pulled `22d36be` |
+
+The P-073 run added `USA_DATA_DIR`, the `underpaid` flag fix on failed
+checkouts, `scripts/usa-map-circle-local-check.mjs` (local check against a mock
+Circle API with a made-up test key), and the P-073 records. The P-072 baseline
+on `496872d` was 695/0 (web 272, proofs 60, android 188, ios 175); the P-073
+run is also 695/0. The boards did not run the local Circle check or any real
+Circle call; that check ran on the Mac: 48 passed, 0 failed, and the real
+Circle sandbox returned 401 for the made-up key. See `doc/verification.md`
+section 52.
