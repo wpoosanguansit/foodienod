@@ -534,51 +534,7 @@ button.usa-crumb {
   color: #5b6475;
 }
 
-/* Sample boards on the map and in the panel */
-.usa-sample-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid #ece7db;
-}
-
-.usa-sample-title {
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: #0f766e;
-}
-
-.usa-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.usa-chip {
-  border: 1px solid #99d5cf;
-  background: #f0fdfa;
-  color: #115e59;
-  border-radius: 999px;
-  padding: 5px 10px;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.usa-chip:hover {
-  background: #ccfbf1;
-}
-
-.usa-chip.is-active {
-  background: #0d9488;
-  border-color: #0d9488;
-  color: #ffffff;
-}
-
+/* Sample board badge in the panel */
 .usa-badge--sample {
   background: #ccfbf1;
   color: #115e59;

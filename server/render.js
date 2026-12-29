@@ -805,19 +805,6 @@ function usaPostHtml(post) {
       </article>`;
 }
 
-function usaSampleChipsHtml(u) {
-  const chips = sampleBoards
-    .map((board) => {
-      const active = u.viewBoard === board.id && u.viewBoard !== u.boardId;
-      return `<button class="${cls("usa-chip", active && "is-active")}" type="button" data-usa-view-board="${esc(board.id)}" aria-pressed="${ariaBool(active)}">${esc(board.name)}</button>`;
-    })
-    .join("");
-  return `<div class="usa-sample-list" role="group" aria-label="Sample boards">
-      <span class="usa-sample-title">Sample boards</span>
-      <div class="usa-chips">${chips}</div>
-    </div>`;
-}
-
 /** Steps for moving the test location to a board and adding a simple post. */
 function usaGuideHtml(board, u) {
   const center = board.center;
@@ -1119,7 +1106,6 @@ function usaControlsHtml(m) {
       <button class="usa-btn" type="button" data-usa-zoom="in" aria-label="Zoom in">+</button>
       <button class="usa-btn" type="button" data-usa-zoom="out" aria-label="Zoom out">−</button>
     </div>
-    ${usaSampleChipsHtml(u)}
     ${panelTabs}
     ${panelBody}
     <script type="application/json" id="usa-board-data">${jsonForScript(boardData)}</script>
@@ -1606,4 +1592,107 @@ export function renderPage(m, opts = {}, entry = "assets/main.js") {
 </html>`;
 }
 
-export { SECTION_IDS, mapControlsHtml, mapSection, usaControlsHtml, usaSection };
+/**
+ * Local Circle USDC checkout page: one-time deposit address, exact amount,
+ * network warning, and a poller that waits for Circle to confirm the payment.
+ */
+function circleCheckoutHtml({ payment, address = "", chain = "BASE", expiresOn = "", returnUrl = "/" }) {
+  const amount = `$${(Number(payment.amountMicros || 0) / 1_000_000).toFixed(2)}`;
+  const paid = payment.status === "paid";
+  const failed = payment.status === "failed";
+  const statusText = paid ? "Payment confirmed. Your wallet is credited." : failed ? "This payment did not complete. Return to Foodienod and start again." : "Waiting for your USDC payment…";
+  const expiry = expiresOn ? `Send before ${esc(expiresOn.replace("T", " ").slice(0, 16))} UTC.` : "Send the exact amount once.";
+  const script = `
+    (() => {
+      const id = ${jsonForScript(payment.paymentId)};
+      const statusEl = document.getElementById("pay-status");
+      const addressEl = document.getElementById("pay-address");
+      const addressBox = document.getElementById("pay-address-box");
+      const returnLink = document.getElementById("pay-return");
+      const copyBtn = document.getElementById("pay-copy");
+      const show = (p) => {
+        if (!p) return;
+        if (p.address && addressEl) {
+          addressEl.textContent = p.address;
+          if (addressBox) addressBox.hidden = false;
+          if (copyBtn) copyBtn.hidden = false;
+        }
+        if (p.status === "paid") {
+          if (statusEl) statusEl.textContent = "Payment confirmed. Your wallet is credited.";
+          if (returnLink) returnLink.hidden = false;
+          return true;
+        }
+        if (p.status === "failed") {
+          if (statusEl) statusEl.textContent = p.underpaid ? "The amount received was too low. Return to Foodienod and start again." : "This payment did not complete. Return to Foodienod and start again.";
+          return true;
+        }
+        if (statusEl) statusEl.textContent = "Waiting for your USDC payment… This page checks again every 5 seconds.";
+        return false;
+      };
+      const poll = async () => {
+        try {
+          const res = await fetch("/api/usa/payments/" + encodeURIComponent(id));
+          const data = await res.json();
+          if (data && data.payment && show(data.payment)) return;
+        } catch {}
+        setTimeout(poll, 5000);
+      };
+      if (copyBtn && addressEl) copyBtn.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(addressEl.textContent || ""); copyBtn.textContent = "Copied"; } catch { copyBtn.textContent = "Select and copy"; }
+      });
+      if (${paid ? "true" : "false"}) return;
+      if (${failed ? "true" : "false"}) return;
+      poll();
+    })();
+  `;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pay ${esc(amount)} with USDC · Foodienod</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f6fbfa; color: #12302e; }
+    main { max-width: 620px; margin: 0 auto; padding: 24px 16px 48px; }
+    .card { background: #fff; border: 1px solid #cde7e3; border-radius: 18px; padding: 22px; box-shadow: 0 8px 28px rgba(15, 118, 110, .08); }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    p { line-height: 1.5; }
+    .amount { font-size: 34px; font-weight: 750; color: #0f766e; margin: 10px 0 4px; }
+    .warn { background: #fff8e6; border: 1px solid #f0c36a; border-radius: 10px; padding: 10px 12px; }
+    code { display: block; overflow-wrap: anywhere; background: #f0fdfa; border: 1px solid #99e0d8; border-radius: 10px; padding: 12px; font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+    button, .button { font: inherit; font-weight: 650; border-radius: 10px; padding: 10px 14px; cursor: pointer; text-decoration: none; }
+    button { border: 1px solid #0f766e; background: #0f766e; color: #fff; }
+    .button { display: inline-block; border: 1px solid #0f766e; color: #0f766e; background: #fff; }
+    .status { font-weight: 650; margin-top: 14px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card" data-circle-checkout data-payment-id="${esc(payment.paymentId)}" data-chain="${esc(chain)}">
+    <h1>Pay with USDC</h1>
+    <p>Foodienod mailbox wallet top-up</p>
+    <p class="amount">${esc(amount)} USDC</p>
+    <p class="warn">Send <strong>USDC on ${esc(chain)} only</strong>. USDC on another network is not credited.</p>
+    <div id="pay-address-box" ${address ? "" : "hidden"}>
+      <p>Send exactly <strong>${esc(amount)} USDC</strong> to this one-time address:</p>
+      <code id="pay-address">${esc(address || "Waiting for Circle to assign the deposit address…")}</code>
+      <div class="row">
+        <button type="button" id="pay-copy" ${address ? "" : "hidden"}>Copy address</button>
+      </div>
+    </div>
+    <p>${expiry}</p>
+    <p class="status" id="pay-status" role="status">${esc(statusText)}</p>
+    <div class="row">
+      <a class="button" id="pay-return" href="${esc(returnUrl)}" ${paid || failed ? "" : "hidden"}>Return to Foodienod</a>
+    </div>
+    <p>Keep this page open while you pay. Circle confirms the payment after the transfer settles.</p>
+  </div>
+</main>
+<script>${script}</script>
+</body>
+</html>`;
+}
+
+export { circleCheckoutHtml, SECTION_IDS, mapControlsHtml, mapSection, usaControlsHtml, usaSection };

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHmac } from "node:crypto";
+import { createHmac, createSign, generateKeyPairSync } from "node:crypto";
 import { Effect } from "effect";
 import contractJson from "../components/usa-map/shared/contract.json" with { type: "json" };
 import regionsJson from "../components/usa-map/shared/regions.json" with { type: "json" };
@@ -73,7 +73,7 @@ import {
   sealMailboxPayload,
 } from "../components/usa-map/web/mailbox.ts";
 import { createState, applyUsaDrill, applyUsaLocation, applyUsaView, createUsaState } from "../src/state.js";
-import { SECTION_TABS, renderApp, renderPage, usaControlsHtml } from "../server/render.js";
+import { SECTION_TABS, circleCheckoutHtml, renderApp, renderPage, usaControlsHtml } from "../server/render.js";
 import { APP_SECTION_IDS } from "../src/logic.js";
 
 const SF = { lng: -122.4194, lat: 37.7749 };
@@ -421,18 +421,22 @@ test("sample boards are pinned at their cell, seeded in the relay, and open with
   assert.equal(state.usa.boardId, mine);
   state.usa.viewedPosts = sampleBoardPosts(sample!);
   const html = usaControlsHtml(state);
-  assert.match(html, /Sample board/);
+  assert.match(html, /usa-board--sample/);
   assert.match(html, /How to add a simple post to this board/);
   assert.match(html, /adb emu geo fix -73\.98675 40\.72275/);
   assert.match(html, /data-usa-show-board="sb-katz"/);
   assert.match(html, /data-usa-view-close/);
   assert.match(html, /id="usa-view-board-data"/);
   assert.match(html, /Pastrami on rye with mustard/);
+  // The sample-board chip section is gone; sample boards open from map pins.
+  assert.equal(html.includes("data-usa-view-board"), false);
+  assert.equal(html.includes("Sample boards"), false);
   assert.equal(applyUsaView(state, "not-a-board"), null);
   assert.equal(state.usa.viewBoard, "");
   const back = usaControlsHtml(state);
   assert.match(back, /Your location board/);
-  assert.match(back, /data-usa-view-board="sb-tartine"/);
+  assert.equal(back.includes("data-usa-view-board"), false);
+  assert.equal(back.includes("Sample boards"), false);
   assert.equal(back.includes('id="usa-view-board-data"'), false);
 });
 
@@ -773,13 +777,17 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 test("payment provider registry switches providers with one env value", () => {
-  assert.deepEqual(PAYMENT_PROVIDERS, ["demo", "stripe"]);
+  assert.deepEqual(PAYMENT_PROVIDERS, ["demo", "stripe", "circle"]);
   assert.equal(resolvePaymentProviderName("", {}), "demo");
   assert.equal(resolvePaymentProviderName("", { STRIPE_SECRET_KEY: "sk_test_x" }), "stripe");
+  assert.equal(resolvePaymentProviderName("", { CIRCLE_API_KEY: "TEST_API_KEY:x" }), "circle");
+  assert.equal(resolvePaymentProviderName("", { CIRCLE_API_KEY: "TEST_API_KEY:x", STRIPE_SECRET_KEY: "sk_test_x" }), "circle");
+  assert.equal(resolvePaymentProviderName("stripe", { CIRCLE_API_KEY: "TEST_API_KEY:x" }), "stripe");
   assert.equal(resolvePaymentProviderName("demo", { STRIPE_SECRET_KEY: "sk_test_x" }), "demo");
   assert.equal(resolvePaymentProviderName("STRIPE", {}), "stripe");
   assert.equal(createPaymentProvider({ env: {} }).id, "demo");
   assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x" } }).id, "stripe");
+  assert.equal(createPaymentProvider({ env: { CIRCLE_API_KEY: "TEST_API_KEY:x" } }).id, "circle");
   assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "demo", STRIPE_SECRET_KEY: "sk_test_x" } }).real, false);
   assert.throws(() => createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "paypal" } }), /Unknown payment provider/);
   const demo = createPaymentProvider({ env: { USA_TOPUP_PACKS_USD: "0.2,5,10,5" } });
@@ -885,6 +893,160 @@ test("stripe provider creates checkout sessions, reads paid status, and checks w
   const missing = await unconfigured.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "https://example.test/" });
   assert.equal(missing.ok, false);
   assert.match(missing.error, /STRIPE_SECRET_KEY/);
+});
+
+test("circle provider creates USDC intents, reads paid status, verifies webhooks, and renders checkout", async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  let intentStatus = "active";
+  let paidAmount = "0.00";
+  const address = "0xabc123";
+  const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const href = String(url);
+    calls.push({ url: href, init: init ?? {} });
+    if (href === "https://api-sandbox.circle.com/v1/paymentIntents") {
+      return jsonResponse(
+        {
+          data: {
+            id: "pi_test_1",
+            status: "created",
+            amount: { amount: "5.00", currency: "USD" },
+            paymentMethods: [{ type: "blockchain", chain: "BASE", address }],
+            expiresOn: "2027-01-01T00:00:00.000Z",
+          },
+        },
+        201,
+      );
+    }
+    if (href === "https://api-sandbox.circle.com/v1/paymentIntents/pi_test_1") {
+      return jsonResponse({
+        data: {
+          id: "pi_test_1",
+          status: intentStatus,
+          amount: { amount: "5.00", currency: "USD" },
+          amountPaid: { amount: paidAmount, currency: "USD" },
+          paymentMethods: [{ type: "blockchain", chain: "BASE", address }],
+          expiresOn: "2027-01-01T00:00:00.000Z",
+        },
+      });
+    }
+    if (href === "https://api-sandbox.circle.com/v2/notifications/publicKey/key-1") {
+      return jsonResponse({ data: { id: "key-1", algorithm: "ECDSA_SHA_256", publicKey: spki } });
+    }
+    return jsonResponse({ message: "Not found" }, 404);
+  };
+  const now = 1_800_000_000_000;
+  const provider = createPaymentProvider({
+    name: "circle",
+    env: {
+      CIRCLE_API_KEY: "TEST_API_KEY:test",
+      CIRCLE_CHAIN: "BASE",
+      CIRCLE_MERCHANT_WALLET_ID: "1000700366",
+      USA_TOPUP_PACKS_USD: "5,10",
+    },
+    fetchImpl: fetchImpl as typeof fetch,
+    now: () => now,
+  });
+  assert.equal(provider.real, true);
+  assert.equal(provider.info().provider, "circle");
+  assert.equal(provider.info().network, "BASE");
+
+  const made = await provider.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "http://127.0.0.1:4173/#usa" });
+  assert.equal(made.ok, true);
+  assert.equal(made.paymentId, "pi_test_1");
+  assert.equal(made.redirectPath, "/pay/circle/pi_test_1");
+  assert.equal(made.immediate, false);
+  assert.equal(made.checkout?.address, address);
+  assert.equal(made.checkout?.chain, "BASE");
+  assert.equal(calls[0].url, "https://api-sandbox.circle.com/v1/paymentIntents");
+  const headers = calls[0].init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, "Bearer TEST_API_KEY:test");
+  assert.ok(headers["X-Request-Id"]);
+  const body = JSON.parse(String(calls[0].init.body));
+  assert.equal(body.type, "transient");
+  assert.equal(body.amount.amount, "5.00");
+  assert.equal(body.amount.currency, "USD");
+  assert.equal(body.settlementCurrency, "USD");
+  assert.deepEqual(body.paymentMethods, [{ type: "blockchain", chain: "BASE" }]);
+  assert.equal(body.merchantWalletId, "1000700366");
+  assert.equal(body.expiresOn, new Date(now + 3_600_000).toISOString());
+  assert.equal((await provider.createTopUp({ amountMicros: 1234 })).ok, false);
+
+  const pending = await provider.fetchPayment("pi_test_1");
+  assert.equal(pending.ok, true);
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.address, address);
+  assert.equal(pending.chain, "BASE");
+
+  intentStatus = "complete";
+  paidAmount = "5.00";
+  const paid = await provider.fetchPayment("pi_test_1");
+  assert.equal(paid.ok, true);
+  assert.equal(paid.status, "paid");
+  assert.equal(paid.amountMicros, 5_000_000);
+
+  intentStatus = "complete";
+  paidAmount = "4.00";
+  const underpaid = await provider.fetchPayment("pi_test_1");
+  assert.equal(underpaid.status, "failed");
+
+  intentStatus = "expired";
+  paidAmount = "0.00";
+  const expired = await provider.fetchPayment("pi_test_1");
+  assert.equal(expired.status, "failed");
+  assert.equal((await provider.fetchPayment("pi_missing")).ok, false);
+
+  const event = JSON.stringify({
+    notificationId: "notice-1",
+    notificationType: "mint.paymentIntents",
+    notification: {
+      id: "pi_test_1",
+      status: "complete",
+      amount: { amount: "5.00", currency: "USD" },
+      amountPaid: "5.00",
+    },
+  });
+  const signer = createSign("SHA256");
+  signer.update(event);
+  const signature = signer.sign(privateKey, "base64");
+  const hook = await provider.verifyWebhook(event, { "x-circle-signature": signature, "x-circle-key-id": "key-1" });
+  assert.equal(hook.ok, true);
+  assert.equal(hook.status, "paid");
+  assert.equal(hook.paymentId, "pi_test_1");
+  assert.equal(hook.amountMicros, 5_000_000);
+  assert.equal((await provider.verifyWebhook(event + " ", { "x-circle-signature": signature, "x-circle-key-id": "key-1" })).ok, false);
+  assert.equal((await provider.verifyWebhook(event, {})).ok, false);
+
+  // v2 payment notification carries the intent id.
+  const paymentEvent = JSON.stringify({
+    notificationId: "notice-2",
+    notificationType: "mint.payments",
+    notification: { paymentIntentId: "pi_test_1", status: "paid", amount: { amount: "5.00", currency: "USD" } },
+  });
+  const paymentSigner = createSign("SHA256");
+  paymentSigner.update(paymentEvent);
+  const paymentHook = await provider.verifyWebhook(paymentEvent, {
+    "x-circle-signature": paymentSigner.sign(privateKey, "base64"),
+    "x-circle-key-id": "key-1",
+  });
+  assert.equal(paymentHook.ok, true);
+  assert.equal(paymentHook.status, "paid");
+  assert.equal(paymentHook.paymentId, "pi_test_1");
+
+  const page = circleCheckoutHtml({
+    payment: { paymentId: "pi_test_1", status: "pending", amountMicros: 5_000_000 },
+    address,
+    chain: "BASE",
+    expiresOn: "2027-01-01T00:00:00.000Z",
+    returnUrl: "https://example.test/?usa_paid=pi_test_1#usa",
+  });
+  assert.match(page, /Pay with USDC/);
+  assert.match(page, /0xabc123/);
+  assert.match(page, /USDC on BASE only/);
+  assert.match(page, /\$5\.00 USDC/);
+  assert.match(page, /\/api\/usa\/payments\//);
+  assert.match(page, /Return to Foodienod/);
 });
 
 test("wallet top-ups credit only paid payments, once, and real mode starts at zero", async () => {

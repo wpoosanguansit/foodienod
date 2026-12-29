@@ -12,7 +12,8 @@ either public or sealed on the device with a passphrase (zero-knowledge).
   (`https://tiles.openfreemap.org/styles/bright`), the most detailed and colorful
   free OpenFreeMap style. Other OpenFreeMap styles: `liberty`, `positron`,
   `dark`, `fiord`.
-- **UI:** Jetpack Compose wrapper around `MapView`. The map fills the screen; a floating top bar holds the breadcrumb, search, and **Use my location**, zoom buttons sit at the right edge, and a collapsible board panel floats at the bottom. Boards draw as message-board icon pins (teal for sample boards, amber for the location board) with a red badge for the recent-message count; nearby pins cluster at low zoom (`usa-board-pins` source, radius 56 px, max zoom 13, in `UsaRules`). Tapping a pin opens that board in the panel, and tapping a cluster zooms in. The panel shows the posts and has a quick **Leave a message on this board…** box with **Send** (one public note to the current-location board); **More options** opens the snapshot, video, and sealed-post composer. Sample boards also open from the **Sample boards** chips, and **Back to my board** returns to the location board.
+- **UI:** Jetpack Compose wrapper around `MapView`. The map fills the screen; a floating top bar holds the breadcrumb, search, and **Use my location**, zoom buttons sit at the right edge, and a collapsible board panel floats at the bottom. Boards draw as message-board icon pins (teal for sample boards, amber for the location board) with a red badge for the recent-message count; nearby pins cluster at low zoom (`usa-board-pins` source, radius 56 px, max zoom 13, in `UsaRules`). Tapping a pin opens that board in the panel, and tapping a cluster zooms in. The panel shows the posts and has a quick **Leave a message on this board…** box with **Send** (one public note to the current-location board); **More options** opens the snapshot, video, and sealed-post composer. Sample boards also open from their message-board pins,
+  and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge and keeps board state with a commutative merge and
@@ -109,8 +110,8 @@ emulator GPS fix arrives even when the network provider stays silent. A board
 is not loaded when the relay is unreachable; the map, pins, and search still
 work from the bundled data.
 
-To try a sample board, open the panel (**Show board**), tap a **Sample boards**
-chip (for example **Tartine Bakery**), read the **How to add a simple post to
+To try a sample board, tap its message-board pin on the map (or open it from
+the restaurant popup), read the **How to add a simple post to
 this board** steps, then set the location to the board center it shows:
 
 ```bash
@@ -139,8 +140,9 @@ of your current location; a sample board only opens in the panel.
   tiles, San Francisco location, board `b:-81613:25183`, and the 11 relay
   posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).
   After P-068 the map fills the screen with a floating board panel, and the
-  Tartine Bakery sample chip showed the sample board (`b:-81617:25174`, 3
-  posts) and its posting guide (see `doc/verification.md` section 47).
+  Tartine Bakery sample board (`b:-81617:25174`, 3 posts) showed its posting
+  guide (see `doc/verification.md` section 47); P-072 removed the Sample boards
+  chip section, so sample boards open from their map pins.
   After P-069 the amber location-board pin showed the message-board icon with
   badge `18`; tapping it opened the panel with the quick Leave a message box,
   and Send added a post (19 posts, badge 19; see `doc/verification.md`
@@ -151,8 +153,9 @@ of your current location; a sample board only opens in the panel.
   the emulator (covered by unit tests and the web CDP flow; see
   `doc/verification.md` section 49).
   After P-071 the Mailboxes panel shows the active payment provider and one
-  `Add $5.00`-style top-up button per pack; the button opens the hosted
-  checkout in the browser when a real provider (Stripe) is active, and demo
+  `Add $5.00`-style top-up button per pack; the button opens the provider
+  checkout in the browser when a real provider (Circle or Stripe) is active,
+  and demo
   mode credits at once; the Add buttons were not tapped on the emulator
   (17/17 unit tests and the sample APK build pass; see
   `doc/verification.md` section 50).

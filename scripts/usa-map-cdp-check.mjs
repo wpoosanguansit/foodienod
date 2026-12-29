@@ -127,7 +127,9 @@ try {
   check(first.places === "18" && first.states === "51" && first.cities === "80", "map data counts load (18 places, 51 states, 80 cities)");
   check(first.sampleBoards === "6", "six sample boards are on the map");
   const sampleChips = await evaluate(`document.querySelectorAll('[data-usa-view-board]').length`);
-  check(sampleChips === 6, "the panel lists the six sample boards");
+  check(sampleChips === 0, "the sample-board chip section is removed");
+  const sampleHeading = await evaluate(`document.getElementById('usa-controls')?.textContent.includes('Sample boards') === true`);
+  check(sampleHeading === false, "the panel has no Sample boards heading");
   const fullscreen = await evaluate(`(() => {
     const section = document.getElementById('usa').getBoundingClientRect();
     const shell = document.querySelector('.usa-shell').getBoundingClientRect();
@@ -170,8 +172,8 @@ try {
   check(afterSearch.crumb.includes("Tartine"), "breadcrumb shows the drilled address");
   check(/^-122\.42/.test(afterSearch.picked || ""), "address pin is placed at the restaurant");
 
-  // Open a sample board from the panel, read its guide, then go back.
-  await evaluate(`document.querySelector('[data-usa-view-board="sb-tartine"]').click()`);
+  // Open a sample board through the relay view (map pin tap path), read its guide, then go back.
+  await evaluate(`htmx.ajax("POST", "/htmx/usa-view", { target: "#usa-controls", swap: "outerHTML", values: { boardId: "sb-tartine" } })`);
   await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === "sb-tartine"`, "sample board panel", 8000);
   const samplePanel = await evaluate(`(() => ({
     guide: document.getElementById('usa-guide')?.textContent || '',

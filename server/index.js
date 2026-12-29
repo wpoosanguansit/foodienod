@@ -47,21 +47,28 @@ import {
   EMPTY_SUBMIT,
 } from "../src/state.js";
 import { loadGraphFromApi, loadMatchesFromApi, searchFromApi } from "./api.js";
-import { mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml, usaControlsHtml } from "./render.js";
+import { circleCheckoutHtml, mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml, usaControlsHtml } from "./render.js";
 import { createUsaStore } from "./usa-store.js";
 import { createMailboxStore } from "./usa-mailboxes.js";
 import { createPaymentProvider } from "./payments/index.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+try {
+  // Optional local keys for payment providers and the public URL.
+  process.loadEnvFile(join(ROOT, ".env"));
+} catch {
+  // No .env file: use the process environment.
+}
 const DIST = join(ROOT, "dist");
 const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || "127.0.0.1";
 const COOKIE_NAME = "foodienod_sid";
 const sessions = new Map();
 const usaStore = createUsaStore({ dir: join(ROOT, ".data", "usa-map", "freenet") });
-// Payment provider: USA_PAYMENT_PROVIDER=demo|stripe (default: stripe when
-// STRIPE_SECRET_KEY is set, else demo). A real provider starts wallets at 0;
-// demo keeps the trial credit and takes no money.
+// Payment provider: USA_PAYMENT_PROVIDER=demo|stripe|circle (default: circle
+// when CIRCLE_API_KEY is set, else stripe when STRIPE_SECRET_KEY is set, else
+// demo). A real provider starts wallets at 0; demo keeps the trial credit and
+// takes no money.
 const paymentProvider = createPaymentProvider();
 const mailboxStore = createMailboxStore({
   dir: join(ROOT, ".data", "usa-map", "freenet"),
@@ -416,25 +423,48 @@ function publicBaseUrl(req) {
   return `http://${req.headers.host || `${HOST}:${PORT}`}`;
 }
 
-/** Ask the payment provider about pending top-ups of a wallet and credit paid ones. */
-async function syncWalletPayments(walletId) {
-  if (!walletId) return 0;
-  let credited = 0;
-  for (const payment of mailboxStore.pendingPayments(walletId)) {
-    if (payment.provider !== paymentProvider.id) continue;
-    let status;
-    try {
-      status = await paymentProvider.fetchPayment(payment.paymentId);
-    } catch {
-      continue;
-    }
-    if (!status?.ok) continue;
-    if (status.status === "paid") {
-      const result = mailboxStore.creditPayment(payment.paymentId);
-      if (result.ok && !result.duplicate) credited += 1;
-    } else if (status.status === "failed") {
+/** Check one pending payment with the provider and credit it when it is paid. */
+async function checkPayment(payment) {
+  if (!payment || payment.provider !== paymentProvider.id || payment.status !== "pending") {
+    return { state: payment?.status || "pending", details: null, credit: null };
+  }
+  let status;
+  try {
+    status = await paymentProvider.fetchPayment(payment.paymentId);
+  } catch {
+    return { state: "pending", details: null, credit: null };
+  }
+  if (!status?.ok) return { state: "pending", details: null, credit: null };
+  if (status.status === "paid") {
+    // Never credit more than the pack price, and never credit an underpayment.
+    if (Number.isFinite(status.amountMicros) && status.amountMicros > 0 && status.amountMicros + 0.5 < payment.amountMicros) {
       mailboxStore.markPaymentFailed(payment.paymentId);
+      return { state: "failed", details: status, credit: null, underpaid: true };
     }
+    const credit = mailboxStore.creditPayment(payment.paymentId);
+    return { state: credit.ok ? "paid" : "failed", details: status, credit };
+  }
+  if (status.status === "failed") {
+    mailboxStore.markPaymentFailed(payment.paymentId);
+    return { state: "failed", details: status, credit: null };
+  }
+  return { state: "pending", details: status, credit: null };
+}
+
+/** Ask the payment provider about pending top-ups of a wallet and credit paid ones. */
+async function syncWalletPayments(walletId, paymentId = "") {
+  let payments = [];
+  if (paymentId) {
+    const one = mailboxStore.getPayment(paymentId);
+    if (one && (!walletId || one.walletId === walletId)) payments = [one];
+  } else if (walletId) {
+    payments = mailboxStore.pendingPayments(walletId);
+  }
+  let credited = 0;
+  for (const payment of payments) {
+    if (payment.provider !== paymentProvider.id || payment.status !== "pending") continue;
+    const checked = await checkPayment(payment);
+    if (checked.state === "paid" && checked.credit?.ok && !checked.credit.duplicate) credited += 1;
   }
   return credited;
 }
@@ -601,6 +631,7 @@ const server = createServer(async (req, res) => {
     // Personal mailboxes: wallets, payment top-ups, mailbox lists, encrypted messages.
     if (pathname === "/api/usa/mailboxes/wallet" && (req.method === "GET" || req.method === "POST")) {
       let walletId = String(url.searchParams.get("walletId") || "");
+      let paymentId = String(url.searchParams.get("paymentId") || "");
       if (req.method === "POST") {
         const parsed = await readJsonBody(req, 4000);
         if (parsed.tooLarge) {
@@ -608,10 +639,16 @@ const server = createServer(async (req, res) => {
           return;
         }
         walletId = String(parsed.body?.walletId || walletId);
+        paymentId = String(parsed.body?.paymentId || paymentId);
       }
-      // Pending top-ups are checked with the provider, so a buyer back from
-      // checkout sees the new balance without waiting for a webhook.
-      await syncWalletPayments(walletId);
+      // A returning buyer may have the payment id but not the wallet id (for
+      // example after opening checkout in another browser). Resolve the wallet
+      // from the recorded payment, then confirm it with the provider.
+      const confirmed = paymentId ? mailboxStore.getPayment(paymentId) : null;
+      if (confirmed && confirmed.provider === paymentProvider.id && (!walletId || confirmed.walletId === walletId)) {
+        walletId = confirmed.walletId;
+      }
+      await syncWalletPayments(walletId, paymentId);
       const result = mailboxStore.getOrCreateWallet(walletId);
       sendJson(res, 200, { ...result, payment: paymentProvider.info() });
       return;
@@ -631,7 +668,7 @@ const server = createServer(async (req, res) => {
         created = await paymentProvider.createTopUp({
           walletId: wallet.walletId,
           amountMicros,
-          returnUrl: `${publicBaseUrl(req)}/`,
+          returnUrl: `${publicBaseUrl(req)}/#usa`,
         });
       } catch {
         created = { ok: false, error: "The payment provider is not reachable." };
@@ -640,19 +677,26 @@ const server = createServer(async (req, res) => {
         sendJson(res, 400, { ok: false, error: created?.error || "Could not start the payment.", wallet, payment: paymentProvider.info() });
         return;
       }
-      mailboxStore.recordPayment({
+      const recorded = mailboxStore.recordPayment({
         paymentId: created.paymentId,
         walletId: wallet.walletId,
         amountMicros,
         provider: paymentProvider.id,
+        checkout: created.checkout || null,
       });
+      if (!recorded.ok) {
+        sendJson(res, 500, { ok: false, error: recorded.error || "The payment could not be recorded.", wallet, payment: paymentProvider.info() });
+        return;
+      }
       if (created.immediate) mailboxStore.creditPayment(created.paymentId);
+      const redirectUrl = created.redirectUrl || (created.redirectPath ? `${publicBaseUrl(req)}${created.redirectPath}` : "");
       sendJson(res, 200, {
         ok: true,
         wallet: mailboxStore.getOrCreateWallet(wallet.walletId).wallet,
         payment: paymentProvider.info(),
         paymentId: created.paymentId,
-        redirectUrl: created.redirectUrl || "",
+        redirectUrl,
+        checkout: created.checkout || null,
         paid: Boolean(created.immediate),
       });
       return;
@@ -664,8 +708,13 @@ const server = createServer(async (req, res) => {
         send(res, 413, "text/plain; charset=utf-8", "Body too large");
         return;
       }
-      const walletId = String(parsed.body?.walletId || "");
-      const credited = await syncWalletPayments(walletId);
+      let walletId = String(parsed.body?.walletId || "");
+      const paymentId = String(parsed.body?.paymentId || "");
+      const confirmed = paymentId ? mailboxStore.getPayment(paymentId) : null;
+      if (confirmed && confirmed.provider === paymentProvider.id && (!walletId || confirmed.walletId === walletId)) {
+        walletId = confirmed.walletId;
+      }
+      const credited = await syncWalletPayments(walletId, paymentId);
       const result = mailboxStore.getOrCreateWallet(walletId);
       sendJson(res, 200, {
         ...result,
@@ -676,8 +725,57 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // Payment provider webhook (for example Stripe). The body must stay raw
-    // for signature verification; never parse it before verifyWebhook.
+    // Payment status for the local Circle checkout page. It is safe to expose:
+    // the id is a random provider id, and the response has no wallet secret.
+    if (pathname.startsWith("/api/usa/payments/") && req.method === "GET" && pathname !== "/api/usa/payments/webhook") {
+      const paymentId = pathname.slice("/api/usa/payments/".length);
+      const payment = mailboxStore.getPayment(paymentId);
+      if (!payment) {
+        sendJson(res, 404, { ok: false, error: "Payment not found." });
+        return;
+      }
+      const checked = await checkPayment(payment);
+      const current = mailboxStore.getPayment(payment.paymentId) || payment;
+      sendJson(res, 200, {
+        ok: true,
+        payment: {
+          paymentId: current.paymentId,
+          status: current.status,
+          amountMicros: current.amountMicros,
+          provider: current.provider,
+          address: checked.details?.address || current.address || "",
+          chain: checked.details?.chain || current.chain || paymentProvider.info().network || "",
+          expiresOn: checked.details?.expiresOn || current.expiresOn || "",
+          underpaid: Boolean(checked.underpaid),
+        },
+      });
+      return;
+    }
+
+    // Local checkout page for Circle USDC: shows the one-time deposit address
+    // and polls the relay until Circle confirms the payment.
+    if (req.method === "GET" && pathname.startsWith("/pay/circle/")) {
+      const paymentId = pathname.slice("/pay/circle/".length);
+      const payment = mailboxStore.getPayment(paymentId);
+      if (!payment || payment.provider !== "circle") {
+        send(res, 404, "text/plain; charset=utf-8", "Payment not found");
+        return;
+      }
+      const checked = payment.provider === paymentProvider.id ? await checkPayment(payment) : { details: null };
+      const current = mailboxStore.getPayment(payment.paymentId) || payment;
+      const html = circleCheckoutHtml({
+        payment: current,
+        address: checked.details?.address || current.address || "",
+        chain: checked.details?.chain || current.chain || paymentProvider.info().network || "BASE",
+        expiresOn: checked.details?.expiresOn || current.expiresOn || "",
+        returnUrl: `${publicBaseUrl(req)}/?usa_paid=${encodeURIComponent(payment.paymentId)}#usa`,
+      });
+      send(res, 200, MIME[".html"], html);
+      return;
+    }
+
+    // Payment provider webhook (for example Stripe or Circle). The body must
+    // stay raw for signature verification; never parse it before verifyWebhook.
     if (pathname === "/api/usa/payments/webhook" && req.method === "POST") {
       const raw = await readRawBody(req, 1_000_000);
       if (raw === null) {
@@ -686,7 +784,7 @@ const server = createServer(async (req, res) => {
       }
       let hook;
       try {
-        hook = paymentProvider.verifyWebhook(raw.toString("utf8"), req.headers);
+        hook = await paymentProvider.verifyWebhook(raw, req.headers);
       } catch {
         hook = { ok: false, error: "The webhook could not be verified." };
       }
@@ -707,6 +805,10 @@ const server = createServer(async (req, res) => {
       }
       if (hook.walletId && hook.walletId !== payment.walletId) {
         sendJson(res, 400, { ok: false, error: "The payment does not match this wallet." });
+        return;
+      }
+      if (Number.isFinite(hook.amountMicros) && hook.amountMicros > 0 && hook.amountMicros + 0.5 < payment.amountMicros) {
+        sendJson(res, 200, { received: true, credited: false, underpaid: true });
         return;
       }
       const credited = mailboxStore.creditPayment(hook.paymentId);

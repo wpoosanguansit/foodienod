@@ -24,8 +24,8 @@ public or sealed on the device with a passphrase (zero-knowledge).
   cluster zooms in. The panel shows the posts and has a quick **Leave a
   message on this board…** box with **Send** (one public note to the
   current-location board); **More options** opens the snapshot, video, and
-  sealed-post composer. Sample boards also open from the **Sample boards**
-  chips, and **Back to my board** returns to the location board.
+  sealed-post composer. Sample boards also open from their message-board pins,
+  and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge; a direct Freenet transport can replace it through the
@@ -130,7 +130,7 @@ second the location prompt cannot be shown.
 To open a sample board on launch, set `USA_SAMPLE_BOARD=sb-tartine` in the
 launch environment (for example
 `SIMCTL_CHILD_USA_SAMPLE_BOARD=sb-tartine xcrun simctl launch booted com.foodienod.usamap.sample`),
-or tap **Show board** and a **Sample boards** chip in the app. To post to that
+or tap a sample board's message-board pin in the app. To post to that
 board, move the Simulator location to the center shown in the guide:
 
 ```bash
@@ -169,7 +169,8 @@ of your current location; a sample board only opens in the panel.
   because this Xcode has no Simulator.app (DeviceHub is the device GUI; see
   `doc/verification.md` section 49).
   After P-071 the Mailboxes panel shows the active payment provider and one
-  top-up button per pack; the button opens the hosted checkout in Safari when
-  a real provider (Stripe) is active, and demo mode credits at once; the Add
+  top-up button per pack; the button opens the provider checkout in Safari
+  when a real provider (Circle or Stripe) is active, and demo mode credits at
+  once; the Add
   buttons were not tapped on the Simulator (18/18 tests and the Sample build
   pass; see `doc/verification.md` section 50).

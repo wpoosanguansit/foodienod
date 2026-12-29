@@ -100,19 +100,23 @@ export function createMailboxStore({
   };
 
   /** Record a provider payment before it is paid, so the webhook/sync can credit it. */
-  const recordPayment = ({ paymentId, walletId, amountMicros, provider }) => {
+  const recordPayment = ({ paymentId, walletId, amountMicros, provider, checkout }) => {
     const id = String(paymentId || "");
     const amount = Math.round(Number(amountMicros));
     if (!id || !data.wallets[String(walletId || "")] || !Number.isFinite(amount) || amount <= 0) {
       return { ok: false, error: "The top-up payment is not valid." };
     }
     if (data.payments[id]) return { ok: true, payment: data.payments[id], duplicate: true };
+    const details = checkout && typeof checkout === "object" ? checkout : {};
     data.payments[id] = {
       paymentId: id,
       walletId: String(walletId),
       amountMicros: amount,
       provider: String(provider || ""),
       status: "pending",
+      address: String(details.address || "").slice(0, 200),
+      chain: String(details.chain || "").slice(0, 40),
+      expiresOn: String(details.expiresOn || "").slice(0, 60),
       createdAt: now(),
       paidAt: null,
     };

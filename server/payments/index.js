@@ -6,7 +6,7 @@
 //   id, label, real (boolean), currency, topUpOptions: [{ amountMicros, label }]
 //   info() -> { provider, label, real, currency, topUpOptions }
 //   createTopUp({ walletId, amountMicros, returnUrl })
-//       -> { ok, paymentId, redirectUrl, immediate? }
+//       -> { ok, paymentId, redirectUrl?, redirectPath?, immediate?, checkout? }
 //   fetchPayment(paymentId)
 //       -> { ok, status: "pending"|"paid"|"failed", walletId?, amountMicros? }
 //   verifyWebhook(rawBody, headers)
@@ -14,13 +14,16 @@
 //
 // To add a provider: create server/payments/<name>.js with this shape, add it
 // to PROVIDERS, and set USA_PAYMENT_PROVIDER=<name>. Without the variable the
-// relay uses "stripe" when STRIPE_SECRET_KEY is set and "demo" otherwise.
+// relay uses "circle" when CIRCLE_API_KEY is set, then "stripe" when
+// STRIPE_SECRET_KEY is set, and "demo" otherwise.
+import { createCirclePaymentProvider } from "./circle.js";
 import { createDemoPaymentProvider } from "./demo.js";
 import { createStripePaymentProvider } from "./stripe.js";
 
 const PROVIDERS = {
   demo: createDemoPaymentProvider,
   stripe: createStripePaymentProvider,
+  circle: createCirclePaymentProvider,
 };
 
 export const PAYMENT_PROVIDERS = Object.keys(PROVIDERS);
@@ -28,6 +31,7 @@ export const PAYMENT_PROVIDERS = Object.keys(PROVIDERS);
 export function resolvePaymentProviderName(explicit, env = process.env) {
   const wanted = String(explicit || env.USA_PAYMENT_PROVIDER || "").trim().toLowerCase();
   if (wanted) return wanted;
+  if (env.CIRCLE_API_KEY) return "circle";
   return env.STRIPE_SECRET_KEY ? "stripe" : "demo";
 }
 

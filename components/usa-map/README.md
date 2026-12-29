@@ -40,9 +40,9 @@ The same rules and data run on three platforms:
   levels; cluster radius 56 px, max zoom 13, in the shared rules).
 - **Sample boards:** six sample boards (`shared/boards.json`) sit at sample
   restaurants (Tartine Bakery, Katz's Delicatessen, Franklin Barbecue, Lou
-  Malnati's Pizzeria, Gjelina, Canlis). Click or tap the message-board pin,
-  use "Open the sample board" in the restaurant popup at lower zoom, or pick
-  one of the six sample chips in the panel. The panel then shows that board's
+  Malnati's Pizzeria, Gjelina, Canlis). Click or tap the message-board pin or
+  use "Open the sample board" in the restaurant popup at lower zoom (the
+  Sample boards chip section was removed in P-072). The panel then shows that board's
   posts and the steps **How to add a simple post to this board**: move the test
   location to the cell center (browser DevTools Sensors, `adb emu geo fix`, or
   `xcrun simctl location booted set`), press **Use my location**, type a short
@@ -428,6 +428,43 @@ repo**.
 Until step 1–4 are done, treat `/api/usa/freenet/*` as a single-host shared
 board, not a peer-to-peer Freenet board.
 
+### Payments (wallet top-ups)
+
+The relay selects one payment provider from configuration only (`server/payments/`):
+
+- `circle` (USDC via Circle Managed Payments Stablecoin Payins) when `CIRCLE_API_KEY`
+  is set, or when `USA_PAYMENT_PROVIDER=circle`.
+- `stripe` (card Checkout Sessions) when `STRIPE_SECRET_KEY` is set, or when
+  `USA_PAYMENT_PROVIDER=stripe`.
+- `demo` (no money; instant credit; labelled "Demo mode — no real charge")
+  otherwise or when `USA_PAYMENT_PROVIDER=demo`.
+
+Copy `.env.example` to `.env` and fill one provider. Circle variables:
+`CIRCLE_API_KEY` (sandbox keys start with `TEST_API_KEY` and use
+`https://api-sandbox.circle.com` automatically), optional `CIRCLE_CHAIN`
+(default `BASE`), `CIRCLE_MERCHANT_WALLET_ID`, `CIRCLE_PURPOSE_OF_TRANSFER`, and
+`CIRCLE_API_BASE`. Stripe variables: `STRIPE_SECRET_KEY`,
+`STRIPE_WEBHOOK_SECRET`. Shared: `USA_PUBLIC_URL` (public base URL for return
+links) and `USA_TOPUP_PACKS_USD` (default `5,10,25`).
+
+With Circle, `POST /api/usa/mailboxes/wallet/topup` creates a transient payment
+intent for the exact pack amount and returns `/pay/circle/<id>`. That page shows
+the exact USDC amount, the chain warning, the one-time deposit address, and the
+expiry, polls `GET /api/usa/payments/<id>` every 5 seconds, and links back to
+`/?usa_paid=<id>#usa` after payment. The relay credits the wallet only when
+Circle reports the full amount paid (server-side status lookup or signed
+webhook), exactly once; underpaid, expired, failed, or cancelled intents never
+credit. Circle webhooks go to `POST /api/usa/payments/webhook` and are verified
+with `X-Circle-Signature` (ECDSA_SHA_256) using the key from Circle's public-key
+endpoint. Stripe uses Checkout Sessions and its `Stripe-Signature` HMAC; the
+webhook route is provider-specific only by signature verification and the
+selected provider's `verifyWebhook`.
+
+**Live status:** provider mechanics are covered by unit tests with a fake fetch.
+A live Circle USDC payment has not been run in this repo because no
+`CIRCLE_API_KEY` was available; set a Circle sandbox key in `.env` to exercise a
+real sandbox payment and webhook.
+
 ---
 
 ## 8. Verification
@@ -435,7 +472,7 @@ board, not a peer-to-peer Freenet board.
 From the repo root:
 
 ```bash
-npm run check                 # node --test: 69 tests (incl. 26 USA web tests)
+npm run check                 # node --test: 70 tests (incl. 27 USA web tests)
 npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
 npm run build                 # proof gate, then Vite build
 
@@ -477,7 +514,7 @@ node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
 Xcode 27.3):
 
-- `npm run check`: 69/69 tests pass (26 USA web tests: contract/data parity
+- `npm run check`: 70/70 tests pass (27 USA web tests: contract/data parity
   with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
   cell ids, state/city/place lookup, draft validation, 200-post cap, merge
   laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
@@ -497,8 +534,9 @@ Xcode 27.3):
   builds a debug APK. The sample ran on the `Pixel_7_Pro_API_34` emulator: the
   Bright map opens at San Francisco, board `b:-81613:25183`, 69 m notice, and
   11 relay posts load. After P-068 the map fills the screen, the board panel
-  floats at the bottom (collapsed until **Show board**), and the "Tartine
-  Bakery" sample chip opens the sample board with its guide.
+  floats at the bottom (collapsed until **Show board**), and a sample pin opens
+  the sample board with its guide. P-072 removed the Sample boards chip section;
+  sample boards still open from their map pins.
 - iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 18/18 core tests;
   `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
   with no warnings in the component files. The sample in `mobile/ios/Sample/`
@@ -565,3 +603,15 @@ Xcode 27.3):
   Android 17/17 tests and sample APK; iOS 18/18 tests and Sample build; Pi
   check 584/0 locally and Pi boards 671/0 on `941aa6c`. Live Stripe card payment
   was not run (no keys). See `doc/verification.md` section 50.
+- P-072 (2026-12-29): Circle USDC provider, local `/pay/circle/<id>` checkout
+  page, server-side status polling, signed webhook verification, return flow
+  with one-time wallet credit, and removal of the Sample boards chip section on
+  web, Android, and iOS (sample pins remain). `server/payments/circle.js` is
+  selected by `CIRCLE_API_KEY` (then Stripe, then demo). Env: `CIRCLE_API_KEY`,
+  `CIRCLE_CHAIN` (default `BASE`), optional `CIRCLE_MERCHANT_WALLET_ID`,
+  `CIRCLE_PURPOSE_OF_TRANSFER`, `CIRCLE_API_BASE`; see `.env.example`. Web
+  `npm run check` 70/70, build exit 0, CDP flow passed with zero sample
+  chips/heading and demo credit to `$5.048`; Pi check 608/0. Circle intents,
+  statuses, webhooks, and checkout HTML are tested with a fake fetch; a live
+  Circle USDC payment was not run (no API key). See `doc/verification.md`
+  section 51.

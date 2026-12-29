@@ -164,20 +164,22 @@ if (role === "web" || role === "all") {
   requireTokens("components/usa-map/web/mailbox.ts", ["createMailboxIdentity", "prepareMailboxKey", "sealMailboxPayload", "openMailboxEnvelope", "encryptMailboxMedia", "encryptBytes", "decryptBytes", "ECDH", "HKDF"]);
   requireTokens("components/usa-map/web/rules.ts", ["mailboxPriceText", "mailboxActive", "validMailboxName", "cleanMailboxEnvelope", "validateMailboxText", "isValidOwnerKey"]);
   requireTokens("server/usa-mailboxes.js", ["createMailboxStore", "getOrCreateWallet", "listBoard", "addMessage", "renew", "priceMicros", "hashToken", "renewHash", "recordPayment", "creditPayment", "pendingPayments"]);
-  requireTokens("server/payments/index.js", ["PAYMENT_PROVIDERS", "createPaymentProvider", "resolvePaymentProviderName", "USA_PAYMENT_PROVIDER", "demo", "stripe"]);
+  requireTokens("server/payments/index.js", ["PAYMENT_PROVIDERS", "createPaymentProvider", "resolvePaymentProviderName", "USA_PAYMENT_PROVIDER", "demo", "stripe", "circle"]);
   requireTokens("server/payments/stripe.js", ["createStripePaymentProvider", "checkout/sessions", "createHmac", "timingSafeEqual", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "verifyWebhook", "fetchPayment"]);
+  requireTokens("server/payments/circle.js", ["createCirclePaymentProvider", "CIRCLE_API_KEY", "paymentIntents", "transient", "verifyWebhook", "fetchPayment", "x-circle-signature", "ECDSA_SHA_256", "Circle USDC"]);
   requireTokens("server/payments/demo.js", ["createDemoPaymentProvider", "no real charge", "immediate"]);
   requireTokens("server/payments/options.js", ["parseTopUpOptions", "USA_TOPUP_PACKS_USD", "isTopUpAmount"]);
-  requireTokens("server/index.js", ["/api/usa/mailboxes/wallet", "/api/usa/mailboxes/wallet/topup", "/api/usa/mailboxes/wallet/sync", "/api/usa/payments/webhook", "/api/usa/mailboxes/create", "/api/usa/mailboxes/renew", "/messages", "canPostToBoard", "parseBoardId", "createMailboxStore", "createPaymentProvider", "syncWalletPayments", "action === \"mailbox-open\""]);
-  requireTokens("server/render.js", ["usa-panel-tabs", "data-usa-panel-tab", "usa-mailbox-form", "data-usa-mailbox-open", "data-usa-mailbox-create", "data-usa-mailbox-renew", "data-mailbox-output", "data-usa-topup"]);
-  requireTokens("src/client/main.js", ["syncUsaMailboxes", "createUsaMailbox", "renewUsaMailbox", "submitUsaMailboxMessage", "sealMailboxPayload", "openMailboxEnvelope", "decryptBytes", "MAILBOX_IDENTITY_KEY", "topUpUsaWallet", "renderMailboxTopUp", "funding.real"]);
-  requireTokens("scripts/usa-map-cdp-check.mjs", ["personal mailbox tab", "Encrypted for the owner", "data-usa-mailbox-open", "provider top-up button", "top-up adds $5.00"]);
+  requireTokens("server/index.js", ["/api/usa/mailboxes/wallet", "/api/usa/mailboxes/wallet/topup", "/api/usa/mailboxes/wallet/sync", "/api/usa/payments/webhook", "/api/usa/payments/", "/pay/circle/", "circleCheckoutHtml", "loadEnvFile", "/api/usa/mailboxes/create", "/api/usa/mailboxes/renew", "/messages", "canPostToBoard", "parseBoardId", "createMailboxStore", "createPaymentProvider", "syncWalletPayments", "action === \"mailbox-open\""]);
+  requireTokens("server/render.js", ["usa-panel-tabs", "data-usa-panel-tab", "usa-mailbox-form", "data-usa-mailbox-open", "data-usa-mailbox-create", "data-usa-mailbox-renew", "data-mailbox-output", "data-usa-topup", "circleCheckoutHtml", "data-circle-checkout", "pay-status"]);
+  check(!read("server/render.js").includes("data-usa-view-board"), "the Sample boards chip section is removed from web render");
+  requireTokens("src/client/main.js", ["syncUsaMailboxes", "createUsaMailbox", "renewUsaMailbox", "submitUsaMailboxMessage", "sealMailboxPayload", "openMailboxEnvelope", "decryptBytes", "MAILBOX_IDENTITY_KEY", "topUpUsaWallet", "renderMailboxTopUp", "funding.real", "USA_PAID_ID", "paymentId"]);
+  requireTokens("scripts/usa-map-cdp-check.mjs", ["personal mailbox tab", "Encrypted for the owner", "data-usa-mailbox-open", "provider top-up button", "top-up adds $5.00", "sample-board chip section is removed"]);
   requireTokens("components/usa-map/web/freenet.ts", ["createRelayTransport", "freenetBoardAddress", "publishPost", "fetchBoard"]);
   requireTokens("components/usa-map/web/rules.ts", ["sampleBoards", "sampleBoardById", "sampleBoardPosts", "nearestSampleBoard", "recentMessageBadge", "BOARD_PIN_CLUSTER_RADIUS"]);
   requireTokens("components/usa-map/web/map-view.ts", ["createUsaMap", "locateMe", "showCountry", "flyToAddress", "setBoard", "setPins", "places", "MapLibre", "styleUrl", "onBoardSelect", "usa-board-pins", "usa-board-pin", "usa-board-clusters", "setSampleBoard", "showBoard"]);
   requireTokens("server/usa-store.js", ["createUsaStore", "publish", "saveMedia", "getMedia", "mergePosts"]);
   requireTokens("server/index.js", ["/api/usa/freenet/", "/api/usa/media", "applyUsaPost", "/htmx/usa-", "action === \"location\"", "action === \"drill\"", "action === \"view\"", "decodeURIComponent"]);
-  requireTokens("server/render.js", ["usaControlsHtml", "usaSection", "usaAppbar", "data-usa-locate", "data-zk-open", "usa-guide", "data-usa-view-board", "data-usa-view-close", "How to add a simple post to this board", "usa-quick-form", "Leave a message on this board", "More options: snapshot, video, or sealed post", "pins,"]);
+  requireTokens("server/render.js", ["usaControlsHtml", "usaSection", "usaAppbar", "data-usa-locate", "data-zk-open", "usa-guide", "data-usa-view-close", "How to add a simple post to this board", "usa-quick-form", "Leave a message on this board", "More options: snapshot, video, or sealed post", "pins,"]);
   requireTokens("server/usa-store.js", ["sampleBoards", "sampleBoardPosts"]);
   requireTokens("src/state.js", ["createUsaState", "applyUsaLocation", "applyUsaDrill", "resetUsaDrill", "applyUsaView"]);
   requireTokens("src/client/main.js", ["createUsaMap", "queueUsaRequest", "reportUsaLocation", "reportUsaDrill", "sealWithPreparedKey", "openPost", "usa-view", "onBoardSelect", "setSampleBoard", "setPins", "submitUsaQuickPost", "usa-quick-form"]);
@@ -188,6 +190,7 @@ if (role === "web" || role === "all") {
     "zero-knowledge sealing hides the note and media",
     "Freenet relay transport publishes and fetches board state",
     "sample boards are pinned at their cell",
+    "circle provider creates USDC intents",
     "board pins show recent message counts and cluster when close",
     "personal mailboxes charge micro-payments",
   ]);
@@ -246,7 +249,8 @@ if (role === "android" || role === "all") {
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaZk.kt`, ["generateMailboxIdentity", "prepareMailboxSeal", "sealMailboxPayload", "openMailboxEnvelope", "ECDH"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaRelay.kt`, ["interface MailboxTransport", "fetchWallet", "topUpWallet", "createMailbox", "renewMailbox", "fetchMailboxes", "fetchMailboxMessages", "sendMailboxMessage", "/api/usa/mailboxes", "/api/usa/mailboxes/wallet/topup"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMapState.kt`, ["selectPanelTab", "refreshMailboxes", "openMailbox", "createMailbox", "renewMailbox", "topUpWallet", "sendMailboxMessage", "mailboxTransport"]);
-  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`, ["MailboxPanel", "AndroidMailboxKeyStore", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message", "topUpWallet", "Card payments via"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`, ["MailboxPanel", "AndroidMailboxKeyStore", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message", "topUpWallet", "Real payments via"]);
+  check(!read(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`).includes('Text("Sample boards"'), "the Sample boards chip section is removed from Android");
   requireTokens(`${base}/usamap/src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt`, ["mailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys", "mailboxBoardCenterFollowsTheBoardCell"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMapState.kt`, ["selectSampleBoard", "sampleGuide", "closeSampleBoard", "quickPost", "openOwnBoard", "panelRequest"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaZk.kt`, ["PBKDF2WithHmacSHA256", "AES/GCM/NoPadding", "prepareKey", "sealPayloadWithKey", "openPayload", "encryptBytes", "decryptBytes"]);
@@ -310,7 +314,8 @@ if (role === "ios" || role === "all") {
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaModels.swift`, ["MailboxConfig", "MailboxEnvelope", "MailboxMessage", "MailboxWallet", "MailboxFunding", "MailboxTopUp", "MailboxTopUpOption"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaZk.swift`, ["generateMailboxIdentity", "prepareMailboxSeal", "sealMailboxPayload", "openMailboxEnvelope", "P256.KeyAgreement"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRelay.swift`, ["protocol MailboxTransport", "fetchWallet", "topUpWallet", "createMailbox", "renewMailbox", "fetchMailboxes", "fetchMailboxMessages", "sendMailboxMessage", "/api/usa/mailboxes", "/api/usa/mailboxes/wallet/topup"]);
-  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["mailboxPanel", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message", "showMailboxPicker", "topUpWallet", "Card payments via"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["mailboxPanel", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message", "showMailboxPicker", "topUpWallet", "Real payments via"]);
+  check(!read(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`).includes("private var sampleChips"), "the Sample boards chip section is removed from iOS");
   requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapController.swift`, ["selectPanelTab", "refreshMailboxes", "openMailbox", "createMailbox", "renewMailbox", "topUpWallet", "sendMailboxMessage", "mailboxTransport", "foodienod.usa.mailbox.identity.v1"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRelay.swift`, ["protocol FreenetTransport", "RelayFreenetTransport", "fetchBoard", "publishPost", "uploadMedia", "fetchMedia", "/api/usa/media"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["FoodienodUsaMapScreen", "FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "Open sealed post", "How to add a simple post to this board", "Show board", "Leave a message on this board", "More options: photo, video, or sealed post"]);

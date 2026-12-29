@@ -29,6 +29,8 @@ const STORE_KEYS = {
   feedSupport: "foodienod:feed-support:v1",
   savedOffers: "foodienod:saved-offers:v1",
 };
+// Set when a payment provider returns the buyer with ?usa_paid=<paymentId>.
+const USA_PAID_ID = new URLSearchParams(window.location.search).get("usa_paid") || "";
 
 const client = {
   view: { scale: 1, tx: 0, ty: 0 },
@@ -576,7 +578,7 @@ async function loadMailboxWallet() {
   const response = await fetch("/api/usa/mailboxes/wallet", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ walletId }),
+    body: JSON.stringify({ walletId, ...(USA_PAID_ID ? { paymentId: USA_PAID_ID } : {}) }),
   });
   if (!response.ok) throw new Error(`Wallet request failed (${response.status}).`);
   const data = await response.json();
@@ -595,7 +597,9 @@ function showMailboxWallet(wallet) {
   const el = document.querySelector("[data-usa-wallet]");
   if (!el || !wallet) return;
   const funding = wallet.funding || {};
-  const mode = funding.real ? `card payments via ${funding.label}` : `${funding.label || "Demo"}`;
+  const mode = funding.real
+    ? `${funding.label}${funding.network ? ` on ${funding.network}` : ""} · real payment`
+    : `${funding.label || "Demo"}`;
   el.textContent = `Wallet: ${formatMicros(wallet.balanceMicros, wallet.currency)} (each mailbox costs ${formatMicros(wallet.priceMicros, wallet.currency)} / ${wallet.periodDays} days · ${mode})`;
   renderMailboxTopUp(wallet);
 }
@@ -893,11 +897,6 @@ document.addEventListener("click", (event) => {
   if (resetBtn) {
     if (client.usaMap) client.usaMap.showCountry();
     else queueUsaRequest("/htmx/usa-reset", {});
-    return;
-  }
-  const viewSampleBtn = target.closest("[data-usa-view-board]");
-  if (viewSampleBtn) {
-    queueUsaRequest("/htmx/usa-view", { boardId: viewSampleBtn.dataset.usaViewBoard || "" });
     return;
   }
   const viewCloseBtn = target.closest("[data-usa-view-close]");
@@ -1359,6 +1358,17 @@ function initView() {
     push: Boolean(gotoSection),
     scroll: Boolean(gotoSection),
   });
+
+  // Returning from Circle or Stripe: open Mailboxes so the wallet loads and
+  // the server confirms the payment. Then remove the one-time query value.
+  if (USA_PAID_ID && currentSection() === "usa" && !client.paidReturnOpened) {
+    client.paidReturnOpened = true;
+    queueUsaRequest("/htmx/usa-tab", { tab: "mailboxes" }).then(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("usa_paid");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    });
+  }
 
   const info = graphStageInfo();
   const layoutKey = info?.stage.dataset.layoutKey || "";

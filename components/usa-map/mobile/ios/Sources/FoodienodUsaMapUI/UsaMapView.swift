@@ -202,13 +202,12 @@ public struct FoodienodUsaMapView: View {
                 }
                 .font(.caption.weight(.semibold))
             }
-            Text(controller.notice.isEmpty ? "Tap a message-board pin on the map, or a sample chip in the board panel." : controller.notice)
+            Text(controller.notice.isEmpty ? "Tap a message-board pin on the map to open its board." : controller.notice)
                 .font(.caption2)
                 .lineLimit(2)
             if panelOpen {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        sampleChips
                         HStack(spacing: 6) {
                             Button(controller.panelTab == "board" ? "Board ✓" : "Board") {
                                 controller.selectPanelTab("board")
@@ -368,7 +367,7 @@ public struct FoodienodUsaMapView: View {
             }
             if let wallet = controller.mailboxWallet {
                 let funding = wallet.funding
-                Text(funding.real ? "Card payments via \(funding.label)." : funding.label)
+                Text(funding.real ? "Real payments via \(funding.label)." : funding.label)
                     .font(.caption2)
                 if !funding.topUpOptions.isEmpty {
                     HStack(spacing: 6) {
@@ -429,30 +428,6 @@ public struct FoodienodUsaMapView: View {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp) / 1000)) + " UTC"
-    }
-
-    private var sampleChips: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Sample boards")
-                .font(.caption2.weight(.semibold))
-                .foregroundColor(Color(red: 0.06, green: 0.46, blue: 0.43))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(controller.data.sampleBoards, id: \.id) { board in
-                        let active = controller.viewedSample?.id == board.id
-                        Button(board.name + (active ? " ✓" : "")) {
-                            controller.selectSampleBoard(board.id)
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(active ? Color(red: 0.05, green: 0.58, blue: 0.53) : Color(red: 0.94, green: 0.99, blue: 0.98)))
-                        .foregroundColor(active ? .white : Color(red: 0.06, green: 0.37, blue: 0.35))
-                        .overlay(Capsule().stroke(Color(red: 0.6, green: 0.84, blue: 0.81), lineWidth: 1))
-                    }
-                }
-            }
-        }
     }
 
     @ViewBuilder

@@ -718,7 +718,7 @@ fun FoodienodUsaMap(
                 Button(onClick = { panelOpen = !panelOpen }) { Text(if (panelOpen) "Hide board" else "Show board") }
             }
             Text(
-                state.notice.ifEmpty { "Tap a message-board pin on the map, or a sample chip in the board panel." },
+                state.notice.ifEmpty { "Tap a message-board pin on the map to open its board." },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
             )
@@ -730,17 +730,6 @@ fun FoodienodUsaMap(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("Sample boards", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        for (item in data.sampleBoards) {
-                            Button(onClick = { state.selectSampleBoard(item.id) }) {
-                                Text(item.name + if (sample?.id == item.id) " ✓" else "", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { state.selectPanelTab("board") }) {
                             Text(if (state.panelTab == "board") "Board ✓" else "Board", style = MaterialTheme.typography.bodySmall)
@@ -1010,7 +999,7 @@ private fun MailboxPanel(
         state.mailboxWallet?.let { wallet ->
             val funding = wallet.funding
             Text(
-                if (funding.real) "Card payments via ${funding.label}." else funding.label,
+                if (funding.real) "Real payments via ${funding.label}." else funding.label,
                 style = MaterialTheme.typography.bodySmall,
             )
             if (funding.topUpOptions.isNotEmpty()) {
