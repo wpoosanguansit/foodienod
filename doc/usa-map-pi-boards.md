@@ -99,3 +99,37 @@ The boards did not run Lean, Gradle, or Xcode. Those checks ran on the Mac:
 top-up button and credit to $5.048), Android 17/17 unit tests + debug APK
 built, iOS 18/18 Simulator tests + Sample build succeeded. Live Stripe card
 payment was not run (no Stripe keys). See `doc/verification.md` section 50.
+
+## Results (P-072, commit `496872d`)
+
+| Board | Role | Passed | Failed |
+| --- | --- | --- | --- |
+| pi03 | web | 272 | 0 |
+| pi03 | proofs | 60 | 0 |
+| pi05 | android | 188 | 0 |
+| pi10 | ios | 175 | 0 |
+| **Total** | | **695** | **0** |
+
+The P-072 run added the Circle USDC provider (`server/payments/circle.js`), the
+provider registry/default selection, the `/pay/circle/<id>` checkout page,
+`/api/usa/payments/<id>`, the return/sync flow, `.env.example`, the Circle web
+test, and the removal of the Sample boards chip section on web, Android, and
+iOS. The script now checks Circle files/tokens, checkout routes/tokens, and
+that the chip section is absent in each platform. The P-071 baseline on
+`941aa6c` was 671/0 (web 250, android 187, ios 174, proofs 60).
+
+## Work split (P-072)
+
+| Board | Packet | Output checked by the board |
+| --- | --- | --- |
+| pi03 | Circle provider/registry, checkout page and payment routes, web return/sync tokens, sample-chip removal, Circle web test, updated Pi and CDP check tokens, docs records, proofs files and theorem counts | 272 web checks, 60 proof checks |
+| pi05 | Android task packet: shared data copies, Gradle/Compose wiring, removed sample-chip row and updated funding text/tokens | 188 checks |
+| pi10 | iOS task packet: SwiftPM/Bow/MapLibre wiring, removed sample-chip property/view and updated funding text/tokens, resource copies | 175 checks |
+
+The boards did not run Lean, Gradle, or Xcode. These ran on the Mac:
+`npm run check` 70/70 (27 USA web tests), `npm run proof` 444 theorems,
+`npm run build` exit 0, headless Chrome flow passed with zero sample chips or
+Sample boards heading and demo credit to $5.048, Android 17/17 unit tests +
+sample APK built, iOS 18/18 Simulator tests + Sample build succeeded. Live
+Circle USDC payment was not run (no `CIRCLE_API_KEY`). See
+`doc/verification.md` section 51.

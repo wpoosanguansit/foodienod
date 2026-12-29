@@ -611,7 +611,9 @@ Xcode 27.3):
   `CIRCLE_CHAIN` (default `BASE`), optional `CIRCLE_MERCHANT_WALLET_ID`,
   `CIRCLE_PURPOSE_OF_TRANSFER`, `CIRCLE_API_BASE`; see `.env.example`. Web
   `npm run check` 70/70, build exit 0, CDP flow passed with zero sample
-  chips/heading and demo credit to `$5.048`; Pi check 608/0. Circle intents,
-  statuses, webhooks, and checkout HTML are tested with a fake fetch; a live
-  Circle USDC payment was not run (no API key). See `doc/verification.md`
-  section 51.
+  chips/heading and demo credit to `$5.048`; Android 17/17 and iOS 18/18 tests,
+  sample builds, and static checks passed; Pi check 608/0 locally and Pi boards
+  695/0 on `496872d` (web 272 + proofs 60, android 188, ios 175). Circle
+  intents, statuses, webhooks, and checkout HTML are tested with a fake fetch;
+  a live Circle USDC payment was not run (no API key). See
+  `doc/verification.md` section 51.
