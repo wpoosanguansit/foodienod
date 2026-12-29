@@ -64,14 +64,16 @@ const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || "127.0.0.1";
 const COOKIE_NAME = "foodienod_sid";
 const sessions = new Map();
-const usaStore = createUsaStore({ dir: join(ROOT, ".data", "usa-map", "freenet") });
+// Optional data folder override for isolated local checks.
+const DATA_DIR = process.env.USA_DATA_DIR ? resolve(process.env.USA_DATA_DIR) : join(ROOT, ".data", "usa-map", "freenet");
+const usaStore = createUsaStore({ dir: DATA_DIR });
 // Payment provider: USA_PAYMENT_PROVIDER=demo|stripe|circle (default: circle
 // when CIRCLE_API_KEY is set, else stripe when STRIPE_SECRET_KEY is set, else
 // demo). A real provider starts wallets at 0; demo keeps the trial credit and
 // takes no money.
 const paymentProvider = createPaymentProvider();
 const mailboxStore = createMailboxStore({
-  dir: join(ROOT, ".data", "usa-map", "freenet"),
+  dir: DATA_DIR,
   trialMicros: paymentProvider.real ? 0 : usaContract.mailbox.trialMicros,
   funding: paymentProvider.info(),
 });
@@ -445,8 +447,13 @@ async function checkPayment(payment) {
     return { state: credit.ok ? "paid" : "failed", details: status, credit };
   }
   if (status.status === "failed") {
+    const underpaid =
+      Number.isFinite(status.paidMicros) &&
+      Number.isFinite(status.requiredMicros) &&
+      status.requiredMicros > 0 &&
+      status.paidMicros + 0.5 < status.requiredMicros;
     mailboxStore.markPaymentFailed(payment.paymentId);
-    return { state: "failed", details: status, credit: null };
+    return { state: "failed", details: status, credit: null, underpaid };
   }
   return { state: "pending", details: status, credit: null };
 }

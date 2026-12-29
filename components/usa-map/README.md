@@ -617,3 +617,12 @@ Xcode 27.3):
   intents, statuses, webhooks, and checkout HTML are tested with a fake fetch;
   a live Circle USDC payment was not run (no API key). See
   `doc/verification.md` section 51.
+- P-073 (2026-12-29): local end-to-end Circle USDC check with a made-up test
+  key (`TEST_API_KEY:local-check`) against a mock Circle API, using the real
+  relay on port 4187 and a temp data folder. `scripts/usa-map-circle-local-check.mjs`
+  passed 48/0 (selection, intent request shape and auth, checkout page,
+  pending/paid/underpaid/expired status, one-time credit, signed and tampered
+  webhooks, unknown payment), and the real Circle sandbox returned 401 for the
+  made-up key. `server/index.js` adds `USA_DATA_DIR` and reports `underpaid` on
+  failed checkouts. No real Circle payment or USDC transfer was run. See
+  `doc/verification.md` section 52.
