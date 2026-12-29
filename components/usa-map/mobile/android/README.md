@@ -150,3 +150,9 @@ of your current location; a sample board only opens in the panel.
   the APK installed and launched, but the mailbox taps were not exercised on
   the emulator (covered by unit tests and the web CDP flow; see
   `doc/verification.md` section 49).
+  After P-071 the Mailboxes panel shows the active payment provider and one
+  `Add $5.00`-style top-up button per pack; the button opens the hosted
+  checkout in the browser when a real provider (Stripe) is active, and demo
+  mode credits at once; the Add buttons were not tapped on the emulator
+  (17/17 unit tests and the sample APK build pass; see
+  `doc/verification.md` section 50).

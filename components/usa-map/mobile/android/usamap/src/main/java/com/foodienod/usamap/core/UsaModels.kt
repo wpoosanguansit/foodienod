@@ -274,6 +274,19 @@ data class MailboxMessage(
     val envelope: MailboxEnvelope,
 )
 
+data class MailboxTopUpOption(
+    val amountMicros: Long,
+    val label: String,
+)
+
+data class MailboxFunding(
+    val provider: String = "",
+    val label: String = "Demo mode — no real charge",
+    val real: Boolean = false,
+    val currency: String = "USD",
+    val topUpOptions: List<MailboxTopUpOption> = emptyList(),
+)
+
 data class MailboxWallet(
     val walletId: String,
     val balanceMicros: Long,
@@ -281,6 +294,15 @@ data class MailboxWallet(
     val trialMicros: Long,
     val priceMicros: Long,
     val periodDays: Int,
+    val funding: MailboxFunding = MailboxFunding(),
+)
+
+data class MailboxTopUp(
+    val ok: Boolean = false,
+    val error: String = "",
+    val wallet: MailboxWallet? = null,
+    val redirectUrl: String = "",
+    val paid: Boolean = false,
 )
 
 data class MailboxAction(

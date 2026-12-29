@@ -539,7 +539,7 @@ async function openSealedPost(button) {
 }
 
 // ---------------------------------------------------------------------------
-// Personal mailboxes (web): device key, demo wallet, encrypted messages
+// Personal mailboxes (web): device key, wallet with provider top-ups, encrypted messages
 // ---------------------------------------------------------------------------
 
 const MAILBOX_IDENTITY_KEY = "foodienod:usa-mailbox-identity:v1";
@@ -594,7 +594,54 @@ async function loadMailboxWallet() {
 function showMailboxWallet(wallet) {
   const el = document.querySelector("[data-usa-wallet]");
   if (!el || !wallet) return;
-  el.textContent = `Demo wallet: ${formatMicros(wallet.balanceMicros, wallet.currency)} (each mailbox costs ${formatMicros(wallet.priceMicros, wallet.currency)} / ${wallet.periodDays} days)`;
+  const funding = wallet.funding || {};
+  const mode = funding.real ? `card payments via ${funding.label}` : `${funding.label || "Demo"}`;
+  el.textContent = `Wallet: ${formatMicros(wallet.balanceMicros, wallet.currency)} (each mailbox costs ${formatMicros(wallet.priceMicros, wallet.currency)} / ${wallet.periodDays} days · ${mode})`;
+  renderMailboxTopUp(wallet);
+}
+
+/** Add-funds buttons for the current payment provider's top-up packs. */
+function renderMailboxTopUp(wallet) {
+  const box = document.querySelector("[data-usa-topup]");
+  if (!box) return;
+  const options = Array.isArray(wallet.funding?.topUpOptions) ? wallet.funding.topUpOptions : [];
+  box.replaceChildren();
+  for (const option of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "usa-btn";
+    button.dataset.usaTopup = String(option.amountMicros);
+    button.textContent = `Add ${option.label}`;
+    box.append(button);
+  }
+}
+
+/** Start a wallet top-up with the server's payment provider. */
+async function topUpUsaWallet(button) {
+  const amountMicros = Number(button.dataset.usaTopup || 0);
+  if (!amountMicros) return;
+  setMailboxStatus("Starting the payment…");
+  try {
+    const wallet = await loadMailboxWallet();
+    const response = await fetch("/api/usa/mailboxes/wallet/topup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ walletId: wallet.walletId, amountMicros }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (data.wallet) showMailboxWallet(data.wallet);
+    if (!response.ok || !data.ok) {
+      setMailboxStatus(data.error || `Could not start the payment (${response.status}).`);
+      return;
+    }
+    if (data.redirectUrl) {
+      window.location.href = data.redirectUrl;
+      return;
+    }
+    setMailboxStatus(data.paid ? "Funds added to your wallet." : "Payment is still pending. Reload in a moment.");
+  } catch (error) {
+    setMailboxStatus(error instanceof Error ? error.message : "Could not start the payment.");
+  }
 }
 
 function setMailboxStatus(text) {
@@ -679,7 +726,7 @@ async function syncUsaMailboxes() {
       showMailboxWallet(await loadMailboxWallet());
     } catch {
       const el = document.querySelector("[data-usa-wallet]");
-      if (el) el.textContent = "Demo wallet: unavailable";
+      if (el) el.textContent = "Wallet: unavailable";
     }
   }
 }
@@ -824,6 +871,11 @@ document.addEventListener("click", (event) => {
   const mailboxRenewBtn = target.closest("[data-usa-mailbox-renew]");
   if (mailboxRenewBtn) {
     renewUsaMailbox(mailboxRenewBtn.dataset.usaMailboxRenew || "");
+    return;
+  }
+  const mailboxTopUpBtn = target.closest("[data-usa-topup]");
+  if (mailboxTopUpBtn) {
+    topUpUsaWallet(mailboxTopUpBtn);
     return;
   }
   const locateBtn = target.closest("[data-usa-locate]");

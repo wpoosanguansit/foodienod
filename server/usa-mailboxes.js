@@ -1,7 +1,9 @@
 // Relay store for personal mailboxes on USA map boards. A mailbox belongs to
 // one board (map tile) and one owner public key. Creation and renewal cost a
-// micro-payment from a demo wallet; messages are encrypted envelopes sent by
-// people within 150 m of the board center. The relay never sees plaintext.
+// micro-payment from a wallet; the wallet is credited only by a payment
+// provider top-up (server/payments) or, in demo mode, a trial credit.
+// Messages are encrypted envelopes sent by people within 150 m of the board
+// center. The relay never sees plaintext.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,16 +22,22 @@ import {
 const hashToken = (token) => createHash("sha256").update(String(token ?? "")).digest("hex");
 const randomId = (prefix) => `${prefix}-${randomBytes(12).toString("hex")}`;
 
-export function createMailboxStore({ dir, now = () => Date.now() }) {
+export function createMailboxStore({
+  dir,
+  now = () => Date.now(),
+  trialMicros = contract.mailbox.trialMicros,
+  funding = null,
+}) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "mailboxes.json");
-  let data = { mailboxes: [], messages: [], wallets: {} };
+  let data = { mailboxes: [], messages: [], wallets: {}, payments: {} };
   try {
     const loaded = JSON.parse(readFileSync(file, "utf8"));
     data = {
       mailboxes: Array.isArray(loaded.mailboxes) ? loaded.mailboxes : [],
       messages: Array.isArray(loaded.messages) ? loaded.messages : [],
       wallets: loaded.wallets && typeof loaded.wallets === "object" ? loaded.wallets : {},
+      payments: loaded.payments && typeof loaded.payments === "object" ? loaded.payments : {},
     };
   } catch {
     // First run: start empty.
@@ -55,21 +63,22 @@ export function createMailboxStore({ dir, now = () => Date.now() }) {
     walletId: wallet.walletId,
     balanceMicros: wallet.balanceMicros,
     currency: wallet.currency,
-    trialMicros: cfg.trialMicros,
+    trialMicros,
     priceMicros: cfg.priceMicros,
     periodDays: cfg.periodDays,
+    ...(funding ? { funding } : {}),
   });
 
   const error = (message) => ({ ok: false, error: message });
 
-  /** Demo wallet with trial credit. A wallet id is stored by the client. */
+  /** Wallet with the configured opening credit (0 with a real provider). */
   const getOrCreateWallet = (walletId = "") => {
     const existing = data.wallets[String(walletId || "")];
     if (existing) return { ok: true, wallet: publicWallet(existing) };
     const id = `w-${randomUUID().replace(/-/g, "").slice(0, 20)}`;
     data.wallets[id] = {
       walletId: id,
-      balanceMicros: cfg.trialMicros,
+      balanceMicros: trialMicros,
       currency: cfg.currency,
       createdAt: now(),
     };
@@ -79,20 +88,73 @@ export function createMailboxStore({ dir, now = () => Date.now() }) {
 
   const charge = (walletId, amount) => {
     const wallet = data.wallets[String(walletId || "")];
-    if (!wallet) return { ok: false, error: "Your demo wallet was not found. Reload the mailboxes tab to get one." };
+    if (!wallet) return { ok: false, error: "Your wallet was not found. Reload the mailboxes tab to get one." };
     if (wallet.balanceMicros < amount) {
       return {
         ok: false,
-        error: `Not enough demo credit. A mailbox costs ${formatMicros(amount, cfg.currency)} for ${cfg.periodDays} days.`,
+        error: `Not enough wallet balance. A mailbox costs ${formatMicros(amount, cfg.currency)} for ${cfg.periodDays} days. Add funds to your wallet to continue.`,
       };
     }
     wallet.balanceMicros -= amount;
     return { ok: true, wallet };
   };
 
+  /** Record a provider payment before it is paid, so the webhook/sync can credit it. */
+  const recordPayment = ({ paymentId, walletId, amountMicros, provider }) => {
+    const id = String(paymentId || "");
+    const amount = Math.round(Number(amountMicros));
+    if (!id || !data.wallets[String(walletId || "")] || !Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, error: "The top-up payment is not valid." };
+    }
+    if (data.payments[id]) return { ok: true, payment: data.payments[id], duplicate: true };
+    data.payments[id] = {
+      paymentId: id,
+      walletId: String(walletId),
+      amountMicros: amount,
+      provider: String(provider || ""),
+      status: "pending",
+      createdAt: now(),
+      paidAt: null,
+    };
+    persist();
+    return { ok: true, payment: data.payments[id] };
+  };
+
+  const getPayment = (paymentId) => data.payments[String(paymentId || "")] ?? null;
+
+  /** Credit a recorded payment to its wallet exactly once. */
+  const creditPayment = (paymentId) => {
+    const payment = getPayment(paymentId);
+    if (!payment) return { ok: false, error: "Unknown payment." };
+    const wallet = data.wallets[payment.walletId];
+    if (!wallet) return { ok: false, error: "The wallet for this payment was not found." };
+    if (payment.status === "paid") return { ok: true, duplicate: true, wallet: publicWallet(wallet), payment };
+    wallet.balanceMicros += payment.amountMicros;
+    payment.status = "paid";
+    payment.paidAt = now();
+    persist();
+    return { ok: true, duplicate: false, wallet: publicWallet(wallet), payment };
+  };
+
+  const markPaymentFailed = (paymentId) => {
+    const payment = getPayment(paymentId);
+    if (!payment || payment.status !== "pending") return { ok: false, error: "No pending payment was found." };
+    payment.status = "failed";
+    persist();
+    return { ok: true, payment };
+  };
+
+  const pendingPayments = (walletId) =>
+    Object.values(data.payments).filter((payment) => payment.walletId === String(walletId || "") && payment.status === "pending");
+
   return {
     now,
     getOrCreateWallet,
+    recordPayment,
+    getPayment,
+    creditPayment,
+    markPaymentFailed,
+    pendingPayments,
 
     listBoard(boardId) {
       if (!isValidBoardId(boardId)) return [];

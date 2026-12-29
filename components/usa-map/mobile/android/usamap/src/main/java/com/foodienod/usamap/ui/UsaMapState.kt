@@ -50,7 +50,7 @@ data class OpenedMailboxMessage(
     val mediaMime: String = "",
 )
 
-/** Small key/value store for the device mailbox key and demo wallet id. */
+/** Small key/value store for the device mailbox key and wallet id. */
 interface MailboxKeyStore {
     fun get(key: String): String?
     fun put(key: String, value: String)
@@ -796,7 +796,7 @@ class UsaMapState(
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
-                    ?: return@withContext "The demo wallet could not load."
+                    ?: return@withContext "The wallet could not load."
                 keyStore.put("wallet", wallet.walletId)
                 val action = mt.createMailbox(target, name, identity.publicKey, identity.renewToken, wallet.walletId)
                 action.fold(
@@ -828,7 +828,7 @@ class UsaMapState(
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
-                    ?: return@withContext "The demo wallet could not load."
+                    ?: return@withContext "The wallet could not load."
                 keyStore.put("wallet", wallet.walletId)
                 val action = mt.renewMailbox(mailboxId, identity.renewToken, wallet.walletId)
                 action.fold(
@@ -846,6 +846,41 @@ class UsaMapState(
             mailboxStatus = outcome
             mailboxPosting = false
             loadMailboxTab(openedMailbox?.id)
+        }
+    }
+
+    /**
+     * Start a wallet top-up with the payment provider. onCheckout receives the
+     * hosted checkout URL when the provider needs a browser; demo mode credits
+     * the wallet at once and does not call it.
+     */
+    fun topUpWallet(amountMicros: Long, onCheckout: (String) -> Unit = {}) {
+        if (mailboxPosting) return
+        val mt = mailboxTransport ?: run { mailboxStatus = "This build has no mailbox relay."; return }
+        mailboxPosting = true
+        mailboxStatus = "Starting the payment…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
+                    ?: return@withContext Pair("The wallet could not load.", "")
+                keyStore.put("wallet", wallet.walletId)
+                mt.topUpWallet(wallet.walletId, amountMicros).fold(
+                    { Pair(it.message, "") },
+                    { topUp ->
+                        if (topUp.wallet != null) mailboxWallet = topUp.wallet
+                        val text = when {
+                            topUp.redirectUrl.isNotEmpty() ->
+                                "Finish the payment in your browser, then reopen Mailboxes to refresh your balance."
+                            topUp.paid -> "Funds added to your wallet."
+                            else -> "Payment is still pending. Refresh in a moment."
+                        }
+                        Pair(text, topUp.redirectUrl)
+                    },
+                )
+            }
+            mailboxStatus = result.first
+            mailboxPosting = false
+            if (result.second.isNotBlank()) onCheckout(result.second)
         }
     }
 

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHmac } from "node:crypto";
 import { Effect } from "effect";
 import contractJson from "../components/usa-map/shared/contract.json" with { type: "json" };
 import regionsJson from "../components/usa-map/shared/regions.json" with { type: "json" };
@@ -53,6 +54,7 @@ import { createRelayTransport, freenetBoardAddress } from "../components/usa-map
 import { decryptBytes, encryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../components/usa-map/web/zk.ts";
 import { createUsaStore } from "../server/usa-store.js";
 import { createMailboxStore } from "../server/usa-mailboxes.js";
+import { PAYMENT_PROVIDERS, createPaymentProvider, resolvePaymentProviderName } from "../server/payments/index.js";
 import {
   cleanMailboxEnvelope,
   cleanMailboxMessage,
@@ -726,6 +728,8 @@ test("mailbox tab lists the tile's mailboxes and a composer with encryption", as
   assert.match(listHtml, /Sam’s tips/);
   assert.match(listHtml, /Create &amp; pay \$0\.001/);
   assert.match(listHtml, /data-usa-mailbox-open="mb-0123456789ab"/);
+  assert.match(listHtml, /data-usa-wallet/);
+  assert.match(listHtml, /data-usa-topup/);
   assert.match(listHtml, /\[data-usa-mailbox-renew\]|data-usa-mailbox-renew="mb-0123456789ab"/);
   assert.equal(listHtml.includes("Private note for the owner"), false);
 
@@ -762,4 +766,187 @@ test("mailbox tab lists the tile's mailboxes and a composer with encryption", as
   const otherHtml = usaControlsHtml(otherTile);
   assert.match(otherHtml, /All mailboxes for this map tile/);
   assert.equal(otherHtml.includes("Sam’s tips"), false);
+});
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+test("payment provider registry switches providers with one env value", () => {
+  assert.deepEqual(PAYMENT_PROVIDERS, ["demo", "stripe"]);
+  assert.equal(resolvePaymentProviderName("", {}), "demo");
+  assert.equal(resolvePaymentProviderName("", { STRIPE_SECRET_KEY: "sk_test_x" }), "stripe");
+  assert.equal(resolvePaymentProviderName("demo", { STRIPE_SECRET_KEY: "sk_test_x" }), "demo");
+  assert.equal(resolvePaymentProviderName("STRIPE", {}), "stripe");
+  assert.equal(createPaymentProvider({ env: {} }).id, "demo");
+  assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x" } }).id, "stripe");
+  assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "demo", STRIPE_SECRET_KEY: "sk_test_x" } }).real, false);
+  assert.throws(() => createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "paypal" } }), /Unknown payment provider/);
+  const demo = createPaymentProvider({ env: { USA_TOPUP_PACKS_USD: "0.2,5,10,5" } });
+  assert.equal(demo.real, false);
+  assert.equal(demo.info().provider, "demo");
+  assert.deepEqual(demo.topUpOptions, [
+    { amountMicros: 5_000_000, label: "$5.00" },
+    { amountMicros: 10_000_000, label: "$10.00" },
+  ]);
+});
+
+test("demo provider credits at once and takes no money", async () => {
+  const demo = createPaymentProvider({ name: "demo" });
+  const topUp = await demo.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "http://127.0.0.1:4173/" });
+  assert.equal(topUp.ok, true);
+  assert.equal(topUp.immediate, true);
+  assert.equal(topUp.redirectUrl, "");
+  assert.match(topUp.paymentId, /^demo-/);
+  assert.equal((await demo.createTopUp({ walletId: "w-1", amountMicros: 1234, returnUrl: "" })).ok, false);
+  assert.equal(demo.verifyWebhook("{}", {}).ok, false);
+});
+
+test("stripe provider creates checkout sessions, reads paid status, and checks webhook signatures", async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchImpl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const href = String(url);
+    calls.push({ url: href, init: init ?? {} });
+    if (href === "https://api.stripe.com/v1/checkout/sessions") {
+      return jsonResponse({ id: "cs_test_123", url: "https://checkout.stripe.com/c/pay/cs_test_123" });
+    }
+    if (href === "https://api.stripe.com/v1/checkout/sessions/cs_test_123") {
+      return jsonResponse({
+        id: "cs_test_123",
+        payment_status: "paid",
+        status: "complete",
+        metadata: { walletId: "w-1", amountMicros: "5000000" },
+      });
+    }
+    return jsonResponse({ error: { message: "Not found" } }, 404);
+  };
+  const now = 1_800_000_000_000;
+  const provider = createPaymentProvider({
+    name: "stripe",
+    env: { STRIPE_SECRET_KEY: "sk_test_key", STRIPE_WEBHOOK_SECRET: "whsec_test", USA_TOPUP_PACKS_USD: "5,10" },
+    fetchImpl: fetchImpl as typeof fetch,
+    now: () => now,
+  });
+  assert.equal(provider.real, true);
+  assert.equal(provider.info().provider, "stripe");
+  assert.equal(provider.info().real, true);
+
+  const made = await provider.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "https://example.test/" });
+  assert.equal(made.ok, true);
+  assert.equal(made.paymentId, "cs_test_123");
+  assert.equal(made.redirectUrl, "https://checkout.stripe.com/c/pay/cs_test_123");
+  assert.equal(calls[0].url, "https://api.stripe.com/v1/checkout/sessions");
+  const headers = calls[0].init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, "Bearer sk_test_key");
+  const form = new URLSearchParams(String(calls[0].init.body));
+  assert.equal(form.get("mode"), "payment");
+  assert.equal(form.get("line_items[0][price_data][currency]"), "usd");
+  assert.equal(form.get("line_items[0][price_data][unit_amount]"), "500");
+  assert.equal(form.get("metadata[walletId]"), "w-1");
+  assert.equal(form.get("metadata[amountMicros]"), "5000000");
+  assert.equal(form.get("success_url"), "https://example.test/?usa_paid={CHECKOUT_SESSION_ID}");
+  assert.equal(form.get("cancel_url"), "https://example.test/");
+
+  const refused = await provider.createTopUp({ walletId: "w-1", amountMicros: 1234, returnUrl: "https://example.test/" });
+  assert.equal(refused.ok, false);
+  assert.equal(calls.length, 1);
+
+  const status = await provider.fetchPayment("cs_test_123");
+  assert.deepEqual(status, { ok: true, status: "paid", walletId: "w-1", amountMicros: 5_000_000 });
+  assert.equal((await provider.fetchPayment("cs_missing")).ok, false);
+
+  const event = JSON.stringify({
+    id: "evt_1",
+    type: "checkout.session.completed",
+    data: { object: { id: "cs_test_123", payment_status: "paid", metadata: { walletId: "w-1", amountMicros: "5000000" } } },
+  });
+  const timestamp = Math.floor(now / 1000);
+  const signature = createHmac("sha256", "whsec_test").update(`${timestamp}.${event}`).digest("hex");
+  const good = provider.verifyWebhook(event, { "stripe-signature": `t=${timestamp},v1=${signature}` });
+  assert.equal(good.ok, true);
+  assert.equal(good.status, "paid");
+  assert.equal(good.paymentId, "cs_test_123");
+  assert.equal(good.walletId, "w-1");
+  assert.equal(provider.verifyWebhook(event, { "stripe-signature": `t=${timestamp},v1=${"0".repeat(64)}` }).ok, false);
+  assert.equal(provider.verifyWebhook(event, { "stripe-signature": `t=${timestamp},v1=${signature}` }).ok, true);
+  assert.equal(provider.verifyWebhook(event + " ", { "stripe-signature": `t=${timestamp},v1=${signature}` }).ok, false);
+  assert.equal(provider.verifyWebhook(event, { "stripe-signature": `t=${timestamp - 1000},v1=${signature}` }).ok, false);
+  const unpaid = JSON.stringify({
+    id: "evt_2",
+    type: "checkout.session.completed",
+    data: { object: { id: "cs_test_123", payment_status: "unpaid" } },
+  });
+  const unpaidSig = createHmac("sha256", "whsec_test").update(`${timestamp}.${unpaid}`).digest("hex");
+  const ignored = provider.verifyWebhook(unpaid, { "stripe-signature": `t=${timestamp},v1=${unpaidSig}` });
+  assert.equal(ignored.ok, true);
+  assert.equal(ignored.status, "ignored");
+
+  const unconfigured = createPaymentProvider({ name: "stripe", env: {} });
+  const missing = await unconfigured.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "https://example.test/" });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /STRIPE_SECRET_KEY/);
+});
+
+test("wallet top-ups credit only paid payments, once, and real mode starts at zero", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "usa-mailbox-topup-"));
+  const trialDir = mkdtempSync(join(tmpdir(), "usa-mailbox-trial-"));
+  try {
+    const now = Date.now();
+    const provider = createPaymentProvider({ name: "demo" });
+    const store = createMailboxStore({ dir, now: () => now, trialMicros: 0, funding: provider.info() });
+    const identity = await createMailboxIdentity();
+    const boardId = boardIdFor(SF.lng, SF.lat);
+    const wallet = store.getOrCreateWallet();
+    assert.equal(wallet.ok, true);
+    assert.equal(wallet.wallet.balanceMicros, 0);
+    assert.equal(wallet.wallet.trialMicros, 0);
+    assert.equal(wallet.wallet.funding.provider, "demo");
+    assert.equal(wallet.wallet.funding.topUpOptions.length > 0, true);
+
+    const broke = store.create({
+      boardId,
+      name: "Box",
+      ownerKey: identity.publicKey,
+      renewToken: identity.renewToken,
+      walletId: wallet.wallet.walletId,
+    });
+    assert.equal(broke.ok, false);
+    assert.match(broke.error, /Not enough wallet balance/);
+
+    const recorded = store.recordPayment({ paymentId: "cs_test_1", walletId: wallet.wallet.walletId, amountMicros: 5_000_000, provider: "stripe" });
+    assert.equal(recorded.ok, true);
+    assert.equal(store.recordPayment({ paymentId: "cs_test_1", walletId: wallet.wallet.walletId, amountMicros: 5_000_000, provider: "stripe" }).duplicate, true);
+    assert.equal(store.recordPayment({ paymentId: "cs_bad", walletId: "w-nope", amountMicros: 5_000_000, provider: "stripe" }).ok, false);
+    // A pending payment does not change the balance.
+    assert.equal(store.getOrCreateWallet(wallet.wallet.walletId).wallet.balanceMicros, 0);
+    assert.equal(store.pendingPayments(wallet.wallet.walletId).length, 1);
+
+    const credited = store.creditPayment("cs_test_1");
+    assert.equal(credited.ok, true);
+    assert.equal(credited.duplicate, false);
+    assert.equal(credited.wallet.balanceMicros, 5_000_000);
+    const again = store.creditPayment("cs_test_1");
+    assert.equal(again.duplicate, true);
+    assert.equal(again.wallet.balanceMicros, 5_000_000);
+    assert.equal(store.pendingPayments(wallet.wallet.walletId).length, 0);
+    assert.equal(store.creditPayment("cs_unknown").ok, false);
+
+    const made = store.create({
+      boardId,
+      name: "Box",
+      ownerKey: identity.publicKey,
+      renewToken: identity.renewToken,
+      walletId: wallet.wallet.walletId,
+    });
+    assert.equal(made.ok, true);
+    assert.equal(made.wallet.balanceMicros, 5_000_000 - contract.mailbox.priceMicros);
+    assert.equal(made.wallet.funding.real, false);
+
+    // A second wallet with demo trial credit keeps the old trial path.
+    const trialStore = createMailboxStore({ dir: trialDir });
+    assert.equal(trialStore.getOrCreateWallet().wallet.balanceMicros, contract.mailbox.trialMicros);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(trialDir, { recursive: true, force: true });
+  }
 });

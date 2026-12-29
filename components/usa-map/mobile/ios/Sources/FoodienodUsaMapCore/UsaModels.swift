@@ -447,6 +447,36 @@ public struct MailboxMessage: Codable, Equatable {
     public let envelope: MailboxEnvelope
 }
 
+public struct MailboxTopUpOption: Equatable {
+    public let amountMicros: Int64
+    public let label: String
+    public init(amountMicros: Int64, label: String) {
+        self.amountMicros = amountMicros
+        self.label = label
+    }
+}
+
+public struct MailboxFunding: Equatable {
+    public let provider: String
+    public let label: String
+    public let real: Bool
+    public let currency: String
+    public let topUpOptions: [MailboxTopUpOption]
+    public init(
+        provider: String = "",
+        label: String = "Demo mode — no real charge",
+        real: Bool = false,
+        currency: String = "USD",
+        topUpOptions: [MailboxTopUpOption] = []
+    ) {
+        self.provider = provider
+        self.label = label
+        self.real = real
+        self.currency = currency
+        self.topUpOptions = topUpOptions
+    }
+}
+
 public struct MailboxWallet: Equatable {
     public let walletId: String
     public let balanceMicros: Int64
@@ -454,6 +484,39 @@ public struct MailboxWallet: Equatable {
     public let trialMicros: Int64
     public let priceMicros: Int64
     public let periodDays: Int
+    public let funding: MailboxFunding
+    public init(
+        walletId: String,
+        balanceMicros: Int64,
+        currency: String,
+        trialMicros: Int64,
+        priceMicros: Int64,
+        periodDays: Int,
+        funding: MailboxFunding = MailboxFunding()
+    ) {
+        self.walletId = walletId
+        self.balanceMicros = balanceMicros
+        self.currency = currency
+        self.trialMicros = trialMicros
+        self.priceMicros = priceMicros
+        self.periodDays = periodDays
+        self.funding = funding
+    }
+}
+
+public struct MailboxTopUp: Equatable {
+    public let ok: Bool
+    public let error: String
+    public let wallet: MailboxWallet?
+    public let redirectUrl: String
+    public let paid: Bool
+    public init(ok: Bool, error: String, wallet: MailboxWallet?, redirectUrl: String, paid: Bool) {
+        self.ok = ok
+        self.error = error
+        self.wallet = wallet
+        self.redirectUrl = redirectUrl
+        self.paid = paid
+    }
 }
 
 public struct MailboxAction: Equatable {

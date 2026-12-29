@@ -864,7 +864,8 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
   const mailboxes = Array.isArray(u.mailboxes) ? u.mailboxes : [];
   const price = formatMicros(mailboxCfg.priceMicros, mailboxCfg.currency);
   const priceText = mailboxPriceText(usaContract);
-  const walletLine = `<p class="usa-mailbox-wallet" data-usa-wallet>Demo wallet: loading…</p>`;
+  const walletLine = `<p class="usa-mailbox-wallet" data-usa-wallet>Wallet: loading…</p>
+        <div class="usa-mailbox-topup" data-usa-topup></div>`;
   if (!targetBoardId) {
     return `<section class="usa-board usa-mailboxes" aria-labelledby="usa-mailbox-title">
       <h3 id="usa-mailbox-title">Mailboxes on this tile</h3>
@@ -945,7 +946,7 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
         </label>
         <button class="usa-btn usa-btn--primary" type="button" data-usa-mailbox-create data-mailbox-board="${esc(targetBoardId)}">Create &amp; pay ${esc(price)}</button>
         ${walletLine}
-        <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} from a demo wallet and must be renewed to stay active. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
+        <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} from your wallet and must be renewed to stay active. Add funds to your wallet with the buttons above. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
       </div>
       <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
       <h4 class="usa-posts-title">All mailboxes for this map tile</h4>

@@ -139,6 +139,7 @@ public final class RelayFreenetTransport: FreenetTransport {
 /// Personal mailbox relay calls (P-070).
 public protocol MailboxTransport {
     func fetchWallet(walletId: String) -> Either<UsaError, MailboxWallet>
+    func topUpWallet(walletId: String, amountMicros: Int64) -> Either<UsaError, MailboxTopUp>
     func createMailbox(boardId: String, name: String, ownerKey: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord>
     func renewMailbox(mailboxId: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord>
     func fetchMailboxes(boardId: String) -> Either<UsaError, [MailboxRecord]>
@@ -183,13 +184,28 @@ extension RelayFreenetTransport: MailboxTransport {
     }
 
     private func parseWallet(_ obj: [String: Any]) -> MailboxWallet {
-        MailboxWallet(
+        let fundingObj = (obj["funding"] as? [String: Any]) ?? [:]
+        let optionRows = (fundingObj["topUpOptions"] as? [[String: Any]]) ?? []
+        let funding = MailboxFunding(
+            provider: (fundingObj["provider"] as? String) ?? "",
+            label: (fundingObj["label"] as? String) ?? "Demo mode — no real charge",
+            real: (fundingObj["real"] as? Bool) ?? false,
+            currency: (fundingObj["currency"] as? String) ?? "USD",
+            topUpOptions: optionRows.map {
+                MailboxTopUpOption(
+                    amountMicros: int64($0["amountMicros"]),
+                    label: ($0["label"] as? String) ?? ""
+                )
+            }
+        )
+        return MailboxWallet(
             walletId: (obj["walletId"] as? String) ?? "",
             balanceMicros: int64(obj["balanceMicros"]),
             currency: (obj["currency"] as? String) ?? "USD",
             trialMicros: int64(obj["trialMicros"]),
             priceMicros: int64(obj["priceMicros"]),
-            periodDays: Int(int64(obj["periodDays"]))
+            periodDays: Int(int64(obj["periodDays"])),
+            funding: funding
         )
     }
 
@@ -232,6 +248,20 @@ extension RelayFreenetTransport: MailboxTransport {
                 return Either.left(self.mailboxFailure(code, obj))
             }
             return Either.right(self.parseWallet(wallet))
+        })
+    }
+
+    public func topUpWallet(walletId: String, amountMicros: Int64) -> Either<UsaError, MailboxTopUp> {
+        mailboxCall("POST", "/api/usa/mailboxes/wallet/topup", ["walletId": walletId, "amountMicros": amountMicros]).fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code) else { return Either.left(self.mailboxFailure(code, obj)) }
+            let wallet = (obj["wallet"] as? [String: Any]).map { self.parseWallet($0) }
+            return Either.right(MailboxTopUp(
+                ok: (obj["ok"] as? Bool) ?? false,
+                error: (obj["error"] as? String) ?? "",
+                wallet: wallet,
+                redirectUrl: (obj["redirectUrl"] as? String) ?? "",
+                paid: (obj["paid"] as? Bool) ?? false
+            ))
         })
     }
 

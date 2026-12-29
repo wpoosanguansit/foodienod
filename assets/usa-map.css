@@ -714,6 +714,14 @@ button.usa-crumb {
   border-radius: 12px;
   background: #fbfdfc;
 }
+.usa-mailbox-topup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.usa-mailbox-topup:empty {
+  display: none;
+}
 .usa-mailbox-wallet,
 .usa-mailbox-hint,
 .usa-mailbox-meta,

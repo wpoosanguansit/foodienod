@@ -435,7 +435,7 @@ board, not a peer-to-peer Freenet board.
 From the repo root:
 
 ```bash
-npm run check                 # node --test: 65 tests (incl. 22 USA web tests)
+npm run check                 # node --test: 69 tests (incl. 26 USA web tests)
 npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
 npm run build                 # proof gate, then Vite build
 
@@ -477,7 +477,7 @@ node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
 Xcode 27.3):
 
-- `npm run check`: 65/65 tests pass (22 USA web tests: contract/data parity
+- `npm run check`: 69/69 tests pass (26 USA web tests: contract/data parity
   with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
   cell ids, state/city/place lookup, draft validation, 200-post cap, merge
   laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
@@ -552,3 +552,16 @@ Xcode 27.3):
   Android 17/17 tests and sample APK; iOS 18/18 tests and Simulator launch
   (mailbox UI not tapped); Pi check 526/0 locally and Pi boards 613/0 on
   `43ea00f`. See `doc/verification.md` section 49.
+- P-071 (2026-12-28): real payment provider behind a switchable layer.
+  `server/payments/` holds the registry and interface (`index.js`), Stripe
+  Checkout (`stripe.js`), the no-money dev provider (`demo.js`), and top-up
+  packs (`options.js`). Switch with `USA_PAYMENT_PROVIDER=demo|stripe`; Stripe
+  is chosen when `STRIPE_SECRET_KEY` is set. Env: `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, optional `USA_PUBLIC_URL`, `USA_TOPUP_PACKS_USD`;
+  webhook: `POST /api/usa/payments/webhook`. Real-provider wallets start at $0
+  and are credited only by a paid, verified payment (once per payment); demo
+  mode says "Demo mode — no real charge". Web `npm run check` 69/69, CDP flow
+  passed (top-up button and demo credit to $5.048, zero console errors);
+  Android 17/17 tests and sample APK; iOS 18/18 tests and Sample build; Pi
+  check 584/0 locally. Live Stripe card payment was not run (no keys). See
+  `doc/verification.md` section 50.

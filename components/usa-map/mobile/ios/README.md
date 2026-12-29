@@ -168,3 +168,8 @@ of your current location; a sample board only opens in the panel.
   iPhone 15 Simulator; the Board / Mailboxes tabs and composer were not tapped
   because this Xcode has no Simulator.app (DeviceHub is the device GUI; see
   `doc/verification.md` section 49).
+  After P-071 the Mailboxes panel shows the active payment provider and one
+  top-up button per pack; the button opens the hosted checkout in Safari when
+  a real provider (Stripe) is active, and demo mode credits at once; the Add
+  buttons were not tapped on the Simulator (18/18 tests and the Sample build
+  pass; see `doc/verification.md` section 50).

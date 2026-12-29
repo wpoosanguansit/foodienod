@@ -898,7 +898,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
                     message = "Mailbox “\(mailbox.name)” created. Active until \(self.mailboxWhen(mailbox.expiresAt))."
                 }
             } else {
-                message = "The demo wallet could not load."
+                message = "The wallet could not load."
             }
             DispatchQueue.main.async {
                 self.mailboxStatus = message
@@ -930,12 +930,59 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
                     message = "Mailbox renewed. Active until \(self.mailboxWhen(mailbox.expiresAt))."
                 }
             } else {
-                message = "The demo wallet could not load."
+                message = "The wallet could not load."
             }
             DispatchQueue.main.async {
                 self.mailboxStatus = message
                 self.mailboxPosting = false
                 self.refreshMailboxes()
+            }
+        }
+    }
+
+    /// Start a wallet top-up with the payment provider. onCheckout gets the hosted
+    /// checkout URL when the provider needs a browser; demo mode credits at once
+    /// and does not call it. The callback runs on the main thread.
+    public func topUpWallet(amountMicros: Int64, onCheckout: @escaping (String) -> Void) {
+        guard !mailboxPosting else { return }
+        guard let mt = mailboxTransport else {
+            mailboxStatus = "This build has no mailbox relay."
+            return
+        }
+        mailboxPosting = true
+        mailboxStatus = "Starting the payment…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var message = ""
+            var checkoutUrl = ""
+            var updatedWallet: MailboxWallet?
+            var walletId = self.storedWalletId()
+            if let wallet = self.valueOf(mt.fetchWallet(walletId: walletId)) {
+                walletId = wallet.walletId
+                self.storeWalletId(walletId)
+                let result = mt.topUpWallet(walletId: walletId, amountMicros: amountMicros)
+                if let error = self.errorOf(result) {
+                    message = error.message
+                } else if let topUp = self.valueOf(result) {
+                    if let wallet = topUp.wallet {
+                        updatedWallet = wallet
+                        self.mailboxWallet = wallet
+                    }
+                    checkoutUrl = topUp.redirectUrl
+                    if topUp.redirectUrl.isEmpty {
+                        message = topUp.paid ? "Funds added to your wallet." : "Payment is still pending. Refresh in a moment."
+                    } else {
+                        message = "Finish the payment in your browser, then reopen Mailboxes to refresh your balance."
+                    }
+                }
+            } else {
+                message = "The wallet could not load."
+            }
+            DispatchQueue.main.async {
+                if let wallet = updatedWallet { self.mailboxWallet = wallet }
+                self.mailboxStatus = message
+                self.mailboxPosting = false
+                if !checkoutUrl.isEmpty { onCheckout(checkoutUrl) }
             }
         }
     }

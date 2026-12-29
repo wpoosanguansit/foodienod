@@ -304,6 +304,14 @@ try {
   await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$0.048") === true`, "wallet shows the renewal charge", 10000);
   const walletAfterRenew = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
   check(walletAfterRenew.includes("$0.048"), `renewing charges another $0.001 (${walletAfterRenew})`);
+  // Wallet top-up through the payment provider (demo mode here: no real charge).
+  const topUpLabel = await evaluate(`document.querySelector('[data-usa-topup] button')?.textContent || ''`);
+  check(topUpLabel.includes("Add $"), `wallet shows a provider top-up button (${topUpLabel})`);
+  check(walletAfterRenew.includes("Demo mode") && walletAfterRenew.includes("no real charge"), "demo mode says it takes no real charge");
+  await evaluate(`document.querySelector('[data-usa-topup] button').click()`);
+  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$5.048") === true`, "top-up credits the wallet", 10000);
+  const walletAfterTopUp = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
+  check(walletAfterTopUp.includes("$5.048"), `top-up adds $5.00 to the wallet (${walletAfterTopUp})`);
   // A stranger (fresh browser identity) sees the message locked.
   await evaluate(`localStorage.removeItem('foodienod:usa-mailbox-identity:v1')`);
   await evaluate(`document.querySelector('[data-usa-panel-tab="board"]').click()`);

@@ -2,6 +2,7 @@ package com.foodienod.usamap.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -14,6 +15,7 @@ import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -323,7 +325,7 @@ private fun addUsaLayers(style: Style, data: UsaData) {
 }
 
 /** Ready-to-use USA map with current location, drill-down, restaurant pins, and boards. */
-/** Keeps the mailbox key and demo wallet id across app restarts. */
+/** Keeps the mailbox key and wallet id across app restarts. */
 class AndroidMailboxKeyStore(context: Context) : MailboxKeyStore {
     private val prefs = context.getSharedPreferences("foodienod_usa_mailbox", Context.MODE_PRIVATE)
     override fun get(key: String): String? = prefs.getString(key, null)
@@ -976,6 +978,7 @@ private fun MailboxPanel(
     onPickImage: () -> Unit,
     onPickVideo: () -> Unit,
 ) {
+    val context = LocalContext.current
     val cfg = data.contract.mailbox
     val price = UsaRules.formatMicros(cfg.priceMicros, cfg.currency)
     val target = state.mailboxTargetBoard
@@ -999,13 +1002,38 @@ private fun MailboxPanel(
             }
             state.mailboxWallet?.let { wallet ->
                 Text(
-                    "Demo wallet: ${UsaRules.formatMicros(wallet.balanceMicros, wallet.currency)}",
+                    "Wallet: ${UsaRules.formatMicros(wallet.balanceMicros, wallet.currency)}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
+        state.mailboxWallet?.let { wallet ->
+            val funding = wallet.funding
+            Text(
+                if (funding.real) "Card payments via ${funding.label}." else funding.label,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (funding.topUpOptions.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (option in funding.topUpOptions) {
+                        Button(
+                            onClick = {
+                                state.topUpWallet(option.amountMicros) { url ->
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    } catch (_: Exception) {
+                                        state.mailboxStatus = "Could not open the browser for payment."
+                                    }
+                                }
+                            },
+                            enabled = !state.mailboxPosting,
+                        ) { Text("Add ${option.label}", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
         Text(
-            "A mailbox costs $price / ${cfg.periodDays} days from a demo wallet and must be renewed to stay active. Anyone within ${data.contract.board.radiusMeters.toInt()} m of this tile can leave an encrypted text, image, or video for its owner.",
+            "A mailbox costs $price / ${cfg.periodDays} days from your wallet and must be renewed to stay active. Anyone within ${data.contract.board.radiusMeters.toInt()} m of this tile can leave an encrypted text, image, or video for its owner.",
             style = MaterialTheme.typography.bodySmall,
         )
         if (state.mailboxStatus.isNotEmpty()) Text(state.mailboxStatus, style = MaterialTheme.typography.bodySmall)

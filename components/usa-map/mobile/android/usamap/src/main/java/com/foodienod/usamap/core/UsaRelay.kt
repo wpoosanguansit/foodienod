@@ -28,6 +28,7 @@ interface FreenetTransport {
 
 interface MailboxTransport {
     fun fetchWallet(walletId: String = ""): Either<UsaError, MailboxWallet>
+    fun topUpWallet(walletId: String, amountMicros: Long): Either<UsaError, MailboxTopUp>
     fun createMailbox(boardId: String, name: String, ownerKey: String, renewToken: String, walletId: String): Either<UsaError, MailboxAction>
     fun renewMailbox(mailboxId: String, renewToken: String, walletId: String): Either<UsaError, MailboxAction>
     fun fetchMailboxes(boardId: String): Either<UsaError, List<Mailbox>>
@@ -188,6 +189,24 @@ class RelayFreenetTransport(
         trialMicros = obj.optLong("trialMicros", 0L),
         priceMicros = obj.optLong("priceMicros", 0L),
         periodDays = obj.optInt("periodDays", 30),
+        funding = obj.optJSONObject("funding")?.let { funding ->
+            val rows = funding.optJSONArray("topUpOptions")
+            val options = (0 until (rows?.length() ?: 0)).mapNotNull { index ->
+                rows?.optJSONObject(index)?.let { row ->
+                    MailboxTopUpOption(
+                        amountMicros = row.optLong("amountMicros", 0L),
+                        label = row.optString("label", ""),
+                    )
+                }
+            }
+            MailboxFunding(
+                provider = funding.optString("provider", ""),
+                label = funding.optString("label", "Demo mode — no real charge"),
+                real = funding.optBoolean("real", false),
+                currency = funding.optString("currency", "USD"),
+                topUpOptions = options,
+            )
+        } ?: MailboxFunding(),
     )
 
     private fun parseMailbox(obj: JSONObject): Mailbox = Mailbox(
@@ -246,6 +265,24 @@ class RelayFreenetTransport(
     override fun fetchWallet(walletId: String): Either<UsaError, MailboxWallet> =
         jsonCall("POST", "/api/usa/mailboxes/wallet", JSONObject().put("walletId", walletId))
             .flatMap { obj -> parseOrError { parseWallet(obj.getJSONObject("wallet")) } }
+
+    override fun topUpWallet(walletId: String, amountMicros: Long): Either<UsaError, MailboxTopUp> =
+        jsonCall(
+            "POST",
+            "/api/usa/mailboxes/wallet/topup",
+            JSONObject().put("walletId", walletId).put("amountMicros", amountMicros),
+            okCodes = 200..299,
+        ).flatMap { obj ->
+            parseOrError {
+                MailboxTopUp(
+                    ok = obj.optBoolean("ok", false),
+                    error = obj.optString("error", ""),
+                    wallet = obj.optJSONObject("wallet")?.let { parseWallet(it) },
+                    redirectUrl = obj.optString("redirectUrl", ""),
+                    paid = obj.optBoolean("paid", false),
+                )
+            }
+        }
 
     override fun createMailbox(
         boardId: String,

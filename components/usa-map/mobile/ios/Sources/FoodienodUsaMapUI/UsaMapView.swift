@@ -362,11 +362,30 @@ public struct FoodienodUsaMapView: View {
                 .font(.caption2.weight(.semibold))
                 .disabled(controller.mailboxPosting)
                 if let wallet = controller.mailboxWallet {
-                    Text("Demo wallet: \(UsaRules.formatMicros(wallet.balanceMicros, currency: wallet.currency))")
+                    Text("Wallet: \(UsaRules.formatMicros(wallet.balanceMicros, currency: wallet.currency))")
                         .font(.caption2)
                 }
             }
-            Text("A mailbox costs \(price) / \(cfg.periodDays) days from a demo wallet and must be renewed to stay active. Anyone within \(Int(controller.contract.board.radiusMeters)) m of this tile can leave an encrypted text, image, or video for its owner.")
+            if let wallet = controller.mailboxWallet {
+                let funding = wallet.funding
+                Text(funding.real ? "Card payments via \(funding.label)." : funding.label)
+                    .font(.caption2)
+                if !funding.topUpOptions.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(funding.topUpOptions.indices, id: \.self) { index in
+                            let option = funding.topUpOptions[index]
+                            Button("Add \(option.label)") {
+                                controller.topUpWallet(amountMicros: option.amountMicros) { url in
+                                    if let link = URL(string: url) { UIApplication.shared.open(link) }
+                                }
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .disabled(controller.mailboxPosting)
+                        }
+                    }
+                }
+            }
+            Text("A mailbox costs \(price) / \(cfg.periodDays) days from your wallet and must be renewed to stay active. Anyone within \(Int(controller.contract.board.radiusMeters)) m of this tile can leave an encrypted text, image, or video for its owner.")
                 .font(.caption2)
             if !controller.mailboxStatus.isEmpty {
                 Text(controller.mailboxStatus)
