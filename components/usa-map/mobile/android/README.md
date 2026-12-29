@@ -12,7 +12,7 @@ either public or sealed on the device with a passphrase (zero-knowledge).
   (`https://tiles.openfreemap.org/styles/bright`), the most detailed and colorful
   free OpenFreeMap style. Other OpenFreeMap styles: `liberty`, `positron`,
   `dark`, `fiord`.
-- **UI:** Jetpack Compose wrapper around `MapView`. The map fills the screen; a floating top bar holds the breadcrumb, search, and **Use my location**, zoom buttons sit at the right edge, and a collapsible board panel floats at the bottom. Sample boards open in that panel with their posts and a posting guide; **Sample boards** chips switch between them, and **Back to my board** returns to the location board.
+- **UI:** Jetpack Compose wrapper around `MapView`. The map fills the screen; a floating top bar holds the breadcrumb, search, and **Use my location**, zoom buttons sit at the right edge, and a collapsible board panel floats at the bottom. Boards draw as message-board icon pins (teal for sample boards, amber for the location board) with a red badge for the recent-message count; nearby pins cluster at low zoom (`usa-board-pins` source, radius 56 px, max zoom 13, in `UsaRules`). Tapping a pin opens that board in the panel, and tapping a cluster zooms in. The panel shows the posts and has a quick **Leave a message on this board…** box with **Send** (one public note to the current-location board); **More options** opens the snapshot, video, and sealed-post composer. Sample boards also open from the **Sample boards** chips, and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge and keeps board state with a commutative merge and
@@ -41,7 +41,7 @@ usamap/
   src/main/java/com/foodienod/usamap/ui/
     UsaMapState.kt      Compose state, board actions, composer
     UsaMap.kt           FoodienodUsaMap composable (MapLibre + panels)
-  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   14 unit tests
+  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   15 unit tests
   src/test/resources/usa/...                   copies of components/usa-map/shared
 sample/
   build.gradle.kts, src/main/java/com/foodienod/usamap/sample/MainActivity.kt
@@ -140,3 +140,7 @@ of your current location; a sample board only opens in the panel.
   After P-068 the map fills the screen with a floating board panel, and the
   Tartine Bakery sample chip showed the sample board (`b:-81617:25174`, 3
   posts) and its posting guide (see `doc/verification.md` section 47).
+  After P-069 the amber location-board pin showed the message-board icon with
+  badge `18`; tapping it opened the panel with the quick Leave a message box,
+  and Send added a post (19 posts, badge 19; see `doc/verification.md`
+  section 48).

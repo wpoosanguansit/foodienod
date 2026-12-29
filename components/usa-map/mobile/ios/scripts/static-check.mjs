@@ -95,16 +95,18 @@ const requiredFiles = {
     "public static func makePostId",
     "public static func sampleBoardPosts",
     "public static func nearestSampleBoard",
+    "public static func recentMessageBadge",
+    "boardPinClusterRadius",
     "Option<StateRegion>",
     "Option<Place>",
   ],
   "Sources/FoodienodUsaMapCore/UsaBoardJSON.swift": ["public enum UsaBoardJSON", "cleanPost", "boardState(from"],
   "Sources/FoodienodUsaMapCore/UsaZk.swift": ["PBKDF2-SHA256", "CCKeyDerivationPBKDF", "AES.GCM.seal", "AES.GCM.open", "public static func prepareKey", "public static func encryptBytes", "public static func decryptBytes"],
   "Sources/FoodienodUsaMapCore/UsaRelay.swift": ["public protocol FreenetTransport", "RelayFreenetTransport", "fetchBoard", "api/usa/media", "publishPost", "uploadMedia"],
-  "Sources/FoodienodUsaMapUI/UsaMapController.swift": ["public final class UsaMapController", "CLLocationManagerDelegate", "requestCurrentLocation", "setLocation", "onMapTap", "publish()", "openPost", "UsaZk.prepareKey", "UsaZk.openPayload", "selectSampleBoard", "sampleGuide"],
-  "Sources/FoodienodUsaMapUI/UsaMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "didFinishLoading", "dismantleUIView", "usa-places", "usa-user", "usa-board", "usa-sample-boards", "usa-sample-view"],
-  "Sources/FoodienodUsaMapUI/UsaMapView.swift": ["public struct FoodienodUsaMapScreen", "public struct FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "UsaMediaPicker", "Open sealed post", "How to add a simple post to this board", "Show board"],
-  "Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift": ["final class UsaMapCoreTests", "testDefaultViewIsLocationOrUsaFallback", "testDrillLevelsFollowZoomThresholds", "testDistanceAndBoardRadiusHoldAtTheBoundary", "testSealedPostFromWebOpensOnIOSAndBack", "testZeroKnowledgeSealsPostAndMediaAndOpensOnlyWithPassphrase", "testSampleBoardsAreSeededAtTheirCell"],
+  "Sources/FoodienodUsaMapUI/UsaMapController.swift": ["public final class UsaMapController", "CLLocationManagerDelegate", "requestCurrentLocation", "setLocation", "onMapTap", "func publish(", "openPost", "UsaZk.prepareKey", "UsaZk.openPayload", "selectSampleBoard", "sampleGuide", "quickPost", "openOwnBoard", "panelRequest"],
+  "Sources/FoodienodUsaMapUI/UsaMapRepresentable.swift": ["MLNMapView", "MLNShapeSource", "MLNCircleStyleLayer", "MLNSymbolStyleLayer", "didFinishLoading", "dismantleUIView", "usa-places", "usa-user", "usa-board-pins", "usa-board-clusters-layer", "boardPinImage", "usa-sample-view"],
+  "Sources/FoodienodUsaMapUI/UsaMapView.swift": ["public struct FoodienodUsaMapScreen", "public struct FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "UsaMediaPicker", "Open sealed post", "How to add a simple post to this board", "Show board", "Leave a message on this board", "More options: photo, video, or sealed post"],
+  "Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift": ["final class UsaMapCoreTests", "testDefaultViewIsLocationOrUsaFallback", "testDrillLevelsFollowZoomThresholds", "testDistanceAndBoardRadiusHoldAtTheBoundary", "testSealedPostFromWebOpensOnIOSAndBack", "testZeroKnowledgeSealsPostAndMediaAndOpensOnlyWithPassphrase", "testSampleBoardsAreSeededAtTheirCell", "testBoardPinsShowRecentMessageCountsAndClusterWhenClose"],
 };
 for (const [rel, tokens] of Object.entries(requiredFiles)) {
   const file = join(root, rel);

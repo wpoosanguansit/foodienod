@@ -15,6 +15,7 @@ import {
   isValidBoardId,
   postKindForMime,
   sampleBoardById,
+  sampleBoards,
   validatePost,
 } from "../components/usa-map/web/rules.ts";
 import {
@@ -348,6 +349,10 @@ function refreshUsaBoard(state) {
   state.usa.posts = state.usa.boardId ? usaStore.getBoard(state.usa.boardId).posts : [];
   const viewed = state.usa.viewBoard ? sampleBoardById(state.usa.viewBoard) : null;
   state.usa.viewedPosts = viewed ? usaStore.getBoard(viewed.boardId).posts : [];
+  // Recent-message counts for the sample-board pins on the map.
+  state.usa.sampleCounts = Object.fromEntries(
+    sampleBoards.map((board) => [board.id, usaStore.getBoard(board.boardId).posts.length]),
+  );
 }
 
 async function readRawBody(req, limit) {

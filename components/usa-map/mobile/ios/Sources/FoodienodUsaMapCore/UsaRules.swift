@@ -361,6 +361,21 @@ public enum UsaRules {
         !isSealedPost(post) || hasKey
     }
 
+    /// Board pins closer than this many pixels cluster at low zoom.
+    public static let boardPinClusterRadius = 56
+
+    /// Pins stop clustering at this zoom and show one message-board pin each.
+    public static let boardPinClusterMaxZoom = 13
+
+    /// Highest number shown in the recent-message badge before it becomes 99+.
+    public static let recentMessageBadgeCap = 99
+
+    /// Text for the recent-message badge on a board pin. The board keeps the newest
+    /// posts (at most 200), so its post count is the number of recent messages.
+    public static func recentMessageBadge(_ count: Int, cap: Int = recentMessageBadgeCap) -> String {
+        count > cap ? "\(cap)+" : String(max(0, count))
+    }
+
     private static let idAlphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
 
     public static func makePostId(_ seed: Int64) -> String {

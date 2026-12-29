@@ -133,6 +133,7 @@ export function createUsaState() {
     postError: "",
     viewBoard: "",
     viewedPosts: [],
+    sampleCounts: {},
   };
 }
 

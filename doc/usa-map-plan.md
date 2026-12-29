@@ -60,6 +60,7 @@ Web wiring: `#usa` tab in the Foodienod app (`server/render.js`,
 | 7 | iOS Bow core, tests, MapLibre SwiftUI UI | pi10 | `components/usa-map/mobile/ios/` | Done |
 | 8 | Integration guide, records, board rows, final push | Mac + pi03 | `components/usa-map/README.md`, `doc/*`, CSV | Done (live Freenet node bridge remains; see README section 7) |
 | 9 | Full-screen map, floating board panel, six sample boards, posting guide on web, Android, and iOS (P-068) | Mac | `shared/boards.json`, `web/map-view.ts`, `server/render.js`, `src/client/main.js`, `assets/usa-map.css`, Android `UsaMap*.kt`, iOS `UsaMap*.swift` | Done |
+| 10 | Full-viewport map, message-board pins with recent-message count badges, clustering, panel on pin tap, and quick Leave a message box on web, Android, and iOS (P-069) | Mac | `web/rules.ts`, `web/map-view.ts`, `server/render.js`, `src/client/main.js`, `assets/usa-map.css`, Android `UsaMap*.kt`, iOS `UsaMap*.swift` | Done |
 
 ## Work distribution to online Pi boards
 

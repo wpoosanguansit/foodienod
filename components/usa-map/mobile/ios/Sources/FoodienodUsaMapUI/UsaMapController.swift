@@ -36,6 +36,10 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
     @Published public private(set) var boardCenter: LatLng?
     @Published public private(set) var posts: [BoardPost] = []
     @Published public var notice = "Showing the USA. Allow location to post to the board where you are."
+    /// Counter bumped when a board should pop open in the panel.
+    @Published public private(set) var panelRequest = 0
+    /// One-line message for the quick Leave a message box.
+    @Published public var quickText = ""
     @Published public var query = ""
     @Published public private(set) var results: [PlaceSearchResult] = []
     @Published public private(set) var chosen: PlaceSearchResult?
@@ -124,7 +128,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         return "1. Your location must be inside this board’s cell: within \(radius) m of \(center.lat), \(center.lng). \(here)\n"
             + "2. Move your test location. iOS Simulator: xcrun simctl location booted set \(center.lat),\(center.lng). Android emulator: adb emu geo fix \(center.lng) \(center.lat). In a browser: DevTools → Sensors → Location → Other.\n"
             + "3. Tap “Use my location”. This board becomes your location board.\n"
-            + "4. Choose Note, write one short sentence (up to \(contract.board.maxTextLength) characters), keep Public, and tap “Post to my board”."
+            + "4. Type a short message in the Leave a message box and tap “Send” (up to \(contract.board.maxTextLength) characters). Tap “More options” for a snapshot, video, or sealed post."
     }
 
     public var breadcrumb: String {
@@ -249,6 +253,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         let region = optionalOf(UsaRules.stateByCode(board.state, states: data.states))
         drill = DrillState(level: .address, stateCode: board.state, stateName: region?.name ?? "", city: board.city, address: board.address)
         notice = "Sample board: \(board.name)."
+        panelRequest += 1
         moveCamera(lng: board.center.lng, lat: board.center.lat, zoom: contract.view.locationZoom)
         let seeds = UsaRules.sampleBoardPosts(board)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -266,6 +271,16 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
                 }
             }
         }
+    }
+
+    /// Opens the user's location board in the panel (tapping its map pin).
+    public func openOwnBoard() {
+        viewedBoard = nil
+        viewedPosts = []
+        results = []
+        status = ""
+        notice = boardId.isEmpty ? "Showing the USA." : "Your location board."
+        panelRequest += 1
     }
 
     /// Closes the sample board panel and returns to the location board.
@@ -406,7 +421,22 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         status = ""
     }
 
-    public func publish() {
+    /// Fast path: leave one public note with the quick Leave a message box.
+    public func quickPost() {
+        guard !posting else { return }
+        let text = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            status = "Write a short message first."
+            return
+        }
+        draftKind = .note
+        draftVisibility = .public
+        draftMedia = nil
+        draftText = text
+        publish(quick: true)
+    }
+
+    public func publish(quick: Bool = false) {
         guard !posting else { return }
         guard let user = userLocation, let center = boardCenter,
               UsaRules.canPostToBoard(user: user, boardCenter: center, radiusMeters: contract.board.radiusMeters) else {
@@ -475,9 +505,10 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
                 } else if let state = self.valueOf(published) {
                     self.posts = UsaRules.postsForBoard(state.posts, boardId: targetBoard)
                     self.draftText = ""
+                    if quick { self.quickText = "" }
                     self.draftMedia = nil
                     self.draftPassphrase = ""
-                    self.status = "Post added to your board."
+                    self.status = quick ? "Message added to your board." : "Post added to your board."
                 }
             }
         }

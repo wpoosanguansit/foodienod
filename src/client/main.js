@@ -274,6 +274,7 @@ function syncUsaControls() {
   } else {
     client.usaMap.setBoard(null);
   }
+  client.usaMap.setPins(data && Array.isArray(data.pins) ? data.pins : []);
   const viewed = readUsaViewBoardData();
   client.usaMap.setSampleBoard(viewed && viewed.boardId && viewed.center ? { boardId: viewed.boardId, center: viewed.center } : null);
 }
@@ -374,6 +375,35 @@ async function runUsaSearch() {
     address: first.label,
     stateCode: first.stateCode,
     city: first.city,
+  });
+}
+
+/** Fast path for leaving a message: one public note on the current-location board. */
+function submitUsaQuickPost() {
+  const status = document.getElementById("usa-quick-status");
+  const setStatus = (text) => {
+    if (status) status.textContent = text;
+  };
+  const text = (document.getElementById("usa-quick-note")?.value || "").trim();
+  const location = client.usaMap?.getUserLocation() ?? null;
+  if (!location) {
+    setStatus("Allow location first. You can post only to the board where you are.");
+    return;
+  }
+  const check = validatePost({ kind: "note", text, media: null });
+  if (!check.ok) {
+    setStatus(check.errors[0] || "Write a short message first.");
+    return;
+  }
+  setStatus("Sending…");
+  queueUsaRequest("/htmx/usa-post", {
+    kind: "note",
+    text,
+    visibility: "public",
+    lng: String(location.lng),
+    lat: String(location.lat),
+    payload: "",
+    media: "",
   });
 }
 
@@ -555,6 +585,9 @@ document.addEventListener(
     } else if (form.id === "usa-post-form") {
       event.preventDefault();
       submitUsaPost(form);
+    } else if (form.id === "usa-quick-form") {
+      event.preventDefault();
+      submitUsaQuickPost();
     }
   },
   true,
@@ -1154,7 +1187,11 @@ document.addEventListener("htmx:beforeSwap", (event) => {
 document.addEventListener("htmx:afterSwap", (event) => {
   const target = event.detail.target;
   if (target && target.id === "app") initView();
-  else if (target && target.id === "usa-controls") syncUsaControls();
+  else if (target && target.id === "usa-controls") {
+    syncUsaControls();
+    const panel = document.getElementById("usa-controls");
+    if (panel) panel.scrollTop = 0;
+  }
 });
 
 document.addEventListener("htmx:afterSettle", (event) => {

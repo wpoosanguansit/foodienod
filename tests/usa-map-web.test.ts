@@ -11,6 +11,8 @@ import contractJson from "../components/usa-map/shared/contract.json" with { typ
 import regionsJson from "../components/usa-map/shared/regions.json" with { type: "json" };
 import placesJson from "../components/usa-map/shared/places.json" with { type: "json" };
 import {
+  BOARD_PIN_CLUSTER_MAX_ZOOM,
+  BOARD_PIN_CLUSTER_RADIUS,
   appendPost,
   boardCenterFor,
   boardIdFor,
@@ -35,6 +37,7 @@ import {
   pickNewerPost,
   places,
   postsForBoard,
+  recentMessageBadge,
   sampleBoardById,
   sampleBoardPosts,
   sampleBoards,
@@ -413,6 +416,38 @@ test("sample boards are pinned at their cell, seeded in the relay, and open with
   assert.equal(back.includes('id="usa-view-board-data"'), false);
 });
 
+test("board pins show recent message counts and cluster when close", () => {
+  assert.equal(BOARD_PIN_CLUSTER_RADIUS, 56);
+  assert.equal(BOARD_PIN_CLUSTER_MAX_ZOOM, 13);
+  assert.equal(recentMessageBadge(0), "0");
+  assert.equal(recentMessageBadge(3), "3");
+  assert.equal(recentMessageBadge(99), "99");
+  assert.equal(recentMessageBadge(100), "99+");
+  assert.equal(recentMessageBadge(1234), "99+");
+  assert.equal(recentMessageBadge(-5), "0");
+
+  const state = createState();
+  applyUsaLocation(state, SF.lng, SF.lat);
+  const html = usaControlsHtml(state);
+  const data = JSON.parse(html.match(/id="usa-board-data">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(data.pins.length, 7);
+  const own = data.pins.find((pin: { id: string }) => pin.id === "own");
+  const samples = data.pins.filter((pin: { kind: string }) => pin.kind === "sample");
+  assert.equal(own.kind, "location");
+  assert.equal(own.boardId, state.usa.boardId);
+  assert.equal(own.count, state.usa.posts.length);
+  assert.equal(samples.length, 6);
+  for (const pin of samples) {
+    assert.equal(pin.count, sampleBoardPosts(sampleBoardById(pin.id)!).length);
+    assert.ok(pin.center.lng <= -60 && pin.center.lat >= 15);
+  }
+  assert.match(html, /id="usa-quick-form"/);
+  assert.match(html, /id="usa-quick-note"/);
+  assert.match(html, /Leave a message on this board/);
+  assert.match(html, /More options: snapshot, video, or sealed post/);
+  assert.match(html, /Send/);
+});
+
 test("USA state transitions pick the current-location board and drill breadcrumb", () => {
   const state = createState();
   assert.equal(applyUsaLocation(state, SF.lng, SF.lat), true);
@@ -457,6 +492,9 @@ test("USA htmx section, controls, and page shell render", () => {
   const app = renderApp(state, {});
   assert.match(app, /id="usa"/);
   assert.match(app, /id="usa-canvas"/);
+  assert.match(app, /class="usa-appbar"/);
+  assert.match(app, /class="usa-appbar-link is-active" href="#usa"/);
+  assert.match(app, /id="usa-quick-form"/);
   assert.match(app, /USA map/);
   const page = renderPage(state, {}, "assets/main.js");
   assert.match(page, /assets\/usa-map\.css/);

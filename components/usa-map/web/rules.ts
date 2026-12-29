@@ -612,6 +612,23 @@ export function cleanPost(raw: Record<string, unknown>): BoardPost | null {
 
 const ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 
+/** Board pins closer than this many pixels cluster at low zoom. */
+export const BOARD_PIN_CLUSTER_RADIUS = 56;
+/** Pins stop clustering at this zoom and show one message-board pin each. */
+export const BOARD_PIN_CLUSTER_MAX_ZOOM = 13;
+/** Highest number shown in the recent-message badge before it becomes 99+. */
+export const RECENT_MESSAGE_BADGE_CAP = 99;
+
+/**
+ * Text for the recent-message badge on a board pin. The board keeps the newest
+ * posts (at most 200), so its post count is the number of recent messages.
+ * Values above the cap show as "99+".
+ */
+export function recentMessageBadge(count: number, cap: number = RECENT_MESSAGE_BADGE_CAP): string {
+  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  return n > cap ? `${cap}+` : String(n);
+}
+
 export function makePostId(seed = 0): string {
   let out = "";
   let state = (Math.floor(Math.abs(seed)) + 0x9e3779b9) >>> 0;

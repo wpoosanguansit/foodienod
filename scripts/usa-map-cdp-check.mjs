@@ -118,6 +118,7 @@ try {
   await waitFor(`document.getElementById('usa-canvas')?.dataset.usaStart === "location"`, "start at user location");
   check(true, "default view starts at the user's current location");
   await waitFor(`document.getElementById('usa-canvas')?.dataset.usaBoard && document.getElementById('usa-controls')?.dataset.canPost === "true"`, "location board synced", 10000);
+  await waitFor(`(document.getElementById('usa-canvas')?.dataset.usaLocation || '').startsWith("-122.4194")`, "user location drawn", 8000);
   const first = await evaluate(`(() => {
     const c = document.getElementById('usa-canvas');
     const ctr = document.getElementById('usa-controls');
@@ -128,14 +129,23 @@ try {
   const sampleChips = await evaluate(`document.querySelectorAll('[data-usa-view-board]').length`);
   check(sampleChips === 6, "the panel lists the six sample boards");
   const fullscreen = await evaluate(`(() => {
+    const section = document.getElementById('usa').getBoundingClientRect();
     const shell = document.querySelector('.usa-shell').getBoundingClientRect();
     const canvas = document.getElementById('usa-canvas').getBoundingClientRect();
     const panel = document.getElementById('usa-controls').getBoundingClientRect();
     const pos = getComputedStyle(document.getElementById('usa-controls')).position;
-    return { shellW: shell.width, canvasW: canvas.width, canvasH: canvas.height, panelW: panel.width, overlay: pos === 'absolute' && panel.left > canvas.left && panel.top >= canvas.top && panel.right <= canvas.right + 1 };
+    const appbar = document.querySelector('.usa-appbar');
+    const header = document.querySelector('.site-header').getBoundingClientRect();
+    return { vw: window.innerWidth, vh: window.innerHeight, sectionTop: section.top, sectionLeft: section.left, sectionW: section.width, sectionH: section.height, canvasW: canvas.width, canvasH: canvas.height, overlay: pos === 'absolute' && panel.left > canvas.left && panel.top >= canvas.top && panel.right <= canvas.right + 1, appbar: appbar !== null, headerBehind: header.bottom > section.top };
   })()`);
-  check(fullscreen.canvasW >= fullscreen.shellW - 2 && fullscreen.canvasH > 500, `map fills the screen width and height (${Math.round(fullscreen.canvasW)}x${Math.round(fullscreen.canvasH)})`);
+  check(fullscreen.sectionTop === 0 && fullscreen.sectionLeft === 0 && Math.abs(fullscreen.sectionW - fullscreen.vw) <= 1 && Math.abs(fullscreen.sectionH - fullscreen.vh) <= 1, `USA map section covers the whole viewport (${fullscreen.vw}x${fullscreen.vh})`);
+  check(fullscreen.canvasW >= fullscreen.sectionW - 2 && fullscreen.canvasH >= fullscreen.sectionH - 2, `map fills the screen width and height (${Math.round(fullscreen.canvasW)}x${Math.round(fullscreen.canvasH)})`);
   check(fullscreen.overlay, "board panel floats over the map");
+  check(fullscreen.appbar, "a floating brand and tab bar sits over the map");
+  await waitFor(`document.getElementById('usa-canvas')?.dataset.usaBoardPins !== undefined`, "board pins drawn", 8000);
+  const pins = await evaluate(`(() => ({ count: document.getElementById('usa-canvas')?.dataset.usaBoardPins, counts: document.getElementById('usa-canvas')?.dataset.usaBoardPinCounts || '', err: document.getElementById('usa-canvas')?.dataset.usaError || '' }))()`);
+  check(pins.count === "7", `map has seven message-board pins (6 sample boards and your board): ${pins.count} ${pins.err}`);
+  check(pins.counts.includes("sb-tartine:3") && /own:\d+/.test(pins.counts), `pins carry recent-message counts (${pins.counts})`);
   check(/^b:-?\d+:-?\d+$/.test(first.board || ""), `board follows the current cell (${first.board})`);
   check(first.canPost === "true", "posting is enabled for the current-location board");
   check((first.loc || "").startsWith("-122.4194"), "user location was reported to the server");
@@ -176,12 +186,45 @@ try {
   check(samplePanel.viewData?.boardId === "b:-81617:25174", "sample board data reaches the map highlight");
   check(samplePanel.ring === "b:-81617:25174", "viewed sample board is highlighted on the map");
   check(samplePanel.board === first.board && samplePanel.canPost === "true", "opening a sample board keeps the posting board at the current location");
+  // Show the sample board on the map, go back to the location board, then click
+  // the message-board pin at the center of the map to open the sample panel.
   await evaluate(`document.querySelector('[data-usa-show-board="sb-tartine"]').click()`);
-  await sleep(900);
+  await sleep(1100);
   await evaluate(`document.querySelector('[data-usa-view-close]').click()`);
   await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === ""`, "back to my board", 8000);
   const closed = await evaluate(`(() => ({ title: document.getElementById('usa-board-title')?.textContent || '', form: document.getElementById('usa-post-form') !== null, viewData: document.getElementById('usa-view-board-data') !== null, ring: document.getElementById('usa-canvas')?.dataset.usaSampleBoard }))()`);
   check(closed.title.includes("Your location board") && closed.form && !closed.viewData && closed.ring === "", "back to my board clears the sample board panel and highlight");
+  const center = await evaluate(`(() => { const r = document.getElementById('usa-canvas').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: center.x, y: center.y, button: "left", clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: center.x, y: center.y, button: "left", clickCount: 1 });
+  await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === "sb-tartine"`, "sample board opens from the pin click", 8000);
+  console.log("ok - clicking a message-board pin opens its board in the floating panel");
+  await evaluate(`document.querySelector('[data-usa-view-close]').click()`);
+  await waitFor(`document.getElementById('usa-controls')?.dataset.viewBoard === ""`, "back to my board after pin click", 8000);
+
+  // Zoom out to the USA and back to the minimum zoom: close pins cluster.
+  await evaluate(`document.querySelector('[data-usa-reset]').click()`);
+  await sleep(1000);
+  await evaluate(`document.querySelector('[data-usa-zoom="out"]').click()`);
+  await sleep(400);
+  await evaluate(`document.querySelector('[data-usa-zoom="out"]').click()`);
+  await sleep(400);
+  await evaluate(`document.querySelector('[data-usa-zoom="out"]').click()`);
+  await waitFor(`Number(document.getElementById('usa-canvas')?.dataset.usaBoardClusters || 0) > 0`, "board pins cluster when zoomed out", 8000);
+  const clusters = await evaluate(`(() => ({ clusters: document.getElementById('usa-canvas')?.dataset.usaBoardClusters, pins: document.getElementById('usa-canvas')?.dataset.usaVisiblePins }))()`);
+  check(Number(clusters.clusters) > 0 && Number(clusters.pins) < 7, `close board pins cluster when zoomed out (${clusters.clusters} clusters, ${clusters.pins} single pins)`);
+  await evaluate(`document.querySelector('[data-usa-locate]').click()`);
+  await sleep(900);
+
+  // Leave a message with the quick box.
+  const quickText = `Quick note ${Date.now()}`;
+  await waitFor(`document.getElementById('usa-quick-form') !== null`, "quick message form");
+  await evaluate(`(() => {
+    document.getElementById('usa-quick-note').value = ${JSON.stringify(quickText)};
+    document.getElementById('usa-quick-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.getElementById('usa-posts')?.textContent.includes(${JSON.stringify(quickText)}) === true`, "quick post rendered", 8000);
+  console.log("ok - the quick Leave a message box posts a public note to the current-location board");
 
   // Post a public note to the current-location board.
   const publicText = `Public note ${Date.now()}`;

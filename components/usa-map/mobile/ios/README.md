@@ -16,9 +16,16 @@ public or sealed on the device with a passphrase (zero-knowledge).
 - **UI:** SwiftUI wrapper (`FoodienodUsaMapScreen` / `FoodienodUsaMapView`)
   around `MLNMapView`. The map fills the screen; a floating top bar holds the
   breadcrumb, search, and **Use my location**, zoom buttons sit at the right
-  edge, and a collapsible board panel floats at the bottom. Sample boards open
-  in that panel with their posts and a posting guide; **Sample boards** chips
-  switch between them, and **Back to my board** returns to the location board.
+  edge, and a collapsible board panel floats at the bottom. Boards draw as
+  message-board icon pins (teal for sample boards, amber for the location
+  board) with a red badge for the recent-message count; nearby pins cluster at
+  low zoom (`usa-board-pins` source, radius 56 px, max zoom 13, in
+  `UsaRules`). Tapping a pin opens that board in the panel, and tapping a
+  cluster zooms in. The panel shows the posts and has a quick **Leave a
+  message on this board…** box with **Send** (one public note to the
+  current-location board); **More options** opens the snapshot, video, and
+  sealed-post composer. Sample boards also open from the **Sample boards**
+  chips, and **Back to my board** returns to the location board.
 - **Boards and media:** The default `RelayFreenetTransport` talks to the
   Foodienod relay (`/api/usa/freenet/<boardId>`, `/api/usa/media`). The relay
   is the Freenet bridge; a direct Freenet transport can replace it through the
@@ -44,7 +51,7 @@ Sources/FoodienodUsaMapUI/                  (iOS only, guarded with #if os(iOS))
   UsaMapController.swift     location, drill, board, composer, sealed posts
   UsaMapRepresentable.swift  MLNMapView with pin, user, and board layers
   UsaMapView.swift           FoodienodUsaMapScreen / FoodienodUsaMapView
-Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   15 unit tests
+Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   16 unit tests
 scripts/static-check.mjs                     board-friendly static checks
 ```
 
@@ -152,3 +159,7 @@ of your current location; a sample board only opens in the panel.
   with `USA_SAMPLE_BOARD=sb-tartine`, the panel showed the Tartine Bakery
   sample board (`b:-81617:25174`, 3 posts) and its posting guide (see
   `doc/verification.md` section 47).
+  After P-069 the Simulator showed the amber message-board pin with badge 19
+  and the sample panel with the updated Leave a message guide (see
+  `doc/verification.md` section 48); pin taps and quick Send were not tapped
+  on iOS because the Simulator window app is not installed in this session.

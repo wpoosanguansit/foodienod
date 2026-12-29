@@ -6,6 +6,7 @@ import {
   haversineMeters,
   sampleBoards,
   sampleBoardById,
+  sampleBoardPosts,
 } from "../components/usa-map/web/rules.ts";
 import {
   AREAS,
@@ -831,7 +832,7 @@ function usaGuideHtml(board, u) {
           <li>Your location must be inside this board’s cell: within ${radius} m of ${center.lat}, ${center.lng}. ${esc(here)}</li>
           <li>Move your test location. In the browser, open DevTools → More tools → Sensors → Location → Other and enter latitude ${center.lat} and longitude ${center.lng}. On the Android emulator run <code>adb emu geo fix ${center.lng} ${center.lat}</code>. On the iOS Simulator run <code>xcrun simctl location booted set ${center.lat},${center.lng}</code>.</li>
           <li>Press <strong>Use my location</strong>. This board becomes your location board.</li>
-          <li>Choose <strong>Short note</strong>, write one short sentence (up to ${usaContract.board.maxTextLength} characters), keep <strong>Public</strong>, and press <strong>Post to my board</strong>.</li>
+          <li>Type a short message in the <strong>Leave a message</strong> box and press <strong>Send</strong>. Open <strong>More options</strong> for a snapshot, video, or sealed post.</li>
         </ol>
         <div class="usa-guide-actions">
           <button class="usa-btn" type="button" data-usa-show-board="${esc(board.id)}">Show on map</button>
@@ -870,10 +871,34 @@ function usaControlsHtml(m) {
       : "",
   ].join("");
   const postCards = posts.map(usaPostHtml).join("\n        ");
+  // Message-board pins for the map: one per sample board plus the user's board.
+  // The count is the number of recent messages the board keeps (newest first).
+  const sampleCounts = u.sampleCounts || {};
+  const pins = sampleBoards.map((item) => ({
+    id: item.id,
+    boardId: item.boardId,
+    kind: "sample",
+    name: item.name,
+    center: item.center,
+    count: Number.isFinite(Number(sampleCounts[item.id]))
+      ? Number(sampleCounts[item.id])
+      : sampleBoardPosts(item).length,
+  }));
+  if (u.boardId && hasLocation) {
+    pins.unshift({
+      id: "own",
+      boardId: u.boardId,
+      kind: "location",
+      name: "Your location board",
+      center: { lng: u.boardLng, lat: u.boardLat },
+      count: posts.length,
+    });
+  }
   const boardData = {
     boardId: u.boardId || "",
     center: hasLocation ? { lng: u.boardLng, lat: u.boardLat } : null,
     posts,
+    pins,
   };
   const viewData = viewed
     ? {
@@ -899,7 +924,15 @@ function usaControlsHtml(m) {
         : `<p class="usa-board-meta">Allow location to find the board where you are.</p>`}
       <p class="${cls("usa-board-rule", canPost ? "is-allowed" : "is-blocked")}" id="usa-board-rule">${esc(rule)}</p>
       ${u.postError ? `<p class="usa-post-error" id="usa-post-error" role="alert">${esc(u.postError)}</p>` : ""}
-      <p class="usa-board-hint">To add a simple post: stay inside the board cell, pick a type, write a short note, choose Public or Zero-knowledge, then press Post to my board. Teal sample boards on the map open in this panel and show the same steps.</p>
+      <form class="usa-quick" id="usa-quick-form">
+        <label class="sr-only" for="usa-quick-note">Leave a message on this board</label>
+        <textarea id="usa-quick-note" name="text" rows="1" maxlength="${usaContract.board.maxTextLength}" placeholder="Leave a message on this board…"></textarea>
+        <button class="usa-btn usa-btn--primary" type="submit" id="usa-quick-submit"${canPost ? "" : " disabled"}>Send</button>
+      </form>
+      <p class="usa-post-status" id="usa-quick-status" role="status"></p>
+      <p class="usa-board-hint">Write a short public message and press Send. Open More options for a snapshot, video, or a sealed post. Tap a message-board pin on the map to open that board here.</p>
+      <details class="usa-more">
+        <summary>More options: snapshot, video, or sealed post</summary>
       <form class="usa-post-form" id="usa-post-form">
         <label class="usa-field" for="usa-kind"><span>Post type</span>
           <select id="usa-kind" name="kind">
@@ -927,6 +960,7 @@ function usaControlsHtml(m) {
         <p class="usa-post-status" id="usa-post-status" role="status"></p>
         <button class="usa-btn usa-btn--primary" type="submit" id="usa-post-submit"${canPost ? "" : " disabled"}>Post to my board</button>
       </form>
+      </details>
       <h4 class="usa-posts-title">Posts on this board</h4>
       <div class="usa-posts" id="usa-posts">${postCards || `<p class="usa-posts-empty">No posts on this board yet.</p>`}</div>
     </section>`;
@@ -950,11 +984,24 @@ function usaControlsHtml(m) {
   </aside>`;
 }
 
+/** Compact floating bar over the full-screen map: brand and the app tabs. */
+function usaAppbar() {
+  const tabs = SECTION_TABS.map((tab) => {
+    const current = tab.id === "usa";
+    return `<a class="${cls("usa-appbar-link", current && "is-active")}" href="#${tab.id}"${current ? ' aria-current="page"' : ""}>${tab.label}</a>`;
+  }).join("");
+  return `<nav class="usa-appbar" aria-label="Foodienod sections">
+    <a class="usa-appbar-brand" href="#studio" aria-label="Foodienod home"><span class="brand-mark" aria-hidden="true">F</span><span class="brand-word">Foodienod</span></a>
+    <div class="usa-appbar-links">${tabs}</div>
+  </nav>`;
+}
+
 function usaSection(m) {
   return `<section class="section usa-section section-panel" id="usa" role="tabpanel" aria-labelledby="tab-usa" data-section-panel hidden>
   <h2 class="sr-only">USA map and location boards</h2>
   <div class="usa-shell">
-    <div class="usa-canvas" id="usa-canvas" role="application" aria-label="Interactive map of the USA with restaurants and location boards"></div>
+    <div class="usa-canvas" id="usa-canvas" role="application" aria-label="Interactive map of the USA with restaurants and message boards"></div>
+    ${usaAppbar()}
     ${usaControlsHtml(m)}
   </div>
 </section>`;

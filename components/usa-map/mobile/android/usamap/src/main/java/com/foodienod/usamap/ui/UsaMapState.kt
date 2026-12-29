@@ -61,6 +61,11 @@ class UsaMapState(
     var posts by mutableStateOf<List<BoardPost>>(emptyList())
         private set
     var notice by mutableStateOf("Showing the USA. Allow location to post to the board where you are.")
+    /** Counter bumped when a board should pop open in the panel. */
+    var panelRequest by mutableStateOf(0)
+        private set
+    /** One-line message for the quick Leave a message box. */
+    var quickText by mutableStateOf("")
     var query by mutableStateOf("")
     var results by mutableStateOf<List<PlaceSearchResult>>(emptyList())
         private set
@@ -127,7 +132,7 @@ class UsaMapState(
             return "1. Your location must be inside this board’s cell: within $radius m of ${center.lat}, ${center.lng}. $here\n" +
                 "2. Move your test location. Android emulator: adb emu geo fix ${center.lng} ${center.lat}. iOS Simulator: xcrun simctl location booted set ${center.lat},${center.lng}. In a browser: DevTools → Sensors → Location → Other.\n" +
                 "3. Tap “Use my location”. This board becomes your location board.\n" +
-                "4. Choose Note, write one short sentence (up to ${contract.board.maxTextLength} characters), keep Public, and tap “Post to my board”."
+                "4. Type a short message in the Leave a message box and tap “Send” (up to ${contract.board.maxTextLength} characters). Tap “More options” for a snapshot, video, or sealed post."
         }
 
     val breadcrumb: String
@@ -204,6 +209,7 @@ class UsaMapState(
         val region = UsaRules.stateByCode(board.state, data.states)
         drill = DrillState(DrillLevel.ADDRESS, board.state, region?.name ?: "", board.city, board.address)
         notice = "Sample board: ${board.name}."
+        panelRequest += 1
         moveCamera(board.center.lng, board.center.lat, contract.view.locationZoom)
         scope.launch {
             val fetched = withContext(Dispatchers.IO) { transport.fetchBoard(board.boardId) }
@@ -211,6 +217,16 @@ class UsaMapState(
             val posts = fetched.fold({ seeded }, { boardState -> UsaRules.mergePosts(seeded, boardState.posts, contract) })
             if (viewedBoard?.id == board.id) viewedPosts = UsaRules.postsForBoard(posts, board.boardId)
         }
+    }
+
+    /** Opens the user's location board in the panel (tapping its map pin). */
+    fun openOwnBoard() {
+        viewedBoard = null
+        viewedPosts = emptyList()
+        results = emptyList()
+        status = ""
+        notice = if (boardId.isNotEmpty()) "Your location board." else "Showing the USA."
+        panelRequest += 1
     }
 
     /** Closes the sample board panel and returns to the location board. */
@@ -324,8 +340,23 @@ class UsaMapState(
         status = ""
     }
 
+    /** Fast path: leave one public note with the quick Leave a message box. */
+    fun quickPost() {
+        if (posting) return
+        val text = quickText.trim()
+        if (text.isEmpty()) {
+            status = "Write a short message first."
+            return
+        }
+        draftKind = PostKind.NOTE
+        draftVisibility = PostVisibility.PUBLIC
+        draftMedia = null
+        draftText = text
+        publish(quick = true)
+    }
+
     /** Post to the board of the user's current location (public or sealed). */
-    fun publish() {
+    fun publish(quick: Boolean = false) {
         if (posting) return
         val user = userLocation
         val center = boardCenter
@@ -383,9 +414,10 @@ class UsaMapState(
                         { state ->
                             posts = UsaRules.postsForBoard(state.posts, targetBoard)
                             draftText = ""
+                            if (quick) quickText = ""
                             draftMedia = null
                             draftPassphrase = ""
-                            status = "Post added to your board."
+                            status = if (quick) "Message added to your board." else "Post added to your board."
                         },
                     )
                 },

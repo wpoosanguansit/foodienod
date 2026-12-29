@@ -1,16 +1,93 @@
 /* USA map and location boards (components/usa-map/web) */
 
-/* Full-screen map with the board panel floating over it. */
+/* Full-screen map (covers the whole viewport) with the board panel floating over it. */
 #usa.section {
   padding: 0;
 }
 
+#usa.section:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background: #eef1f4;
+}
+
 .usa-shell {
   position: relative;
-  height: calc(100dvh - 124px);
-  min-height: 480px;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   background: #eef1f4;
+}
+
+/* Floating brand and tab bar over the map (top-left). */
+.usa-appbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 430px);
+  padding: 6px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 222, 211, 0.9);
+  background: rgba(255, 253, 248, 0.95);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 28px -18px rgba(31, 42, 68, 0.45);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.usa-appbar::-webkit-scrollbar {
+  display: none;
+}
+
+.usa-appbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-weight: 700;
+  color: #1f2a44;
+  text-decoration: none;
+}
+
+.usa-appbar-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.usa-appbar-link {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #47506a;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.usa-appbar-link:hover {
+  background: #f1ece0;
+}
+
+.usa-appbar-link.is-active {
+  background: #1f2a44;
+  color: #ffffff;
+}
+
+.usa-canvas .maplibregl-ctrl-top-left {
+  top: 58px;
 }
 
 .usa-canvas {
@@ -35,6 +112,52 @@
 
 .usa-canvas .maplibregl-ctrl-attrib {
   font-size: 11px;
+}
+
+/* Easy "Leave a message" box in the board panel. */
+.usa-quick {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.usa-quick textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 120px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #d9d2c2;
+  background: #ffffff;
+  font: inherit;
+  font-size: 0.9rem;
+  color: #1f2a44;
+}
+
+.usa-quick textarea:focus {
+  outline: 2px solid #0d9488;
+  outline-offset: 1px;
+}
+
+.usa-more {
+  margin-top: 8px;
+  font-size: 0.84rem;
+}
+
+.usa-more summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #47506a;
+}
+
+.usa-more[open] summary {
+  margin-bottom: 6px;
+}
+
+.usa-more .usa-post-form {
+  margin-top: 0;
 }
 
 .usa-controls {
@@ -516,8 +639,14 @@ button.usa-crumb {
 
 @media (max-width: 900px) {
   .usa-shell {
-    height: calc(100dvh - 108px);
-    min-height: 360px;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .usa-appbar {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    max-width: none;
   }
   .usa-canvas {
     border-radius: 0;

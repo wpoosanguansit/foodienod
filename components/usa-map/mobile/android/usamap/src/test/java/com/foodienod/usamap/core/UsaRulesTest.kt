@@ -74,6 +74,18 @@ class UsaRulesTest {
     }
 
     @Test
+    fun boardPinsShowRecentMessageCountsAndClusterWhenClose() {
+        assertEquals(56, UsaRules.BOARD_PIN_CLUSTER_RADIUS)
+        assertEquals(13, UsaRules.BOARD_PIN_CLUSTER_MAX_ZOOM)
+        assertEquals("0", UsaRules.recentMessageBadge(0))
+        assertEquals("3", UsaRules.recentMessageBadge(3))
+        assertEquals("99", UsaRules.recentMessageBadge(99))
+        assertEquals("99+", UsaRules.recentMessageBadge(100))
+        assertEquals("99+", UsaRules.recentMessageBadge(1234))
+        assertEquals("99+", UsaRules.recentMessageBadge(150))
+    }
+
+    @Test
     fun defaultViewIsLocationOrUsaFallback() {
         val data = loadData()
         val located = UsaRules.initialView(sf, data.contract)

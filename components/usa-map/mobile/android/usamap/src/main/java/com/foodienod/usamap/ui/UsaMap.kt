@@ -3,7 +3,14 @@ package com.foodienod.usamap.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -52,9 +59,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.foodienod.usamap.core.BoardPost
 import com.foodienod.usamap.core.FreenetTransport
+import com.foodienod.usamap.core.LatLng
 import com.foodienod.usamap.core.PostKind
 import com.foodienod.usamap.core.PostVisibility
 import com.foodienod.usamap.core.RelayFreenetTransport
+import com.foodienod.usamap.core.SampleBoard
 import com.foodienod.usamap.core.UsaData
 import com.foodienod.usamap.core.UsaRules
 import org.json.JSONArray
@@ -64,20 +73,23 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng as MapLibreLatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 
 private const val PLACES_SOURCE_ID = "usa-places"
 private const val USER_SOURCE_ID = "usa-user"
-private const val BOARD_SOURCE_ID = "usa-board"
-private const val SAMPLE_SOURCE_ID = "usa-sample-boards"
+private const val BOARD_PINS_SOURCE_ID = "usa-board-pins"
 private const val SAMPLE_VIEW_SOURCE_ID = "usa-sample-view"
 private const val PLACES_COLOR = "#c2410c"
 private const val USER_COLOR = "#2563eb"
-private const val BOARD_COLOR = "#16a34a"
 private const val SAMPLE_COLOR = "#0d9488"
+private const val LOCATION_PIN_COLOR = "#f59e0b"
+private const val PIN_ICON_PREFIX = "usa-board-pin-"
 
 private object UsaMapLibreInitializer {
     private var initialized = false
@@ -116,17 +128,111 @@ private fun placesGeoJson(data: UsaData): String {
     return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
 }
 
-private fun sampleBoardsGeoJson(data: UsaData): String {
+private fun boardPinIconId(kind: String, count: Int): String =
+    PIN_ICON_PREFIX + kind + "-" + UsaRules.recentMessageBadge(count)
+
+/** Draws the message-board pin icon with the recent-message badge, like the web canvas. */
+private fun boardPinBitmap(kind: String, count: Int): Bitmap {
+    val size = 108
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val fillColor = if (kind == "location") 0xFFF59E0B.toInt() else 0xFF0D9488.toInt()
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+        strokeJoin = Paint.Join.ROUND
+    }
+    val body = RectF(8f, 10f, 96f, 72f)
+    canvas.drawRoundRect(body, 16f, 16f, fill)
+    canvas.drawRoundRect(body, 16f, 16f, stroke)
+    val tail = Path().apply {
+        moveTo(26f, 70f)
+        lineTo(24f, 102f)
+        lineTo(52f, 72f)
+        close()
+    }
+    canvas.drawPath(tail, fill)
+    canvas.drawPath(tail, stroke)
+    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        strokeWidth = 6f
+        strokeCap = Paint.Cap.ROUND
+    }
+    for (y in listOf(24f, 38f, 52f)) canvas.drawLine(26f, y, 78f, y, line)
+    val badge = UsaRules.recentMessageBadge(count)
+    if (badge != "0") {
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val width = if (badge.length == 1) 44f else 28f + badge.length * 15f
+        val cx = size - width / 2f - 2f
+        val cy = 22f
+        val badgeRect = RectF(cx - width / 2f, cy - 22f, cx + width / 2f, cy + 22f)
+        canvas.drawRoundRect(badgeRect, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFDC2626.toInt() })
+        canvas.drawRoundRect(
+            badgeRect,
+            22f,
+            22f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFFFFF.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = 4f
+            },
+        )
+        val metrics = text.fontMetrics
+        canvas.drawText(badge, cx, cy - (metrics.ascent + metrics.descent) / 2f, text)
+    }
+    return bitmap
+}
+
+/**
+ * Features for the message-board pins (six sample boards and the user's board).
+ * The count is the number of recent messages on that board. Also returns the
+ * icon names that must exist in the style before the data is set.
+ */
+private fun boardPinFeatures(
+    data: UsaData,
+    boardId: String,
+    boardCenter: LatLng?,
+    boardCount: Int,
+    viewedBoard: SampleBoard?,
+    viewedCount: Int,
+): Pair<String, Set<String>> {
     val features = JSONArray()
-    for (board in data.sampleBoards) {
+    val icons = mutableSetOf<String>()
+    fun add(id: String, idForBoard: String, kind: String, name: String, lng: Double, lat: Double, count: Int) {
+        val icon = boardPinIconId(kind, count)
+        icons.add(icon)
         features.put(
             JSONObject()
                 .put("type", "Feature")
-                .put("properties", JSONObject().put("id", board.id).put("name", board.name).put("kind", "sample-board"))
-                .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(board.center.lng).put(board.center.lat))),
+                .put(
+                    "properties",
+                    JSONObject()
+                        .put("id", id)
+                        .put("boardId", idForBoard)
+                        .put("kind", kind)
+                        .put("name", name)
+                        .put("count", count)
+                        .put("icon", icon),
+                )
+                .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(lng).put(lat))),
         )
     }
-    return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    for (board in data.sampleBoards) {
+        val count = if (viewedBoard?.id == board.id && viewedCount > 0) viewedCount else UsaRules.sampleBoardPosts(board).size
+        add(board.id, board.boardId, "sample", board.name, board.center.lng, board.center.lat, count)
+    }
+    if (boardCenter != null && boardId.isNotEmpty()) {
+        add("own", boardId, "location", "Your location board", boardCenter.lng, boardCenter.lat, boardCount)
+    }
+    val json = JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    return json to icons
 }
 
 private fun pointGeoJson(lng: Double?, lat: Double?, kind: String): String {
@@ -147,16 +253,6 @@ private fun pointGeoJson(lng: Double?, lat: Double?, kind: String): String {
 
 private fun addUsaLayers(style: Style, data: UsaData) {
     val empty = FeatureCollection.fromJson("{\"type\":\"FeatureCollection\",\"features\":[]}")
-    // Sample boards draw as a teal halo under each orange restaurant pin.
-    style.addSource(GeoJsonSource(SAMPLE_SOURCE_ID, FeatureCollection.fromJson(sampleBoardsGeoJson(data))))
-    val sampleLayer = CircleLayer("usa-sample-boards-layer", SAMPLE_SOURCE_ID)
-        .withProperties(
-            PropertyFactory.circleRadius(16f),
-            PropertyFactory.circleColor(SAMPLE_COLOR),
-            PropertyFactory.circleStrokeWidth(2f),
-            PropertyFactory.circleStrokeColor("#ffffff"),
-        )
-    style.addLayer(sampleLayer)
     style.addSource(GeoJsonSource(PLACES_SOURCE_ID, FeatureCollection.fromJson(placesGeoJson(data))))
     val placesLayer = CircleLayer("usa-places-layer", PLACES_SOURCE_ID)
         .withProperties(
@@ -167,6 +263,43 @@ private fun addUsaLayers(style: Style, data: UsaData) {
         )
     style.addLayer(placesLayer)
 
+    // Message-board pins for sample boards and the user's board, clustered when
+    // close together at low zoom. Each pin shows its recent-message count.
+    val pinsOptions = GeoJsonOptions()
+        .withCluster(true)
+        .withClusterRadius(UsaRules.BOARD_PIN_CLUSTER_RADIUS)
+        .withClusterMaxZoom(UsaRules.BOARD_PIN_CLUSTER_MAX_ZOOM)
+    style.addSource(GeoJsonSource(BOARD_PINS_SOURCE_ID, empty, pinsOptions))
+    val clusterLayer = CircleLayer("usa-board-clusters-layer", BOARD_PINS_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.circleRadius(22f),
+            PropertyFactory.circleColor("#0f766e"),
+            PropertyFactory.circleOpacity(0.95f),
+            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleStrokeColor("#ffffff"),
+        )
+        .withFilter(Expression.has("point_count"))
+    style.addLayer(clusterLayer)
+    val clusterText = SymbolLayer("usa-board-clusters-text", BOARD_PINS_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.textField(Expression.get("point_count_abbreviated")),
+            PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+            PropertyFactory.textSize(13f),
+            PropertyFactory.textColor("#ffffff"),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.textIgnorePlacement(true),
+        )
+        .withFilter(Expression.has("point_count"))
+    style.addLayer(clusterText)
+    val pinsLayer = SymbolLayer("usa-board-pins-layer", BOARD_PINS_SOURCE_ID)
+        .withProperties(
+            PropertyFactory.iconImage(Expression.get("icon")),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        )
+        .withFilter(Expression.not(Expression.has("point_count")))
+    style.addLayer(pinsLayer)
+
     style.addSource(GeoJsonSource(USER_SOURCE_ID, empty))
     val userLayer = CircleLayer("usa-user-layer", USER_SOURCE_ID)
         .withProperties(
@@ -176,16 +309,6 @@ private fun addUsaLayers(style: Style, data: UsaData) {
             PropertyFactory.circleStrokeColor("#ffffff"),
         )
     style.addLayer(userLayer)
-
-    style.addSource(GeoJsonSource(BOARD_SOURCE_ID, empty))
-    val boardLayer = CircleLayer("usa-board-layer", BOARD_SOURCE_ID)
-        .withProperties(
-            PropertyFactory.circleRadius(13f),
-            PropertyFactory.circleColor(BOARD_COLOR),
-            PropertyFactory.circleStrokeWidth(2f),
-            PropertyFactory.circleStrokeColor("#ffffff"),
-        )
-    style.addLayer(boardLayer)
 
     style.addSource(GeoJsonSource(SAMPLE_VIEW_SOURCE_ID, empty))
     val sampleViewLayer = CircleLayer("usa-sample-view-layer", SAMPLE_VIEW_SOURCE_ID)
@@ -222,6 +345,8 @@ fun FoodienodUsaMap(
     }
     var map by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
+    val pinImages = remember { mutableSetOf<String>() }
+    var showMore by remember { mutableStateOf(false) }
 
     val locationManager = remember {
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -348,6 +473,30 @@ fun FoodienodUsaMap(
                 CameraUpdateFactory.newLatLngZoom(MapLibreLatLng(view.centerLat, view.centerLng), view.zoom),
             )
             instance.addOnMapClickListener { point ->
+                val screen = instance.projection.toScreenLocation(point)
+                val hits = instance.queryRenderedFeatures(
+                    PointF(screen.x, screen.y),
+                    "usa-board-clusters-layer",
+                    "usa-board-clusters-text",
+                    "usa-board-pins-layer",
+                )
+                val cluster = hits.firstOrNull { it.hasProperty("point_count") }
+                if (cluster != null) {
+                    val zoom = instance.cameraPosition.zoom
+                    instance.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(point, UsaRules.clampZoom(zoom + 2.0, data.contract)),
+                        300,
+                    )
+                    return@addOnMapClickListener true
+                }
+                val pin = hits.firstOrNull { it.hasProperty("kind") && it.hasProperty("id") }
+                if (pin != null) {
+                    when (pin.getStringProperty("kind")) {
+                        "sample" -> state.selectSampleBoard(pin.getStringProperty("id") ?: "")
+                        "location" -> state.openOwnBoard()
+                    }
+                    return@addOnMapClickListener true
+                }
                 state.onMapTap(point.longitude, point.latitude)
                 true
             }
@@ -418,15 +567,23 @@ fun FoodienodUsaMap(
         }
     }
 
-    // Draw the user marker and the current board cell marker.
-    LaunchedEffect(style, state.userLocation, state.boardCenter, state.viewedBoard?.id) {
+    // Draw the user marker, the message-board pins, and the viewed-board highlight.
+    LaunchedEffect(style, state.userLocation, state.boardId, state.boardCenter, state.posts.size, state.viewedBoard?.id, state.viewedPosts.size) {
         val loaded = style ?: return@LaunchedEffect
         val user = state.userLocation
         loaded.getSourceAs<GeoJsonSource>(USER_SOURCE_ID)
             ?.setGeoJson(FeatureCollection.fromJson(pointGeoJson(user?.lng, user?.lat, "user")))
-        val center = state.boardCenter
-        loaded.getSourceAs<GeoJsonSource>(BOARD_SOURCE_ID)
-            ?.setGeoJson(FeatureCollection.fromJson(pointGeoJson(center?.lng, center?.lat, "board")))
+        val pins = boardPinFeatures(data, state.boardId, state.boardCenter, state.posts.size, state.viewedBoard, state.viewedPosts.size)
+        for (icon in pins.second) {
+            if (pinImages.add(icon)) {
+                val kind = if (icon.startsWith(PIN_ICON_PREFIX + "location-")) "location" else "sample"
+                val badge = icon.substringAfterLast("-")
+                val count = if (badge == "99+") 100 else (badge.toIntOrNull() ?: 0)
+                loaded.addImage(icon, boardPinBitmap(kind, count))
+            }
+        }
+        loaded.getSourceAs<GeoJsonSource>(BOARD_PINS_SOURCE_ID)
+            ?.setGeoJson(FeatureCollection.fromJson(pins.first))
         val viewed = state.viewedSample?.center
         loaded.getSourceAs<GeoJsonSource>(SAMPLE_VIEW_SOURCE_ID)
             ?.setGeoJson(FeatureCollection.fromJson(pointGeoJson(viewed?.lng, viewed?.lat, "sample-view")))
@@ -442,8 +599,8 @@ fun FoodienodUsaMap(
     }
 
     var panelOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(state.viewedBoard?.id) {
-        if (state.viewedBoard != null) panelOpen = true
+    LaunchedEffect(state.panelRequest) {
+        if (state.panelRequest > 0) panelOpen = true
     }
 
     // Full-screen map; the top bar and the board panel float over it.
@@ -534,7 +691,7 @@ fun FoodienodUsaMap(
                 Button(onClick = { panelOpen = !panelOpen }) { Text(if (panelOpen) "Hide board" else "Show board") }
             }
             Text(
-                state.notice.ifEmpty { "Tap a teal sample board on the map, or a sample chip in the board panel." },
+                state.notice.ifEmpty { "Tap a message-board pin on the map, or a sample chip in the board panel." },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
             )
@@ -600,10 +757,42 @@ fun FoodienodUsaMap(
                 Text("Allow location to post to the board where you are.", style = MaterialTheme.typography.bodySmall)
             }
 
+            // Easy way to leave a message: one box and a Send button.
+            if (state.canPost) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = state.quickText,
+                        onValueChange = { if (it.length <= data.contract.board.maxTextLength) state.quickText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("Leave a message on this board…") },
+                    )
+                    Button(onClick = { state.quickPost() }, enabled = !state.posting && state.quickText.isNotBlank()) {
+                        Text("Send")
+                    }
+                }
+            } else if (state.boardId.isNotEmpty()) {
+                Text("Move inside the cell to leave a message here.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (state.status.isNotEmpty()) {
+                Text(state.status, style = MaterialTheme.typography.bodySmall)
+            }
+
             for (post in state.posts) {
                 PostCard(post = post, state = state)
             }
 
+            Button(onClick = { showMore = !showMore }) {
+                Text(
+                    if (showMore) "Hide more options" else "More options: photo, video, or sealed post",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (showMore) {
             Text("Post to this board", fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (kind in PostKind.entries) {
@@ -685,8 +874,6 @@ fun FoodienodUsaMap(
             Button(onClick = { state.publish() }, enabled = !state.posting) {
                 Text(if (state.posting) "Posting…" else "Post to my board")
             }
-            if (state.status.isNotEmpty()) {
-                Text(state.status, style = MaterialTheme.typography.bodySmall)
             }
                     }
                 }

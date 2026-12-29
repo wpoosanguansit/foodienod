@@ -44,6 +44,7 @@ public struct FoodienodUsaMapView: View {
     @StateObject private var controller: UsaMapController
     @State private var showMediaPicker = false
     @State private var panelOpen = false
+    @State private var showMore = false
     private let initialSampleBoardID: String?
 
     public init(
@@ -76,8 +77,8 @@ public struct FoodienodUsaMapView: View {
                 controller.selectSampleBoard(sampleID)
             }
         }
-        .onChange(of: controller.viewedBoard?.id) { newValue in
-            if newValue != nil { panelOpen = true }
+        .onChange(of: controller.panelRequest) { _ in
+            panelOpen = true
         }
         .sheet(isPresented: $showMediaPicker) {
             UsaMediaPicker { data, mime in
@@ -195,7 +196,7 @@ public struct FoodienodUsaMapView: View {
                 }
                 .font(.caption.weight(.semibold))
             }
-            Text(controller.notice.isEmpty ? "Tap a teal sample board on the map, or a sample chip in the board panel." : controller.notice)
+            Text(controller.notice.isEmpty ? "Tap a message-board pin on the map, or a sample chip in the board panel." : controller.notice)
                 .font(.caption2)
                 .lineLimit(2)
             if panelOpen {
@@ -282,13 +283,42 @@ public struct FoodienodUsaMapView: View {
         }
         Text(controller.boardRule)
             .font(.caption2)
-        Text("To add a simple post: stay inside the board cell, pick a type, write a short note, choose Public or Zero-knowledge, then press Post to my board. Teal sample boards on the map open in this panel and show the same steps.")
-            .font(.caption2)
+        // Easy way to leave a message: one box and a Send button.
+        if controller.canPost {
+            HStack(spacing: 6) {
+                TextField("Leave a message on this board…", text: $controller.quickText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .onChange(of: controller.quickText) { value in
+                        if value.count > controller.contract.board.maxTextLength {
+                            controller.quickText = String(value.prefix(controller.contract.board.maxTextLength))
+                        }
+                    }
+                Button("Send") {
+                    controller.quickPost()
+                }
+                .font(.caption.weight(.semibold))
+                .disabled(controller.posting || controller.quickText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        } else if !controller.boardId.isEmpty {
+            Text("Move inside the cell to leave a message here.")
+                .font(.caption2)
+        }
+        if !controller.status.isEmpty {
+            Text(controller.status)
+                .font(.caption2)
+        }
 
         ForEach(controller.posts, id: \.id) { post in
             postRow(post)
         }
 
+        Button(showMore ? "Hide more options" : "More options: photo, video, or sealed post") {
+            showMore.toggle()
+        }
+        .font(.caption2.weight(.semibold))
+
+        if showMore {
         Text("Post to this board")
             .font(.caption.weight(.semibold))
         Picker("Post type", selection: $controller.draftKind) {
@@ -356,10 +386,6 @@ public struct FoodienodUsaMapView: View {
         }
         .font(.caption.weight(.semibold))
         .disabled(controller.posting)
-
-        if !controller.status.isEmpty {
-            Text(controller.status)
-                .font(.caption2)
         }
     }
 

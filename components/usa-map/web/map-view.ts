@@ -13,6 +13,8 @@ import {
 import mapLibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { Effect } from "effect";
 import {
+  BOARD_PIN_CLUSTER_MAX_ZOOM,
+  BOARD_PIN_CLUSTER_RADIUS,
   boardCenterFor,
   boardIdFor,
   clampZoom,
@@ -23,6 +25,7 @@ import {
   levelForZoom,
   nearestCity,
   places,
+  recentMessageBadge,
   sampleBoardById,
   sampleBoards,
   states,
@@ -44,6 +47,16 @@ export interface UsaBoardView {
   boardId: string;
   center: LatLng;
   posts: BoardPost[];
+}
+
+/** One message-board pin on the map: a sample board or the user's board. */
+export interface UsaBoardPin {
+  id: string;
+  boardId: string;
+  kind: "sample" | "location";
+  name: string;
+  center: LatLng;
+  count: number;
 }
 
 export interface UsaMapOptions {
@@ -78,6 +91,7 @@ export interface UsaMapController {
   }): void;
   applyDrill(target: UsaDrillTarget): void;
   setBoard(board: UsaBoardView | null): void;
+  setPins(pins: UsaBoardPin[]): void;
   setSampleBoard(board: { boardId: string; center: LatLng } | null): void;
   showBoard(boardId: string): void;
   setDrill(drill: DrillState): void;
@@ -93,7 +107,87 @@ export interface UsaMapController {
 const CLICK_PAD_PX = 8;
 const PLACE_LAYERS = ["usa-places-circle", "usa-places-label"];
 const CITY_LAYERS = ["usa-cities-dot", "usa-cities-label"];
-const SAMPLE_BOARD_LAYERS = ["usa-sample-boards-circle", "usa-sample-boards-label"];
+const BOARD_PIN_CLUSTER_LAYERS = ["usa-board-clusters", "usa-board-cluster-count"];
+const BOARD_PIN_LAYERS = [...BOARD_PIN_CLUSTER_LAYERS, "usa-board-pin"];
+const PIN_ICON_SIZE = 40;
+const PIN_ICON_RATIO = 2;
+
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/**
+ * Draws the message-board pin icon: a speech bubble with three message lines.
+ * The recent-message badge sits at the top-right corner (red pill, white text)
+ * and is left off when the board has no messages.
+ */
+function drawBoardPinIcon(kind: UsaBoardPin["kind"], badge: string): ImageData | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = PIN_ICON_SIZE * PIN_ICON_RATIO;
+  canvas.height = PIN_ICON_SIZE * PIN_ICON_RATIO;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(PIN_ICON_RATIO, PIN_ICON_RATIO);
+  const fill = kind === "location" ? "#f59e0b" : "#0d9488";
+  // Speech bubble body.
+  roundedRect(ctx, 3, 4, 32, 22, 6);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+  // Pointer tail under the bubble.
+  ctx.beginPath();
+  ctx.moveTo(10, 25);
+  ctx.lineTo(9, 36);
+  ctx.lineTo(19, 26);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Three message lines.
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  for (const y of [10, 15, 20]) {
+    ctx.beginPath();
+    ctx.moveTo(9, y);
+    ctx.lineTo(29, y);
+    ctx.stroke();
+  }
+  if (badge !== "0") {
+    const w = badge.length === 1 ? 16 : 10 + badge.length * 5.6;
+    const h = 16;
+    const cx = PIN_ICON_SIZE - w / 2 - 1;
+    const cy = 8;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#dc2626";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badge, cx, cy + 0.5);
+  }
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
 
 function pointCollection(features: Array<Record<string, unknown>>) {
   return { type: "FeatureCollection", features } as unknown as GeoJSON.FeatureCollection;
@@ -110,6 +204,8 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   let drill: DrillState = emptyDrill();
   let userLocation: LatLng | null = options.location ?? null;
   let board: UsaBoardView | null = null;
+  let pins: UsaBoardPin[] = [];
+  const pinIcons = new Set<string>();
   let sampleBoard: { boardId: string; center: LatLng } | null = null;
   let loaded = false;
   let destroyed = false;
@@ -160,17 +256,56 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     );
   }
 
-  function sampleBoardFeatures() {
-    return sampleBoards.map((item) =>
-      pointFeature([item.center.lng, item.center.lat], {
-        id: item.id,
-        boardId: item.boardId,
-        name: item.name,
-        placeId: item.placeId,
-        city: item.city,
-        state: item.state,
+  function boardPinIconId(kind: UsaBoardPin["kind"], badge: string): string {
+    return `usa-board-pin-${kind}-${badge}`;
+  }
+
+  function ensurePinIcons(list: UsaBoardPin[]): void {
+    for (const pin of list) {
+      const badge = recentMessageBadge(pin.count);
+      const iconId = boardPinIconId(pin.kind, badge);
+      if (pinIcons.has(iconId)) continue;
+      const image = drawBoardPinIcon(pin.kind, badge);
+      if (!image) continue;
+      map.addImage(iconId, image, { pixelRatio: PIN_ICON_RATIO });
+      pinIcons.add(iconId);
+    }
+  }
+
+  function boardPinFeatures() {
+    return pins.map((pin) =>
+      pointFeature([pin.center.lng, pin.center.lat], {
+        id: pin.id,
+        boardId: pin.boardId,
+        kind: pin.kind,
+        name: pin.name,
+        count: pin.count,
+        icon: boardPinIconId(pin.kind, recentMessageBadge(pin.count)),
       }),
     );
+  }
+
+  function drawBoardPins(): void {
+    if (!loaded) return;
+    ensurePinIcons(pins);
+    setData("usa-board-pins", pointCollection(boardPinFeatures()));
+    container.dataset.usaBoardPins = String(pins.length);
+    container.dataset.usaBoardPinCounts = pins.map((pin) => `${pin.id}:${pin.count}`).join(",");
+  }
+
+  /** Counts the board clusters and single pins in the current view. */
+  function updateClusterStats(): void {
+    if (!loaded || destroyed) return;
+    const features = map.querySourceFeatures("usa-board-pins");
+    const clusters = new Set<number>();
+    const singles = new Set<string>();
+    for (const feature of features) {
+      const props = feature.properties as Record<string, unknown>;
+      if (props && props.point_count !== undefined) clusters.add(Number(props.cluster_id ?? 0));
+      else if (props && typeof props.id === "string") singles.add(props.id);
+    }
+    container.dataset.usaBoardClusters = String(clusters.size);
+    container.dataset.usaVisiblePins = String(singles.size);
   }
 
   function cityFeatures() {
@@ -191,17 +326,6 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   }
 
   function drawBoard(): void {
-    if (!loaded) return;
-    const features = board
-      ? [
-          pointFeature([board.center.lng, board.center.lat], {
-            boardId: board.boardId,
-            count: board.posts.length,
-            label: `${board.posts.length}`,
-          }),
-        ]
-      : [];
-    setData("usa-boards", pointCollection(features));
     container.dataset.usaBoard = board?.boardId ?? "";
     container.dataset.usaPosts = String(board?.posts.length ?? 0);
     container.dataset.usaBoardCenter = board ? `${board.center.lng.toFixed(6)},${board.center.lat.toFixed(6)}` : "";
@@ -274,21 +398,6 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       el.append(boardButton);
     }
     popup.setLngLat([place.lng, place.lat]).setDOMContent(el).addTo(map);
-  }
-
-  function openBoardPopup(boardId: string, count: number): void {
-    const el = document.createElement("div");
-    el.className = "usa-popup";
-    const title = document.createElement("strong");
-    title.textContent = "Location board";
-    const meta = document.createElement("p");
-    meta.className = "usa-popup-meta";
-    meta.textContent = `${count} ${count === 1 ? "post" : "posts"} · ${boardId}`;
-    const hint = document.createElement("p");
-    hint.className = "usa-popup-meta";
-    hint.textContent = "Read or post in the board panel.";
-    el.append(title, meta, hint);
-    popup.setLngLat(board?.center ? [board.center.lng, board.center.lat] : [0, 0]).setDOMContent(el).addTo(map);
   }
 
   function nearestCityFor(point: LatLng, stateCode: string): City | null {
@@ -450,33 +559,6 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       paint: { "text-color": "#1f2a44", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     });
 
-    map.addSource("usa-sample-boards", { type: "geojson", data: pointCollection(sampleBoardFeatures()) });
-    map.addLayer({
-      id: "usa-sample-boards-circle",
-      type: "circle",
-      source: "usa-sample-boards",
-      minzoom: cfg.places.visibleMinZoom,
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 6, 10, 9, 16, 13],
-        "circle-color": "#0d9488",
-        "circle-opacity": 0.9,
-      },
-    });
-    map.addLayer({
-      id: "usa-sample-boards-label",
-      type: "symbol",
-      source: "usa-sample-boards",
-      minzoom: 12.2,
-      layout: {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 11.5,
-        "text-offset": [0, -1.7],
-        "text-anchor": "bottom",
-      },
-      paint: { "text-color": "#0f766e", "text-halo-color": "#ffffff", "text-halo-width": 1.6 },
-    });
-
     map.addSource("usa-places", { type: "geojson", data: pointCollection(placeFeatures()) });
     map.addLayer({
       id: "usa-places-circle",
@@ -505,30 +587,52 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       paint: { "text-color": "#7c2d12", "text-halo-color": "#ffffff", "text-halo-width": 1.6 },
     });
 
-    map.addSource("usa-boards", { type: "geojson", data: pointCollection([]) });
+    // Message-board pins for sample boards and the user's board, clustered when
+    // they sit close together at low zoom. Each pin shows its recent-message count.
+    map.addSource("usa-board-pins", {
+      type: "geojson",
+      data: pointCollection([]),
+      cluster: true,
+      clusterRadius: BOARD_PIN_CLUSTER_RADIUS,
+      clusterMaxZoom: BOARD_PIN_CLUSTER_MAX_ZOOM,
+    });
     map.addLayer({
-      id: "usa-boards-circle",
+      id: "usa-board-clusters",
       type: "circle",
-      source: "usa-boards",
+      source: "usa-board-pins",
+      filter: ["has", "point_count"],
       paint: {
-        "circle-radius": 10,
-        "circle-color": "#f59e0b",
+        "circle-radius": ["step", ["get", "point_count"], 22, 3, 27, 6, 33],
+        "circle-color": "#0f766e",
+        "circle-opacity": 0.95,
         "circle-stroke-color": "#ffffff",
         "circle-stroke-width": 2.5,
-        "circle-opacity": 0.9,
       },
     });
     map.addLayer({
-      id: "usa-boards-label",
+      id: "usa-board-cluster-count",
       type: "symbol",
-      source: "usa-boards",
+      source: "usa-board-pins",
+      filter: ["has", "point_count"],
       layout: {
-        "text-field": ["get", "label"],
+        "text-field": ["concat", ["to-string", ["get", "point_count"]], " boards"],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11,
         "text-allow-overlap": true,
       },
-      paint: { "text-color": "#1f2a44" },
+      paint: { "text-color": "#ffffff", "text-halo-color": "#0f766e", "text-halo-width": 1 },
+    });
+    map.addLayer({
+      id: "usa-board-pin",
+      type: "symbol",
+      source: "usa-board-pins",
+      filter: ["!", ["has", "point_count"]],
+      layout: {
+        "icon-image": ["get", "icon"],
+        "icon-anchor": "center",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
     });
 
     map.addSource("usa-sample-view", { type: "geojson", data: pointCollection([]) });
@@ -580,11 +684,13 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     loaded = true;
     drawUser();
     drawBoard();
+    drawBoardPins();
     drawSampleBoard();
   }
 
   const onLoad = () => installLayers();
   map.on("load", onLoad);
+  map.on("idle", updateClusterStats);
 
   const onEnter = () => {
     map.getCanvas().style.cursor = "pointer";
@@ -592,7 +698,7 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
   const onLeave = () => {
     map.getCanvas().style.cursor = "";
   };
-  for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...SAMPLE_BOARD_LAYERS, "usa-boards-circle"]) {
+  for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...BOARD_PIN_LAYERS]) {
     map.on("mouseenter", layer, onEnter);
     map.on("mouseleave", layer, onLeave);
   }
@@ -606,17 +712,40 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
     ];
     const point = { lng: event.lngLat.lng, lat: event.lngLat.lat };
 
-    // Sample boards open in the floating panel. Below street zoom the teal halo
-    // wraps the restaurant pin; tap the restaurant, then "Open the sample board".
-    if (map.getZoom() >= 11) {
-      const sampleHits = map.queryRenderedFeatures(box, { layers: SAMPLE_BOARD_LAYERS });
-      if (sampleHits.length > 0) {
-        const props = sampleHits[0].properties as Record<string, string>;
-        if (props.id) {
-          popup.remove();
-          selectSampleBoard(props.id, false);
-          return;
-        }
+    // A cluster of board pins zooms in until its pins separate.
+    const clusterHits = map.queryRenderedFeatures(box, { layers: BOARD_PIN_CLUSTER_LAYERS });
+    if (clusterHits.length > 0) {
+      const feature = clusterHits[0];
+      const clusterId = Number(feature.properties?.cluster_id ?? (feature.properties as Record<string, unknown>)?.cluster_id);
+      const geometry = feature.geometry as GeoJSON.Point;
+      const coords = geometry.coordinates as [number, number];
+      popup.remove();
+      const src = source("usa-board-pins");
+      if (src && Number.isFinite(clusterId)) {
+        src.getClusterExpansionZoom(clusterId).then((zoom) => {
+          if (destroyed) return;
+          map.flyTo({ center: coords, zoom: clampZoom(Math.max(zoom, map.getZoom() + 0.5)), duration: 550 });
+        }).catch(() => {
+          map.flyTo({ center: coords, zoom: clampZoom(map.getZoom() + 1.5), duration: 550 });
+        });
+      } else {
+        map.flyTo({ center: coords, zoom: clampZoom(map.getZoom() + 1.5), duration: 550 });
+      }
+      return;
+    }
+
+    // A message-board pin opens its board in the floating panel to read and add messages.
+    const pinHits = map.queryRenderedFeatures(box, { layers: ["usa-board-pin"] });
+    if (pinHits.length > 0) {
+      const props = pinHits[0].properties as Record<string, string>;
+      popup.remove();
+      if (props.kind === "sample" && props.id) {
+        selectSampleBoard(props.id, false);
+        return;
+      }
+      if (props.kind === "location") {
+        options.onBoardSelect?.("");
+        return;
       }
     }
 
@@ -628,12 +757,6 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
         openPlacePopup(place);
         return;
       }
-    }
-
-    const boardHits = map.queryRenderedFeatures(box, { layers: ["usa-boards-circle"] });
-    if (boardHits.length > 0 && board) {
-      openBoardPopup(board.boardId, board.posts.length);
-      return;
     }
 
     const cityHits = map.queryRenderedFeatures(box, { layers: CITY_LAYERS });
@@ -704,6 +827,10 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       board = next ? { ...next, posts: Array.isArray(next.posts) ? next.posts : [] } : null;
       drawBoard();
     },
+    setPins(next: UsaBoardPin[]) {
+      pins = Array.isArray(next) ? next.filter((pin) => pin && pin.center && Number.isFinite(pin.center.lng) && Number.isFinite(pin.center.lat)) : [];
+      drawBoardPins();
+    },
     setSampleBoard(next: { boardId: string; center: LatLng } | null) {
       sampleBoard = next ? { boardId: next.boardId, center: next.center } : null;
       drawSampleBoard();
@@ -739,8 +866,9 @@ export function createUsaMap(container: HTMLElement, options: UsaMapOptions = {}
       destroyed = true;
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       map.off("load", onLoad);
+      map.off("idle", updateClusterStats);
       map.off("click", onClick);
-      for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...SAMPLE_BOARD_LAYERS, "usa-boards-circle"]) {
+      for (const layer of [...PLACE_LAYERS, ...CITY_LAYERS, ...BOARD_PIN_LAYERS]) {
         map.off("mouseenter", layer, onEnter);
         map.off("mouseleave", layer, onLeave);
       }

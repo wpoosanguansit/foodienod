@@ -68,6 +68,17 @@ final class UsaMapCoreTests: XCTestCase {
         }
     }
 
+    func testBoardPinsShowRecentMessageCountsAndClusterWhenClose() {
+        XCTAssertEqual(UsaRules.boardPinClusterRadius, 56)
+        XCTAssertEqual(UsaRules.boardPinClusterMaxZoom, 13)
+        XCTAssertEqual(UsaRules.recentMessageBadge(0), "0")
+        XCTAssertEqual(UsaRules.recentMessageBadge(3), "3")
+        XCTAssertEqual(UsaRules.recentMessageBadge(99), "99")
+        XCTAssertEqual(UsaRules.recentMessageBadge(100), "99+")
+        XCTAssertEqual(UsaRules.recentMessageBadge(1234), "99+")
+        XCTAssertEqual(UsaRules.recentMessageBadge(-4), "0")
+    }
+
     func testDefaultViewIsLocationOrUsaFallback() throws {
         let data = try loadData()
         let located = UsaRules.initialView(location: sf, contract: data.contract)

@@ -334,6 +334,22 @@ object UsaRules {
     /** A sealed post is readable only with the passphrase key. */
     fun canReadPost(post: BoardPost, hasKey: Boolean): Boolean = !isSealedPost(post) || hasKey
 
+    /** Board pins closer than this many pixels cluster at low zoom. */
+    const val BOARD_PIN_CLUSTER_RADIUS = 56
+
+    /** Pins stop clustering at this zoom and show one message-board pin each. */
+    const val BOARD_PIN_CLUSTER_MAX_ZOOM = 13
+
+    /** Highest number shown in the recent-message badge before it becomes 99+. */
+    const val RECENT_MESSAGE_BADGE_CAP = 99
+
+    /**
+     * Text for the recent-message badge on a board pin. The board keeps the newest
+     * posts (at most 200), so its post count is the number of recent messages.
+     */
+    fun recentMessageBadge(count: Int, cap: Int = RECENT_MESSAGE_BADGE_CAP): String =
+        if (count > cap) "$cap+" else Math.max(0, count).toString()
+
     private const val ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
 
     fun makePostId(seed: Long): String {

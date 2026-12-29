@@ -11,35 +11,55 @@ The same rules and data run on three platforms:
 
 | Platform | Folder | Stack | Tests |
 | --- | --- | --- | --- |
-| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (17), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
-| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (14), sample APK |
-| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (15), Simulator build |
+| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (18), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
+| Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (15), sample APK |
+| iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (16), Simulator build |
 | Proofs | `../../proofs/UsaMap.lean`, `UsaSeedData.lean` | Lean 4 (51 + 20 = 71 theorems) | `npm run proof` |
 
 ---
 
 ## 1. What the component does
 
-- **Layout:** the map fills the screen (on web, the viewport below the app
-  header and tabs; on phones, the whole screen). The board panel floats over
-  the map: a card on the right on wide screens, a bottom sheet on narrow
-  screens, and a collapsible bottom card on Android and iOS.
+- **Layout:** the map covers the whole screen. On web the `#usa` section is
+  fixed to the viewport with a floating brand/tab bar over the map (the site
+  header is covered); Android and iOS use the whole screen. The board panel
+  floats over the map: a card on the right on wide screens, a bottom sheet on
+  narrow screens, and a collapsible bottom card on Android and iOS.
 - **Default view:** the user's current location at zoom 16. If location is
   unavailable or not allowed, the USA overview at zoom 3.2 (center
   -98.5795, 39.8283). Controls: **Use my location**, **+**, **−**, **USA**.
+- **Message-board pins:** every board on the map (the six sample boards and
+  your current-location board) is a message-board icon pin: a speech bubble
+  with three message lines, drawn in teal for sample boards and amber for your
+  board. A red badge at the top-right shows the number of recent messages
+  (the posts the board keeps, newest first; values above 99 show `99+`, and no
+  badge shows at 0). Pins that sit close together at low zoom draw as one dark
+  teal cluster circle with the number of boards (`3 boards` text on web; the
+  count on Android and iOS); tapping a cluster zooms in until the pins split
+  (web uses the MapLibre cluster expansion zoom, Android and iOS add 2 zoom
+  levels; cluster radius 56 px, max zoom 13, in the shared rules).
 - **Sample boards:** six sample boards (`shared/boards.json`) sit at sample
   restaurants (Tartine Bakery, Katz's Delicatessen, Franklin Barbecue, Lou
-  Malnati's Pizzeria, Gjelina, Canlis) and draw as teal rings under the orange
-  restaurant pins. Click a sample board pin at street zoom, use "Open the
-  sample board" in the restaurant popup at lower zoom, or pick one of the six
-  sample chips in the panel. The panel then shows that board's posts and the
-  steps **How to add a simple post to this board**: move the test location to
-  the cell center (browser DevTools Sensors, `adb emu geo fix`, or
-  `xcrun simctl location booted set`), press **Use my location**, write a short
-  note, keep **Public**, and press **Post to my board**. Opening a sample board
+  Malnati's Pizzeria, Gjelina, Canlis). Click or tap the message-board pin,
+  use "Open the sample board" in the restaurant popup at lower zoom, or pick
+  one of the six sample chips in the panel. The panel then shows that board's
+  posts and the steps **How to add a simple post to this board**: move the test
+  location to the cell center (browser DevTools Sensors, `adb emu geo fix`, or
+  `xcrun simctl location booted set`), press **Use my location**, type a short
+  message in the **Leave a message** box, and press **Send**, or open **More
+  options** for a snapshot, video, or sealed post. Opening a sample board
   never moves the posting board: only the current-location cell can receive
   posts. The relay seeds the sample posts once, so a post added while standing
   there stays on the same board.
+- **Tap a pin to open its board:** clicking or tapping the message-board pin
+  opens that board in the panel to read the messages, open sealed posts, and
+  add a message. On web the panel is already floating; on Android and iOS it
+  expands. Tapping your own board pin returns the panel to the location board.
+- **Easy way to leave a message:** the location board panel starts with one
+  **Leave a message on this board…** box and a **Send** button. Send posts a
+  public note to the current-location board (still checked against the 150 m
+  rule). The full composer (snapshot, video, public or zero-knowledge, media
+  picker) stays available under **More options**.
 - **Drill-down:** country → state → city → address. Zoom thresholds are
   `5 / 10 / 15` (`contract.drill.levelMinZoom`). Tapping a restaurant pin or
   searching a restaurant, city, or street address drills to the address and
@@ -415,7 +435,7 @@ board, not a peer-to-peer Freenet board.
 From the repo root:
 
 ```bash
-npm run check                 # node --test: 60 tests (incl. 17 USA web tests)
+npm run check                 # node --test: 61 tests (incl. 18 USA web tests)
 npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
 npm run build                 # proof gate, then Vite build
 
@@ -457,12 +477,13 @@ node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
 Xcode 27.3):
 
-- `npm run check`: 60/60 tests pass (17 USA web tests: contract/data parity
+- `npm run check`: 61/61 tests pass (18 USA web tests: contract/data parity
   with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
   cell ids, state/city/place lookup, draft validation, 200-post cap, merge
   laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
-  render, sample boards pinned at their cell, relay seeding, and the sample
-  panel guide).
+  render, sample boards pinned at their cell, relay seeding, the sample panel
+  guide, and the board-pin badge, cluster constants, pin list, and quick
+  Leave a message form).
 - `npm run proof`: 444 theorems mapped, no warnings or proof escapes.
 - `npm run build`: exit 0 (Lean gate, then Vite in about 170 ms; Vite's usual
   chunk-size and htmx `eval` warnings).
@@ -472,13 +493,13 @@ Xcode 27.3):
   to the address, public note posts and renders, sealed note hides plaintext,
   opens with the passphrase, relay keeps both posts, zero console errors.
   Run against a local server; it does not test media upload in the browser.
-- Android: `:usamap:testDebugUnitTest` 14/14 pass; `:sample:assembleDebug`
+- Android: `:usamap:testDebugUnitTest` 15/15 pass; `:sample:assembleDebug`
   builds a debug APK. The sample ran on the `Pixel_7_Pro_API_34` emulator: the
   Bright map opens at San Francisco, board `b:-81613:25183`, 69 m notice, and
   11 relay posts load. After P-068 the map fills the screen, the board panel
   floats at the bottom (collapsed until **Show board**), and the "Tartine
   Bakery" sample chip opens the sample board with its guide.
-- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 15/15 core tests;
+- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 16/16 core tests;
   `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
   with no warnings in the component files. The sample in `mobile/ios/Sample/`
   ran in the iPhone 15 Simulator full screen: Bright map at San Francisco,
@@ -499,6 +520,13 @@ Xcode 27.3):
   Android 14/14 tests and emulator screenshots; iOS 15/15 tests and Simulator
   screenshot; Pi check 336/0 and static checks passed. See `doc/verification.md`
   section 47.
+- P-069 (2026-12-28): web `npm run check` 61/61, CDP flow passed with zero
+  console errors (viewport-wide map with floating tab bar, 7 counted
+  message-board pins, pin click opens the panel, a cluster at low zoom, quick
+  Leave a message post), screenshots reviewed; Android 15/15 tests and the
+  emulator pin tap and quick Send post; iOS 16/16 tests and Simulator
+  screenshots; Pi check 371/0 and static checks passed. See `doc/verification.md`
+  section 48.
 
 ---
 
