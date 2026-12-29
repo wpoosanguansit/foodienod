@@ -67,3 +67,35 @@ launched. See `doc/verification.md` section 49.
   moved to a detached `origin/main` for this check.
 - To rerun later: `git fetch origin main && git checkout --detach origin/main
   && node scripts/usa-map-pi-check.mjs --role <role>` on any board.
+
+## Results (P-071, commit `941aa6c`)
+
+| Board | Role | Passed | Failed |
+| --- | --- | --- | --- |
+| pi03 | web | 250 | 0 |
+| pi03 | proofs | 60 | 0 |
+| pi05 | android | 187 | 0 |
+| pi10 | ios | 174 | 0 |
+| **Total** | | **671** | **0** |
+
+The P-071 run added the payment provider layer: `server/payments/index.js`,
+`stripe.js`, `demo.js`, and `options.js`; the payment routes and wallet
+functions; provider funding fields and top-up tokens on web, Android, and
+iOS; the new payment web tests; the CDP top-up tokens; and the docs records.
+The P-070 baseline on `43ea00f` was 613/0 (web 208, android 179, ios 166,
+proofs 60).
+
+## Work split (P-071)
+
+| Board | Packet | Output checked by the board |
+| --- | --- | --- |
+| pi03 | Payment provider registry/Stripe/demo/options files, mailbox store payment functions, payment routes, web funding/top-up UI tokens, web payment tests, CDP top-up tokens, proofs file and theorem counts | 250 web checks, 60 proof checks |
+| pi05 | Android task packet: shared data copies, Gradle/Compose wiring, Kotlin funding/top-up models, relay/state/UI tokens | 187 checks |
+| pi10 | iOS task packet: SwiftPM/Bow/MapLibre wiring, Swift funding/top-up models, relay/controller/view tokens, resource copies | 174 checks |
+
+The boards did not run Lean, Gradle, or Xcode. Those checks ran on the Mac:
+`npm run check` 69/69 (26 USA web tests), `npm run proof` 444 theorems,
+`npm run build` exit 0, headless Chrome flow passed (including the demo
+top-up button and credit to $5.048), Android 17/17 unit tests + debug APK
+built, iOS 18/18 Simulator tests + Sample build succeeded. Live Stripe card
+payment was not run (no Stripe keys). See `doc/verification.md` section 50.

@@ -563,5 +563,5 @@ Xcode 27.3):
   mode says "Demo mode — no real charge". Web `npm run check` 69/69, CDP flow
   passed (top-up button and demo credit to $5.048, zero console errors);
   Android 17/17 tests and sample APK; iOS 18/18 tests and Sample build; Pi
-  check 584/0 locally. Live Stripe card payment was not run (no keys). See
-  `doc/verification.md` section 50.
+  check 584/0 locally and Pi boards 671/0 on `941aa6c`. Live Stripe card payment
+  was not run (no keys). See `doc/verification.md` section 50.
