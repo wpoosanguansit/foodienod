@@ -151,3 +151,20 @@ run is also 695/0. The boards did not run the local Circle check or any real
 Circle call; that check ran on the Mac: 48 passed, 0 failed, and the real
 Circle sandbox returned 401 for the made-up key. See `doc/verification.md`
 section 52.
+
+## Re-run (P-073, commit `4479b5c`)
+
+After the local relay on port 4173 was found running old code (started before
+`496872d`), the web bundle was rebuilt and the relay restarted. The boards
+were synced to `4479b5c` (docs-only commit after `22d36be`) and the same
+checks were re-run:
+
+| Board | Role | Commit checked | Passed | Failed | Exit | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi03 | web | `4479b5c` | 272 | 0 | 0 | main; pulled `4479b5c` over Tailscale SSH |
+| pi03 | proofs | `4479b5c` | 60 | 0 | 0 | 51 theorems in `UsaMap.lean`, 20 in `UsaSeedData.lean`, 444 mapped |
+| pi05 | android | `4479b5c` | 188 | 0 | 0 | fetched and detached at `origin/main` |
+| pi10 | ios | `4479b5c` | 175 | 0 | 0 | main; pulled `4479b5c` |
+| **Total** | | | **695** | **0** | | |
+
+No code changed in `4479b5c`, so the counts match the `22d36be` run.
