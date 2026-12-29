@@ -9,7 +9,13 @@ import { createLiveMap } from "../../components/map/web/map-view.ts";
 import { createUsaMap } from "../../components/usa-map/web/map-view.ts";
 import { searchPlaces, uploadMedia } from "../../components/usa-map/web/geo-runtime.ts";
 import { decryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../../components/usa-map/web/zk.ts";
-import { validatePost } from "../../components/usa-map/web/rules.ts";
+import {
+  createMailboxIdentity,
+  openMailboxEnvelope,
+  prepareMailboxKey,
+  sealMailboxPayload,
+} from "../../components/usa-map/web/mailbox.ts";
+import { formatMicros, validateMailboxText, validatePost } from "../../components/usa-map/web/rules.ts";
 import { Effect } from "effect";
 
 window.htmx = htmx;
@@ -532,9 +538,294 @@ async function openSealedPost(button) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Personal mailboxes (web): device key, demo wallet, encrypted messages
+// ---------------------------------------------------------------------------
+
+const MAILBOX_IDENTITY_KEY = "foodienod:usa-mailbox-identity:v1";
+const MAILBOX_WALLET_KEY = "foodienod:usa-mailbox-wallet:v1";
+
+function readMailboxIdentity() {
+  try {
+    const id = JSON.parse(localStorage.getItem(MAILBOX_IDENTITY_KEY) || "null");
+    return id && id.privateJwk && id.publicKey && id.renewToken ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureMailboxIdentity() {
+  const existing = readMailboxIdentity();
+  if (existing) return existing;
+  const identity = await createMailboxIdentity();
+  try {
+    localStorage.setItem(MAILBOX_IDENTITY_KEY, JSON.stringify(identity));
+  } catch {
+    // Private mode: the key lives for this page only.
+  }
+  return identity;
+}
+
+async function loadMailboxWallet() {
+  let walletId = "";
+  try {
+    walletId = localStorage.getItem(MAILBOX_WALLET_KEY) || "";
+  } catch {
+    walletId = "";
+  }
+  const response = await fetch("/api/usa/mailboxes/wallet", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ walletId }),
+  });
+  if (!response.ok) throw new Error(`Wallet request failed (${response.status}).`);
+  const data = await response.json();
+  const wallet = data?.wallet;
+  if (wallet?.walletId) {
+    try {
+      localStorage.setItem(MAILBOX_WALLET_KEY, wallet.walletId);
+    } catch {
+      // Ignore storage limits.
+    }
+  }
+  return wallet;
+}
+
+function showMailboxWallet(wallet) {
+  const el = document.querySelector("[data-usa-wallet]");
+  if (!el || !wallet) return;
+  el.textContent = `Demo wallet: ${formatMicros(wallet.balanceMicros, wallet.currency)} (each mailbox costs ${formatMicros(wallet.priceMicros, wallet.currency)} / ${wallet.periodDays} days)`;
+}
+
+function setMailboxStatus(text) {
+  const el = document.getElementById("usa-mailbox-status");
+  if (el) el.textContent = text;
+}
+
+async function renderMailboxMessage(msg, identity) {
+  const output = msg.querySelector("[data-mailbox-output]");
+  if (!output) return;
+  let envelope = null;
+  try {
+    envelope = JSON.parse(msg.dataset.envelope || "null");
+  } catch {
+    envelope = null;
+  }
+  if (!envelope) {
+    output.textContent = "This encrypted message is damaged.";
+    return;
+  }
+  try {
+    const { payload, key } = await openMailboxEnvelope(identity, envelope);
+    output.replaceChildren();
+    if (payload.text) {
+      const line = document.createElement("p");
+      line.className = "usa-mailbox-text";
+      line.textContent = payload.text;
+      output.append(line);
+    }
+    if (payload.media?.id) {
+      const response = await fetch(`/api/usa/media/${encodeURIComponent(payload.media.id)}`);
+      if (response.ok) {
+        let bytes = new Uint8Array(await response.arrayBuffer());
+        if (payload.media.iv) bytes = await decryptBytes(key, payload.media.iv, bytes);
+        const url = URL.createObjectURL(new Blob([bytes], { type: payload.media.mime || "application/octet-stream" }));
+        if (payload.kind === "video") {
+          const video = document.createElement("video");
+          video.controls = true;
+          video.src = url;
+          video.className = "usa-post-video";
+          output.append(video);
+        } else {
+          const image = document.createElement("img");
+          image.src = url;
+          image.alt = "Decrypted mailbox image";
+          image.className = "usa-post-image";
+          output.append(image);
+        }
+      }
+    }
+    if (!output.childElementCount) {
+      const line = document.createElement("p");
+      line.className = "usa-mailbox-text";
+      line.textContent = "(empty message)";
+      output.append(line);
+    }
+    output.dataset.opened = "true";
+  } catch {
+    output.textContent = "Could not open this message. It is encrypted for the mailbox owner.";
+  }
+}
+
+/** Mark the user's own mailboxes and open their encrypted messages. */
+async function syncUsaMailboxes() {
+  if (!document.getElementById("usa-controls")) return;
+  const identity = readMailboxIdentity();
+  if (identity) {
+    for (const el of document.querySelectorAll("[data-owner-key]")) {
+      if (el.dataset.ownerKey !== identity.publicKey) continue;
+      el.classList.add("is-mine");
+      for (const item of el.querySelectorAll("[data-usa-mine], [data-usa-mailbox-renew]")) {
+        item.hidden = false;
+        item.removeAttribute("hidden");
+      }
+    }
+    for (const msg of document.querySelectorAll("[data-mailbox-msg]")) {
+      if (msg.dataset.ownerKey === identity.publicKey) await renderMailboxMessage(msg, identity);
+    }
+  }
+  if (document.querySelector("[data-usa-wallet]")) {
+    try {
+      showMailboxWallet(await loadMailboxWallet());
+    } catch {
+      const el = document.querySelector("[data-usa-wallet]");
+      if (el) el.textContent = "Demo wallet: unavailable";
+    }
+  }
+}
+
+async function createUsaMailbox(button) {
+  const boardId = button.dataset.mailboxBoard || "";
+  const name = (document.getElementById("usa-mailbox-name")?.value || "").trim();
+  if (!boardId) return;
+  if (!name) {
+    setMailboxStatus("Enter a name for your mailbox.");
+    return;
+  }
+  setMailboxStatus("Paying and creating your mailbox…");
+  try {
+    const identity = await ensureMailboxIdentity();
+    const wallet = await loadMailboxWallet();
+    showMailboxWallet(wallet);
+    const response = await fetch("/api/usa/mailboxes/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ boardId, name, ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: wallet.walletId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) {
+      if (data.wallet) showMailboxWallet(data.wallet);
+      setMailboxStatus(data.error || `Could not create the mailbox (${response.status}).`);
+      return;
+    }
+    if (data.wallet) showMailboxWallet(data.wallet);
+    await queueUsaRequest("/htmx/usa-tab", { tab: "mailboxes" });
+    setMailboxStatus(`Mailbox “${data.mailbox.name}” created. Active until ${new Date(data.mailbox.expiresAt).toISOString().slice(0, 10)} UTC.`);
+  } catch (error) {
+    setMailboxStatus(error instanceof Error ? error.message : "Could not create the mailbox.");
+  }
+}
+
+async function renewUsaMailbox(mailboxId) {
+  if (!mailboxId) return;
+  setMailboxStatus("Paying and renewing the mailbox…");
+  try {
+    const identity = await ensureMailboxIdentity();
+    const wallet = await loadMailboxWallet();
+    showMailboxWallet(wallet);
+    const response = await fetch("/api/usa/mailboxes/renew", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ mailboxId, renewToken: identity.renewToken, walletId: wallet.walletId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (data.wallet) showMailboxWallet(data.wallet);
+    if (!response.ok || !data.ok) {
+      setMailboxStatus(data.error || `Could not renew the mailbox (${response.status}).`);
+      return;
+    }
+    await queueUsaRequest("/htmx/usa-refresh", {});
+    setMailboxStatus(`Mailbox renewed. Active until ${new Date(data.mailbox.expiresAt).toISOString().slice(0, 10)} UTC.`);
+  } catch (error) {
+    setMailboxStatus(error instanceof Error ? error.message : "Could not renew the mailbox.");
+  }
+}
+
+async function submitUsaMailboxMessage(form) {
+  const mailboxId = form.dataset.mailboxId || "";
+  const ownerKey = form.dataset.ownerKey || "";
+  const text = (document.getElementById("usa-mailbox-text")?.value || "").trim();
+  const file = document.getElementById("usa-mailbox-media")?.files?.[0] ?? null;
+  const location = client.usaMap?.getUserLocation() ?? null;
+  if (!mailboxId || !ownerKey) return;
+  if (!location) {
+    setMailboxStatus("Allow location first. You can leave a message only within 150 m of this tile’s center.");
+    return;
+  }
+  if (!text && !file) {
+    setMailboxStatus("Write a message or choose an image or video.");
+    return;
+  }
+  const textCheck = validateMailboxText(text);
+  if (!textCheck.ok) {
+    setMailboxStatus(textCheck.error || "The message is too long.");
+    return;
+  }
+  const imageOk = file && ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+  const videoOk = file && ["video/mp4", "video/webm", "video/quicktime"].includes(file.type);
+  if (file && !imageOk && !videoOk) {
+    setMailboxStatus("Choose a JPEG, PNG, WebP image or an MP4, WebM, QuickTime video.");
+    return;
+  }
+  const kind = videoOk ? "video" : imageOk ? "snapshot" : "note";
+  setMailboxStatus("Encrypting your message…");
+  try {
+    const prepared = await prepareMailboxKey(ownerKey);
+    let media;
+    if (file) {
+      const uploaded = await uploadMedia(file, { key: prepared.key });
+      if (!uploaded.ok) {
+        setMailboxStatus(uploaded.error || "Upload failed.");
+        return;
+      }
+      media = { id: uploaded.mediaId, mime: file.type, size: file.size, iv: uploaded.iv };
+    }
+    const envelope = await sealMailboxPayload(prepared, { kind, text: textCheck.text, ...(media ? { media } : {}) });
+    const response = await fetch(`/api/usa/mailboxes/${encodeURIComponent(mailboxId)}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ envelope, lng: location.lng, lat: location.lat }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) {
+      setMailboxStatus(data.error || `Could not send the message (${response.status}).`);
+      return;
+    }
+    await queueUsaRequest("/htmx/usa-refresh", {});
+    setMailboxStatus("Encrypted message sent. Only the owner can open it.");
+  } catch (error) {
+    setMailboxStatus(error instanceof Error ? error.message : "Could not encrypt the message.");
+  }
+}
+
 document.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
+  const panelTabBtn = target.closest("[data-usa-panel-tab]");
+  if (panelTabBtn) {
+    queueUsaRequest("/htmx/usa-tab", { tab: panelTabBtn.dataset.usaPanelTab || "board" });
+    return;
+  }
+  const mailboxOpenBtn = target.closest("[data-usa-mailbox-open]");
+  if (mailboxOpenBtn) {
+    queueUsaRequest("/htmx/usa-mailbox-open", { mailboxId: mailboxOpenBtn.dataset.usaMailboxOpen || "" });
+    return;
+  }
+  const mailboxBackBtn = target.closest("[data-usa-mailbox-back]");
+  if (mailboxBackBtn) {
+    queueUsaRequest("/htmx/usa-mailbox-open", { mailboxId: "" });
+    return;
+  }
+  const mailboxCreateBtn = target.closest("[data-usa-mailbox-create]");
+  if (mailboxCreateBtn) {
+    createUsaMailbox(mailboxCreateBtn);
+    return;
+  }
+  const mailboxRenewBtn = target.closest("[data-usa-mailbox-renew]");
+  if (mailboxRenewBtn) {
+    renewUsaMailbox(mailboxRenewBtn.dataset.usaMailboxRenew || "");
+    return;
+  }
   const locateBtn = target.closest("[data-usa-locate]");
   if (locateBtn) {
     client.usaMap?.locateMe();
@@ -588,6 +879,9 @@ document.addEventListener(
     } else if (form.id === "usa-quick-form") {
       event.preventDefault();
       submitUsaQuickPost();
+    } else if (form.id === "usa-mailbox-form") {
+      event.preventDefault();
+      submitUsaMailboxMessage(form);
     }
   },
   true,
@@ -1189,6 +1483,7 @@ document.addEventListener("htmx:afterSwap", (event) => {
   if (target && target.id === "app") initView();
   else if (target && target.id === "usa-controls") {
     syncUsaControls();
+    syncUsaMailboxes();
     const panel = document.getElementById("usa-controls");
     if (panel) panel.scrollTop = 0;
   }

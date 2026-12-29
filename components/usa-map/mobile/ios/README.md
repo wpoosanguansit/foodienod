@@ -51,7 +51,7 @@ Sources/FoodienodUsaMapUI/                  (iOS only, guarded with #if os(iOS))
   UsaMapController.swift     location, drill, board, composer, sealed posts
   UsaMapRepresentable.swift  MLNMapView with pin, user, and board layers
   UsaMapView.swift           FoodienodUsaMapScreen / FoodienodUsaMapView
-Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   16 unit tests
+Tests/FoodienodUsaMapCoreTests/UsaMapCoreTests.swift   18 unit tests
 scripts/static-check.mjs                     board-friendly static checks
 ```
 
@@ -151,7 +151,7 @@ of your current location; a sample board only opens in the panel.
 - Zero-knowledge sealing hides the note and media from the relay. It does not
   prove who wrote the post, and it does not hide that a post exists or which
   cell it belongs to.
-- The package builds for the iOS Simulator and the 15 core tests pass there.
+- The package builds for the iOS Simulator and the 18 core tests pass there.
   The SwiftUI screen ran in the iPhone 15 Simulator (iOS 17.0) via `Sample/`:
   Bright tiles, San Francisco location, board `b:-81613:25183`, and the 11
   relay posts loaded (verified 2026-12-28, see `doc/verification.md` section 45).
@@ -163,3 +163,8 @@ of your current location; a sample board only opens in the panel.
   and the sample panel with the updated Leave a message guide (see
   `doc/verification.md` section 48); pin taps and quick Send were not tapped
   on iOS because the Simulator window app is not installed in this session.
+  After P-070 the package has 18 core tests (mailbox price/seal/open and
+  tile-center lookup) and the Sample builds, installs, and launches on the
+  iPhone 15 Simulator; the Board / Mailboxes tabs and composer were not tapped
+  because this Xcode has no Simulator.app (DeviceHub is the device GUI; see
+  `doc/verification.md` section 49).

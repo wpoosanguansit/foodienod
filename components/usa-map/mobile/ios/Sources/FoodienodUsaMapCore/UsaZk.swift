@@ -20,6 +20,30 @@ public struct EncryptedBytes {
     public let bytes: Data
 }
 
+/// Device mailbox key: raw P-256 key pair and renewal secret.
+public struct MailboxIdentity: Equatable {
+    public let privateKeyRaw: String
+    public let publicKey: String
+    public let renewToken: String
+
+    public init(privateKeyRaw: String, publicKey: String, renewToken: String) {
+        self.privateKeyRaw = privateKeyRaw
+        self.publicKey = publicKey
+        self.renewToken = renewToken
+    }
+}
+
+public struct PreparedMailboxSeal {
+    public let key: SymmetricKey
+    public let epk: String
+    public let salt: String
+}
+
+public struct OpenMailboxPayload {
+    public let payloadJSON: String
+    public let key: SymmetricKey
+}
+
 /// Client-side sealing: PBKDF2-SHA256 derives an AES-256-GCM key from the
 /// passphrase; payload JSON and media bytes are encrypted on the device with
 /// that key. The format matches components/usa-map/web/zk.ts and the Android
@@ -180,4 +204,113 @@ public enum UsaZk {
             return Either.left(UsaError("Could not decrypt the media."))
         }
     }
+
+    // MARK: - Personal mailboxes (P-070)
+    // Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM; matches web/mailbox.ts.
+
+    public static func generateMailboxIdentity() -> Either<UsaError, MailboxIdentity> {
+        let privateKey = P256.KeyAgreement.PrivateKey()
+        let publicKey = privateKey.publicKey.x963Representation
+        let identity = MailboxIdentity(
+            privateKeyRaw: privateKey.rawRepresentation.base64EncodedString(),
+            publicKey: publicKey.base64EncodedString(),
+            renewToken: randomBytes(32).base64EncodedString()
+        )
+        return Either.right(identity)
+    }
+
+    /// Sender side: agree a key with the mailbox owner's public key.
+    public static func prepareMailboxSeal(ownerKeyBase64: String, contract: UsaContract) -> Either<UsaError, PreparedMailboxSeal> {
+        guard let raw = Data(base64Encoded: ownerKeyBase64), raw.count == 65, raw.first == 0x04 else {
+            return Either.left(UsaError("The mailbox key is not valid."))
+        }
+        do {
+            let owner = try P256.KeyAgreement.PublicKey(x963Representation: raw)
+            let ephemeral = P256.KeyAgreement.PrivateKey()
+            let shared = try ephemeral.sharedSecretFromKeyAgreement(with: owner)
+            let salt = randomBytes(16)
+            let info = Data(contract.mailbox.hkdfInfo.utf8)
+            let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: salt, sharedInfo: info, outputByteCount: 32)
+            return Either.right(
+                PreparedMailboxSeal(
+                    key: key,
+                    epk: ephemeral.publicKey.x963Representation.base64EncodedString(),
+                    salt: salt.base64EncodedString()
+                )
+            )
+        } catch {
+            return Either.left(UsaError("The mailbox key is not valid."))
+        }
+    }
+
+    /// Encrypt the mailbox payload JSON to the owner's key.
+    public static func sealMailboxPayload(
+        _ prepared: PreparedMailboxSeal,
+        payloadJSON: String,
+        contract: UsaContract
+    ) -> Either<UsaError, MailboxEnvelope> {
+        do {
+            let nonce = AES.GCM.Nonce()
+            let sealed = try AES.GCM.seal(Data(payloadJSON.utf8), using: prepared.key, nonce: nonce)
+            var combined = sealed.ciphertext
+            combined.append(sealed.tag)
+            let iv = nonce.withUnsafeBytes { Data($0) }
+            return Either.right(
+                MailboxEnvelope(
+                    v: contract.mailbox.envelopeVersion,
+                    alg: contract.mailbox.keyAlg,
+                    kdf: contract.mailbox.kdf,
+                    cipher: contract.mailbox.cipher,
+                    epk: prepared.epk,
+                    salt: prepared.salt,
+                    iv: iv.base64EncodedString(),
+                    ciphertext: combined.base64EncodedString()
+                )
+            )
+        } catch {
+            return Either.left(UsaError("Could not encrypt the mailbox message."))
+        }
+    }
+
+    /// Owner side: open an envelope with the device private key.
+    public static func openMailboxEnvelope(
+        identity: MailboxIdentity,
+        envelope: MailboxEnvelope,
+        contract: UsaContract
+    ) -> Either<UsaError, OpenMailboxPayload> {
+        guard envelope.alg == contract.mailbox.keyAlg, envelope.kdf == contract.mailbox.kdf,
+              let rawPrivate = Data(base64Encoded: identity.privateKeyRaw),
+              let epkData = Data(base64Encoded: envelope.epk), epkData.count == 65,
+              let salt = Data(base64Encoded: envelope.salt),
+              let nonceData = Data(base64Encoded: envelope.iv),
+              let combined = Data(base64Encoded: envelope.ciphertext),
+              combined.count > 16 else {
+            return Either.left(UsaError("This mailbox message is not valid."))
+        }
+        do {
+            let privateKey = try P256.KeyAgreement.PrivateKey(rawRepresentation: rawPrivate)
+            let ephemeral = try P256.KeyAgreement.PublicKey(x963Representation: epkData)
+            let shared = try privateKey.sharedSecretFromKeyAgreement(with: ephemeral)
+            let key = shared.hkdfDerivedSymmetricKey(
+                using: SHA256.self,
+                salt: salt,
+                sharedInfo: Data(contract.mailbox.hkdfInfo.utf8),
+                outputByteCount: 32
+            )
+            let nonce = try AES.GCM.Nonce(data: nonceData)
+            let box = try AES.GCM.SealedBox(
+                nonce: nonce,
+                ciphertext: combined.prefix(combined.count - 16),
+                tag: combined.suffix(16)
+            )
+            let plain = try AES.GCM.open(box, using: key)
+            guard let json = String(data: plain, encoding: .utf8) else {
+                return Either.left(UsaError("This mailbox message is not valid."))
+            }
+            return Either.right(OpenMailboxPayload(payloadJSON: json, key: key))
+        } catch {
+            return Either.left(UsaError("Could not open this mailbox message. Only the mailbox owner can open it."))
+        }
+    }
+
 }

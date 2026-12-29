@@ -134,6 +134,12 @@ export function createUsaState() {
     viewBoard: "",
     viewedPosts: [],
     sampleCounts: {},
+    panelTab: "board",
+    mailboxId: "",
+    mailboxTarget: "",
+    mailboxes: [],
+    mailbox: null,
+    mailboxMessages: [],
   };
 }
 
@@ -171,6 +177,9 @@ export function applyUsaLocation(state, lng, lat) {
   }
   usa.notice = `Board ${boardId} · ${usa.distanceMeters} m from its center.`;
   usa.postError = "";
+  usa.mailboxId = "";
+  usa.mailbox = null;
+  usa.mailboxMessages = [];
   state.announcement = usa.notice;
   return true;
 }
@@ -186,6 +195,9 @@ export function applyUsaView(state, boardId) {
   state.usa.viewBoard = board ? board.id : "";
   state.usa.viewedPosts = [];
   state.usa.postError = "";
+  state.usa.mailboxId = "";
+  state.usa.mailbox = null;
+  state.usa.mailboxMessages = [];
   state.announcement = board ? `Sample board: ${board.name}.` : "Showing your location board.";
   return board;
 }

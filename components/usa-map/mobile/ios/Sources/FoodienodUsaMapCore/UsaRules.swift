@@ -389,4 +389,56 @@ public enum UsaRules {
         }
         return out
     }
+
+    // MARK: - Personal mailboxes (P-070)
+
+    /// Short USD text for a micro-payment amount (1000 micros -> "$0.001").
+    public static func formatMicros(_ micros: Int64, currency: String = "USD") -> String {
+        let value = max(0, micros)
+        let whole = value / 1_000_000
+        let fraction = value % 1_000_000
+        var fractionText = String(format: "%06lld", fraction)
+        while fractionText.hasSuffix("0") { fractionText.removeLast() }
+        let text = fractionText.isEmpty ? "\(whole)" : "\(whole).\(fractionText)"
+        return currency == "USD" ? "$" + text : text + " " + currency
+    }
+
+    public static func mailboxPriceText(_ cfg: UsaContract) -> String {
+        "\(formatMicros(cfg.mailbox.priceMicros, currency: cfg.mailbox.currency)) / \(cfg.mailbox.periodDays) days"
+    }
+
+    public static func mailboxActive(expiresAt: Int64, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool {
+        expiresAt > now
+    }
+
+    /// A renewal adds one period from now, or from the current end while active.
+    public static func renewedExpiry(expiresAt: Int64, now: Int64, periodDays: Int = 30) -> Int64 {
+        max(expiresAt, now) + Int64(periodDays) * 86_400_000
+    }
+
+    public static func validMailboxName(_ name: String?, cfg: UsaContract) -> String? {
+        guard let name = name else { return nil }
+        let cleaned = name
+            .components(separatedBy: .controlCharacters).joined(separator: " ")
+            .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        if cleaned.isEmpty || cleaned.count > cfg.mailbox.maxNameLength { return nil }
+        return cleaned
+    }
+
+    public static func validateMailboxText(_ text: String?, cfg: UsaContract) -> (ok: Bool, text: String) {
+        let clean = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (clean.count <= cfg.mailbox.maxTextLength, clean)
+    }
+
+    /// Raw P-256 public key: 65 bytes, uncompressed point (starts with 0x04), base64.
+    public static func isValidOwnerKey(_ key: String?) -> Bool {
+        guard let key = key, let data = Data(base64Encoded: key) else { return false }
+        return data.count == 65 && data.first == 0x04
+    }
+
+    public static func mailboxBoardCenter(boardId: String, cellDegrees: Double) -> LatLng? {
+        guard let cell = parseBoardId(boardId) else { return nil }
+        return boardCenterAtCell(cell.x, cell.y, cellDegrees: cellDegrees)
+    }
+
 }

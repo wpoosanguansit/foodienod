@@ -261,6 +261,64 @@ try {
   const opened = await evaluate(`document.querySelector('.usa-post--zk [data-zk-output]').textContent`);
   check(opened.includes(sealedText), "sealed post opens with the passphrase");
 
+  // Personal mailboxes: create with micro-payment, leave an encrypted message, open as owner, renew, then view as a stranger.
+  const boxName = `CDP box ${Date.now()}`;
+  const boxText = `Private note ${Date.now()}`;
+  await evaluate(`document.querySelector('[data-usa-panel-tab="mailboxes"]').click()`);
+  await waitFor(`document.getElementById('usa-mailbox-name') !== null`, "mailbox tab", 10000);
+  await evaluate(`(() => {
+    document.getElementById('usa-mailbox-name').value = ${JSON.stringify(boxName)};
+    document.querySelector('[data-usa-mailbox-create]').click();
+  })()`);
+  await waitFor(`document.getElementById('usa-mailbox-status')?.textContent.includes("created") === true`, "mailbox created", 10000);
+  await waitFor(`document.querySelector('.usa-mailbox-list')?.textContent.includes(${JSON.stringify(boxName)}) === true`, "mailbox listed", 8000);
+  const walletAfterCreate = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
+  check(walletAfterCreate.includes("$0.049"), `mailbox creation charges $0.001 from the demo wallet (${walletAfterCreate})`);
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll('.usa-mailbox-item')].find((el) => el.textContent.includes(${JSON.stringify(boxName)}));
+    item.querySelector('[data-usa-mailbox-open]').click();
+  })()`);
+  await waitFor(`document.getElementById('usa-mailbox-form') !== null`, "mailbox opened for owner", 10000);
+  const beforeRenew = await evaluate(`document.querySelector('.usa-mailbox-meta')?.textContent || ''`);
+  await evaluate(`(() => {
+    document.getElementById('usa-mailbox-text').value = ${JSON.stringify(boxText)};
+    document.getElementById('usa-mailbox-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor(`document.getElementById('usa-mailbox-status')?.textContent.includes("Encrypted message sent") === true`, "mailbox message sent", 10000);
+  await waitFor(`document.getElementById('usa-mailbox-messages')?.textContent.includes(${JSON.stringify(boxText)}) === true`, "owner decrypts mailbox message", 10000);
+  const envelopeLeak = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-mailbox-msg]')];
+    return cards.some((el) => (el.dataset.envelope || '').includes(${JSON.stringify(boxText)}));
+  })()`);
+  check(envelopeLeak === false, "mailbox message is stored as ciphertext only (no plaintext in the envelope)");
+  const mailOwn = await evaluate(`(() => {
+    const badge = document.querySelector('.usa-mailboxes [data-usa-mine]');
+    return !!badge && !badge.hidden;
+  })()`);
+  check(mailOwn === true, "the owner's own mailbox is marked Yours");
+  await evaluate(`document.querySelector('[data-usa-mailbox-renew]').click()`);
+  await waitFor(`document.getElementById('usa-mailbox-status')?.textContent.includes("renewed") === true`, "mailbox renewed", 10000);
+  const afterRenew = await evaluate(`document.querySelector('.usa-mailbox-meta')?.textContent || ''`);
+  check(beforeRenew !== afterRenew, "renewal moves the mailbox expiry forward");
+  await evaluate(`document.querySelector('[data-usa-mailbox-back]').click()`);
+  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$0.048") === true`, "wallet shows the renewal charge", 10000);
+  const walletAfterRenew = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
+  check(walletAfterRenew.includes("$0.048"), `renewing charges another $0.001 (${walletAfterRenew})`);
+  // A stranger (fresh browser identity) sees the message locked.
+  await evaluate(`localStorage.removeItem('foodienod:usa-mailbox-identity:v1')`);
+  await evaluate(`document.querySelector('[data-usa-panel-tab="board"]').click()`);
+  await waitFor(`document.getElementById('usa-mailbox-name') === null`, "back on board tab", 8000);
+  await evaluate(`document.querySelector('[data-usa-panel-tab="mailboxes"]').click()`);
+  await waitFor(`document.querySelectorAll('.usa-mailbox-item').length > 0`, "mailbox list reloaded", 10000);
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll('.usa-mailbox-item')].find((el) => el.textContent.includes(${JSON.stringify(boxName)}));
+    item.querySelector('[data-usa-mailbox-open]').click();
+  })()`);
+  await waitFor(`document.getElementById('usa-mailbox-messages')?.textContent.includes("Encrypted for the owner") === true`, "stranger sees locked mailbox message", 10000);
+  const strangerLeak = await evaluate(`document.getElementById('usa-mailbox-messages').textContent.includes(${JSON.stringify(boxText)})`);
+  check(strangerLeak === false, "a non-owner cannot read the mailbox message");
+  console.log("ok - personal mailbox tab: create, pay, encrypt, decrypt as owner, renew, locked for others");
+
   const boardData = await evaluate(`(() => { const el = document.getElementById('usa-board-data'); return el ? JSON.parse(el.textContent) : null; })()`);
   check(boardData && boardData.posts.length >= 2, `relay board keeps both posts (${boardData?.posts.length})`);
 

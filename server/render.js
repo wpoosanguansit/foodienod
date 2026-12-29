@@ -2,8 +2,13 @@
 // Markup and class names follow the existing stylesheets.
 import { cleanText, pluralize, SECTION_IDS } from "../src/logic.js";
 import {
+  boardCenterAtCell,
+  canPostToBoard,
   contract as usaContract,
+  formatMicros,
   haversineMeters,
+  mailboxPriceText,
+  parseBoardId,
   sampleBoards,
   sampleBoardById,
   sampleBoardPosts,
@@ -841,6 +846,113 @@ function usaGuideHtml(board, u) {
       </div>`;
 }
 
+function usaWhen(ts) {
+  const value = Number(ts);
+  return Number.isFinite(value) && value > 0
+    ? `${new Date(value).toISOString().replace("T", " ").slice(0, 16)} UTC`
+    : "";
+}
+
+function shortKey(key) {
+  const text = String(key || "");
+  return text.length > 12 ? `${text.slice(0, 6)}…${text.slice(-4)}` : text;
+}
+
+/** Mailboxes tab: all personal mailboxes on the board tile in the panel. */
+function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation }) {
+  const mailboxCfg = usaContract.mailbox;
+  const mailboxes = Array.isArray(u.mailboxes) ? u.mailboxes : [];
+  const price = formatMicros(mailboxCfg.priceMicros, mailboxCfg.currency);
+  const priceText = mailboxPriceText(usaContract);
+  const walletLine = `<p class="usa-mailbox-wallet" data-usa-wallet>Demo wallet: loading…</p>`;
+  if (!targetBoardId) {
+    return `<section class="usa-board usa-mailboxes" aria-labelledby="usa-mailbox-title">
+      <h3 id="usa-mailbox-title">Mailboxes on this tile</h3>
+      <p class="usa-board-meta">Allow location to find the tile and its mailboxes.</p>
+    </section>`;
+  }
+  const opened = u.mailbox && u.mailbox.id && u.mailbox.boardId === targetBoardId ? u.mailbox : null;
+  if (opened) {
+    const messages = Array.isArray(u.mailboxMessages) ? u.mailboxMessages : [];
+    const msgCards = messages
+      .map(
+        (message) => `<article class="usa-mailbox-msg" data-mailbox-msg data-mailbox-id="${esc(message.id)}" data-owner-key="${esc(opened.ownerKey)}" data-envelope="${esc(JSON.stringify(message.envelope))}">
+        <p class="usa-mailbox-msg-head">Encrypted message · ${esc(usaWhen(message.createdAt))}</p>
+        <div class="usa-mailbox-msg-body" data-mailbox-output><p class="usa-mailbox-locked">Encrypted for the owner. Only the owner can open it.</p></div>
+      </article>`,
+      )
+      .join("\n        ");
+    const canSend = opened.active && inRange;
+    const ruleText = !opened.active
+      ? "This mailbox has expired. Only a renewal by its owner accepts new messages."
+      : inRange
+        ? "You are within " + usaContract.board.radiusMeters + " m of this tile’s center. Your message will be encrypted for the owner."
+        : "You must be within " + usaContract.board.radiusMeters + " m of this tile’s center to leave a message.";
+    return `<section class="usa-board usa-mailboxes" aria-labelledby="usa-mailbox-title" data-mailbox-board="${esc(targetBoardId)}" data-owner-key="${esc(opened.ownerKey)}">
+      <button class="usa-btn usa-mailbox-back" type="button" data-usa-mailbox-back>← All mailboxes</button>
+      <div class="usa-mailbox-head">
+        <h3 id="usa-mailbox-title">${esc(opened.name)}</h3>
+        ${opened.active ? '<span class="usa-badge">Active</span>' : '<span class="usa-badge usa-badge--zk">Expired</span>'}
+        <span class="usa-mailbox-mine usa-badge usa-badge--sample" data-usa-mine hidden>Yours</span>
+      </div>
+      <p class="usa-mailbox-meta">${opened.messageCount} ${opened.messageCount === 1 ? "message" : "messages"} · ${opened.active ? `Active until ${esc(usaWhen(opened.expiresAt))}` : `Expired on ${esc(usaWhen(opened.expiresAt))}`} · renew for ${esc(priceText)}</p>
+      <p class="usa-mailbox-key" data-usa-mailbox-owner="${esc(opened.ownerKey)}">Owner key ${esc(shortKey(opened.ownerKey))}</p>
+      <button class="usa-btn usa-mailbox-renew" type="button" data-usa-mailbox-renew="${esc(opened.id)}" hidden>Renew — ${esc(price)}</button>
+      <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
+      <h4 class="usa-posts-title">Messages</h4>
+      <div class="usa-mailbox-messages" id="usa-mailbox-messages">${msgCards || '<p class="usa-posts-empty">No messages in this mailbox yet.</p>'}</div>
+      <p class="${cls("usa-board-rule", canSend ? "is-allowed" : "is-blocked")}">${esc(ruleText)}</p>
+      ${canSend
+        ? `<form class="usa-mailbox-form" id="usa-mailbox-form" data-mailbox-id="${esc(opened.id)}" data-owner-key="${esc(opened.ownerKey)}" data-board-id="${esc(targetBoardId)}">
+        <label class="usa-field" for="usa-mailbox-text"><span>Message for this mailbox (encrypted for the owner only)</span>
+          <textarea id="usa-mailbox-text" rows="2" maxlength="${mailboxCfg.maxTextLength}" placeholder="Write a private message…"></textarea>
+        </label>
+        <label class="usa-field" for="usa-mailbox-media"><span>Image (up to 5 MB) or video (up to 25 MB), optional</span>
+          <input id="usa-mailbox-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+        </label>
+        <button class="usa-btn usa-btn--primary" type="submit">Send encrypted message</button>
+        <p class="usa-mailbox-hint">Your text, image, or video is encrypted on this device with the owner’s public key. Only the owner can open it.</p>
+      </form>`
+        : ""}
+    </section>`;
+  }
+  const cards = mailboxes
+    .map(
+      (mailbox) => `<li class="usa-mailbox-item" data-mailbox-id="${esc(mailbox.id)}" data-owner-key="${esc(mailbox.ownerKey)}">
+        <div class="usa-mailbox-head">
+          <strong>${esc(mailbox.name)}</strong>
+          ${mailbox.active ? '<span class="usa-badge">Active</span>' : '<span class="usa-badge usa-badge--zk">Expired</span>'}
+          <span class="usa-mailbox-mine usa-badge usa-badge--sample" data-usa-mine hidden>Yours</span>
+        </div>
+        <p class="usa-mailbox-meta">${mailbox.messageCount} ${mailbox.messageCount === 1 ? "message" : "messages"} · ${mailbox.active ? `Active until ${esc(usaWhen(mailbox.expiresAt))}` : `Expired on ${esc(usaWhen(mailbox.expiresAt))}`}</p>
+        <p class="usa-mailbox-key">Owner key ${esc(shortKey(mailbox.ownerKey))}</p>
+        <div class="usa-mailbox-actions">
+          <button class="usa-btn" type="button" data-usa-mailbox-open="${esc(mailbox.id)}">${mailbox.active && inRange ? "Open / leave a message" : "Open messages"}</button>
+          <button class="usa-btn usa-mailbox-renew" type="button" data-usa-mailbox-renew="${esc(mailbox.id)}" hidden>Renew — ${esc(price)}</button>
+        </div>
+      </li>`,
+    )
+    .join("\n        ");
+  return `<section class="usa-board usa-mailboxes" aria-labelledby="usa-mailbox-title" data-mailbox-board="${esc(targetBoardId)}">
+      <div class="usa-mailbox-head">
+        <h3 id="usa-mailbox-title">Mailboxes on this tile</h3>
+        <span class="usa-board-count">${mailboxes.length} ${mailboxes.length === 1 ? "mailbox" : "mailboxes"}</span>
+      </div>
+      <p class="usa-board-meta">${esc(targetBoardId)} ${targetCenter ? `· ${esc(`center ${targetCenter.lat}, ${targetCenter.lng}`)}` : ""}</p>
+      <div class="usa-mailbox-create">
+        <label class="usa-field" for="usa-mailbox-name"><span>Create your mailbox on this tile</span>
+          <input id="usa-mailbox-name" type="text" maxlength="${mailboxCfg.maxNameLength}" placeholder="e.g. Sam’s kitchen tips" autocomplete="off">
+        </label>
+        <button class="usa-btn usa-btn--primary" type="button" data-usa-mailbox-create data-mailbox-board="${esc(targetBoardId)}">Create &amp; pay ${esc(price)}</button>
+        ${walletLine}
+        <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} from a demo wallet and must be renewed to stay active. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
+      </div>
+      <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
+      <h4 class="usa-posts-title">All mailboxes for this map tile</h4>
+      ${cards ? `<ul class="usa-mailbox-list">${cards}</ul>` : '<p class="usa-mailbox-empty">No mailboxes on this tile yet. Create the first one.</p>'}
+    </section>`;
+}
+
 function usaSampleBoardHtml(u, board) {
   const posts = Array.isArray(u.viewedPosts) ? u.viewedPosts : [];
   const postCards = posts.map(usaPostHtml).join("\n        ");
@@ -909,6 +1021,25 @@ function usaControlsHtml(m) {
         posts: Array.isArray(u.viewedPosts) ? u.viewedPosts : [],
       }
     : null;
+  // Mailbox tab context: the viewed sample board's tile, or the location tile.
+  const mailTargetBoardId = viewed ? viewed.boardId : u.boardId || "";
+  const mailCell = mailTargetBoardId ? parseBoardId(mailTargetBoardId) : null;
+  const mailTargetCenter = mailCell
+    ? boardCenterAtCell(mailCell.x, mailCell.y)
+    : hasLocation
+      ? { lng: u.boardLng, lat: u.boardLat }
+      : null;
+  const mailboxInRange = Boolean(
+    mailTargetCenter &&
+      hasLocation &&
+      canPostToBoard({ lng: u.userLng, lat: u.userLat }, mailTargetCenter, usaContract.board.radiusMeters),
+  );
+  const mailboxes = Array.isArray(u.mailboxes) ? u.mailboxes : [];
+  const onMailboxes = u.panelTab === "mailboxes";
+  const panelTabs = `<div class="usa-panel-tabs" role="tablist" aria-label="Board panel">
+      <button class="${cls("usa-panel-tab", !onMailboxes && "is-active")}" type="button" role="tab" aria-selected="${ariaBool(!onMailboxes)}" data-usa-panel-tab="board">Board</button>
+      <button class="${cls("usa-panel-tab", onMailboxes && "is-active")}" type="button" role="tab" aria-selected="${ariaBool(onMailboxes)}" data-usa-panel-tab="mailboxes">Mailboxes <span class="usa-tab-count">${mailboxes.length}</span></button>
+    </div>`;
   const rule = canPost
     ? `You are ${u.distanceMeters ?? 0} m from this board’s center. You can post here.`
     : hasLocation
@@ -964,6 +1095,16 @@ function usaControlsHtml(m) {
       <h4 class="usa-posts-title">Posts on this board</h4>
       <div class="usa-posts" id="usa-posts">${postCards || `<p class="usa-posts-empty">No posts on this board yet.</p>`}</div>
     </section>`;
+  const panelBody = onMailboxes
+    ? usaMailboxesHtml(u, {
+        targetBoardId: mailTargetBoardId,
+        targetCenter: mailTargetCenter,
+        inRange: mailboxInRange,
+        hasLocation,
+      })
+    : viewed
+      ? usaSampleBoardHtml(u, viewed)
+      : userBoardHtml;
   return `<aside class="${cls("usa-controls", viewed && "is-sample")}" id="usa-controls" aria-label="Map and board panel" data-level="${esc(u.level)}" data-state-code="${esc(u.stateCode)}" data-city="${esc(u.city)}" data-address="${esc(u.address)}" data-board="${esc(u.boardId)}" data-can-post="${ariaBool(canPost)}" data-view-board="${esc(viewed ? viewed.id : "")}">
     <nav class="usa-breadcrumb" aria-label="Map location">${crumbs}</nav>
     <form class="usa-search-form" id="usa-search-form" role="search" autocomplete="off">
@@ -978,7 +1119,8 @@ function usaControlsHtml(m) {
       <button class="usa-btn" type="button" data-usa-zoom="out" aria-label="Zoom out">−</button>
     </div>
     ${usaSampleChipsHtml(u)}
-    ${viewed ? usaSampleBoardHtml(u, viewed) : userBoardHtml}
+    ${panelTabs}
+    ${panelBody}
     <script type="application/json" id="usa-board-data">${jsonForScript(boardData)}</script>
     ${viewData ? `<script type="application/json" id="usa-view-board-data">${jsonForScript(viewData)}</script>` : ""}
   </aside>`;

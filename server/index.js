@@ -7,12 +7,14 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanText } from "../src/logic.js";
 import {
+  boardCenterAtCell,
   canAddPost,
   canPostToBoard,
   cleanPost,
   contract as usaContract,
   isZkEnvelope,
   isValidBoardId,
+  parseBoardId,
   postKindForMime,
   sampleBoardById,
   sampleBoards,
@@ -47,6 +49,7 @@ import {
 import { loadGraphFromApi, loadMatchesFromApi, searchFromApi } from "./api.js";
 import { mapControlsHtml, pickerChipsHtml, renderApp, renderPage, searchResultsHtml, usaControlsHtml } from "./render.js";
 import { createUsaStore } from "./usa-store.js";
+import { createMailboxStore } from "./usa-mailboxes.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DIST = join(ROOT, "dist");
@@ -55,6 +58,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const COOKIE_NAME = "foodienod_sid";
 const sessions = new Map();
 const usaStore = createUsaStore({ dir: join(ROOT, ".data", "usa-map", "freenet") });
+const mailboxStore = createMailboxStore({ dir: join(ROOT, ".data", "usa-map", "freenet") });
 
 const MIME = {
   ".js": "text/javascript; charset=utf-8",
@@ -353,6 +357,36 @@ function refreshUsaBoard(state) {
   state.usa.sampleCounts = Object.fromEntries(
     sampleBoards.map((board) => [board.id, usaStore.getBoard(board.boardId).posts.length]),
   );
+  // Mailboxes for the tile shown in the panel: the view board, or the user's board.
+  const targetBoard = viewed ? viewed.boardId : state.usa.boardId;
+  state.usa.mailboxTarget = targetBoard;
+  state.usa.mailboxes = targetBoard ? mailboxStore.listBoard(targetBoard) : [];
+  const openedId = state.usa.mailboxId;
+  const opened = openedId ? mailboxStore.getView(openedId) : null;
+  if (!opened || opened.boardId !== targetBoard) {
+    state.usa.mailboxId = "";
+    state.usa.mailbox = null;
+    state.usa.mailboxMessages = [];
+  } else {
+    state.usa.mailbox = opened;
+    state.usa.mailboxMessages = mailboxStore.listMessages(openedId);
+  }
+}
+
+async function readJsonBody(req, limit) {
+  const raw = await readRawBody(req, limit);
+  if (raw === null) return { tooLarge: true };
+  try {
+    const value = JSON.parse(raw.toString("utf8") || "null");
+    return value && typeof value === "object" ? { body: value } : { body: null };
+  } catch {
+    return { body: null };
+  }
+}
+
+function mailboxCenter(boardId) {
+  const cell = parseBoardId(boardId);
+  return cell ? boardCenterAtCell(cell.x, cell.y) : null;
 }
 
 async function readRawBody(req, limit) {
@@ -525,6 +559,104 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    // Personal mailboxes: demo wallets, mailbox lists, encrypted messages.
+    if (pathname === "/api/usa/mailboxes/wallet" && (req.method === "GET" || req.method === "POST")) {
+      let walletId = String(url.searchParams.get("walletId") || "");
+      if (req.method === "POST") {
+        const parsed = await readJsonBody(req, 4000);
+        if (parsed.tooLarge) {
+          send(res, 413, "text/plain; charset=utf-8", "Body too large");
+          return;
+        }
+        walletId = String(parsed.body?.walletId || walletId);
+      }
+      const result = mailboxStore.getOrCreateWallet(walletId);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (pathname === "/api/usa/mailboxes" && req.method === "GET") {
+      const boardId = url.searchParams.get("boardId") || "";
+      sendJson(res, 200, {
+        boardId,
+        now: mailboxStore.now(),
+        currency: usaContract.mailbox.currency,
+        priceMicros: usaContract.mailbox.priceMicros,
+        periodDays: usaContract.mailbox.periodDays,
+        mailboxes: mailboxStore.listBoard(boardId),
+      });
+      return;
+    }
+
+    if (pathname === "/api/usa/mailboxes/create" && req.method === "POST") {
+      const parsed = await readJsonBody(req, 16000);
+      if (parsed.tooLarge) {
+        send(res, 413, "text/plain; charset=utf-8", "Body too large");
+        return;
+      }
+      if (!parsed.body) {
+        sendJson(res, 400, { ok: false, error: "The mailbox request is not valid." });
+        return;
+      }
+      const result = mailboxStore.create(parsed.body);
+      sendJson(res, result.ok ? 201 : 400, result);
+      return;
+    }
+
+    if (pathname === "/api/usa/mailboxes/renew" && req.method === "POST") {
+      const parsed = await readJsonBody(req, 8000);
+      if (parsed.tooLarge) {
+        send(res, 413, "text/plain; charset=utf-8", "Body too large");
+        return;
+      }
+      if (!parsed.body) {
+        sendJson(res, 400, { ok: false, error: "The renewal request is not valid." });
+        return;
+      }
+      const result = mailboxStore.renew(parsed.body);
+      sendJson(res, result.ok ? 200 : 400, result);
+      return;
+    }
+
+    if (pathname.startsWith("/api/usa/mailboxes/") && pathname.endsWith("/messages")) {
+      const mailboxId = pathname.slice("/api/usa/mailboxes/".length, -"/messages".length);
+      const mailbox = mailboxStore.get(mailboxId);
+      if (!mailbox) {
+        sendJson(res, 404, { ok: false, error: "Mailbox not found." });
+        return;
+      }
+      if (req.method === "GET") {
+        sendJson(res, 200, {
+          ok: true,
+          mailbox: mailboxStore.getView(mailboxId),
+          messages: mailboxStore.listMessages(mailboxId),
+        });
+        return;
+      }
+      if (req.method === "POST") {
+        const parsed = await readJsonBody(req, 60000);
+        if (parsed.tooLarge) {
+          send(res, 413, "text/plain; charset=utf-8", "Body too large");
+          return;
+        }
+        const body = parsed.body;
+        const center = mailboxCenter(mailbox.boardId);
+        const user = body ? { lng: Number(body.lng), lat: Number(body.lat) } : null;
+        if (!body || !center || !user || !Number.isFinite(user.lng) || !Number.isFinite(user.lat) || !canPostToBoard(user, center, usaContract.board.radiusMeters)) {
+          sendJson(res, 403, {
+            ok: false,
+            error: `You can leave a message in this mailbox only within ${usaContract.board.radiusMeters} m of the board center.`,
+          });
+          return;
+        }
+        const result = mailboxStore.addMessage(mailboxId, body);
+        sendJson(res, result.ok ? 201 : 400, result);
+        return;
+      }
+      send(res, 405, "text/plain; charset=utf-8", "Method not allowed");
+      return;
+    }
+
     // Media upload (raw bytes) and read. Zero-knowledge media is ciphertext.
     if (pathname === "/api/usa/media" && req.method === "POST") {
       const mime = String(req.headers["x-media-mime"] || "application/octet-stream").toLowerCase();
@@ -585,6 +717,12 @@ const server = createServer(async (req, res) => {
         refreshUsaBoard(session.state);
       } else if (action === "post") {
         await applyUsaPost(session.state, params);
+      } else if (action === "tab") {
+        session.state.usa.panelTab = params.get("tab") === "mailboxes" ? "mailboxes" : "board";
+        if (session.state.usa.panelTab === "board") session.state.usa.mailboxId = "";
+      } else if (action === "mailbox-open") {
+        session.state.usa.panelTab = "mailboxes";
+        session.state.usa.mailboxId = String(params.get("mailboxId") || "").slice(0, 40);
       } else {
         send(res, 404, "text/plain; charset=utf-8", "Unknown action");
         return;

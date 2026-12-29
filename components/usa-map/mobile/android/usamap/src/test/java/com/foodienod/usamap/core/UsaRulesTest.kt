@@ -404,4 +404,65 @@ class UsaRulesTest {
         assertTrue(UsaRules.canReadPost(sealedPost, true))
         assertTrue(UsaRules.canReadPost(publicPost, false))
     }
+
+    @Test
+    fun mailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys() {
+        val data = loadData()
+        val c = data.contract
+        assertEquals(1000L, c.mailbox.priceMicros)
+        assertEquals("USD", c.mailbox.currency)
+        assertEquals(30, c.mailbox.periodDays)
+        assertEquals(50000L, c.mailbox.trialMicros)
+        assertEquals("ECDH-P256", c.mailbox.keyAlg)
+        assertEquals("HKDF-SHA256", c.mailbox.kdf)
+        assertEquals("AES-256-GCM", c.mailbox.cipher)
+        assertEquals("foodienod-mailbox-v1", c.mailbox.hkdfInfo)
+        assertEquals("$0.001", UsaRules.formatMicros(1000))
+        assertEquals("$0.05", UsaRules.formatMicros(50000))
+        assertEquals("$0", UsaRules.formatMicros(0))
+        assertEquals("$0.001 / 30 days", UsaRules.mailboxPriceText(c))
+        val now = 1_767_000_000_000L
+        assertTrue(UsaRules.mailboxActive(now + 1, now))
+        assertFalse(UsaRules.mailboxActive(now, now))
+        assertEquals(now + 30L * 86_400_000L, UsaRules.renewedExpiry(0, now, 30))
+        assertEquals(now + 35L * 86_400_000L, UsaRules.renewedExpiry(now + 5L * 86_400_000L, now, 30))
+        assertEquals("Sam’s tips", UsaRules.validMailboxName("  Sam’s   tips ", c))
+        assertNull(UsaRules.validMailboxName("", c))
+        assertNull(UsaRules.validMailboxName("x".repeat(41), c))
+        assertTrue(UsaRules.validateMailboxText("hi", c).first)
+        assertFalse(UsaRules.validateMailboxText("x".repeat(281), c).first)
+
+        val owner = UsaZk.generateMailboxIdentity().fold({ throw AssertionError(it.message) }, { it })
+        val other = UsaZk.generateMailboxIdentity().fold({ throw AssertionError(it.message) }, { it })
+        assertTrue(UsaRules.isValidOwnerKey(owner.publicKey))
+        assertTrue(UsaRules.isValidOwnerKey(other.publicKey))
+        assertFalse(UsaRules.isValidOwnerKey("nope"))
+        assertEquals(65, java.util.Base64.getDecoder().decode(owner.publicKey).size)
+
+        val prepared = UsaZk.prepareMailboxSeal(owner.publicKey, c).fold({ throw AssertionError(it.message) }, { it })
+        val payload = "{\"kind\":\"video\",\"text\":\"Only for Sam\",\"media\":{\"id\":\"m12345678\",\"mime\":\"video/mp4\",\"size\":2048,\"iv\":\"abcd1234abcd1234\"}}"
+        val envelope = UsaZk.sealMailboxPayload(prepared, payload, c).fold({ throw AssertionError(it.message) }, { it })
+        assertFalse(envelope.ciphertext.contains("Only for Sam"))
+        assertFalse(envelope.epk == owner.publicKey)
+        val opened = UsaZk.openMailboxEnvelope(owner, envelope, c).fold({ throw AssertionError(it.message) }, { it })
+        assertEquals(payload, opened.payloadJson)
+        assertTrue(UsaZk.openMailboxEnvelope(other, envelope, c).isLeft())
+        val tampered = envelope.copy(ciphertext = envelope.ciphertext.dropLast(4) + "AAAA")
+        assertTrue(UsaZk.openMailboxEnvelope(owner, tampered, c).isLeft())
+        assertTrue(UsaZk.prepareMailboxSeal("not-a-key", c).isLeft())
+        val media = UsaZk.encryptBytes(prepared.key, "hello image".toByteArray(), c.zk.ivBytes).fold({ throw AssertionError(it.message) }, { it })
+        val plain = UsaZk.decryptBytes(opened.key, media.iv, media.bytes).fold({ throw AssertionError(it.message) }, { it })
+        assertEquals("hello image", String(plain))
+    }
+
+    @Test
+    fun mailboxBoardCenterFollowsTheBoardCell() {
+        val data = loadData()
+        val id = UsaRules.boardIdFor(sf.lng, sf.lat, data.contract.board.cellDegrees)
+        val center = UsaRules.mailboxBoardCenter(id, data.contract.board.cellDegrees)
+        assertNotNull(center)
+        assertTrue(UsaRules.canPostToBoard(sf, center!!, data.contract.board.radiusMeters))
+        assertNull(UsaRules.mailboxBoardCenter("not-a-board", data.contract.board.cellDegrees))
+    }
+
 }

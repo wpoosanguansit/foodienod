@@ -77,6 +77,10 @@ if (contract) {
   check(contract.drill?.levelMinZoom?.state === 5 && contract.drill?.levelMinZoom?.city === 10 && contract.drill?.levelMinZoom?.address === 15, "contract drill thresholds are 5 / 10 / 15");
   check(contract.zk?.kdf === "PBKDF2-SHA256" && contract.zk?.iterations === 210000 && contract.zk?.cipher === "AES-256-GCM", "contract ZK is PBKDF2-SHA256 x210000 + AES-256-GCM");
   check(contract.freenet?.relayPath === "/api/usa/freenet", "contract relay path is /api/usa/freenet");
+  check(contract.mailbox?.priceMicros === 1000 && contract.mailbox?.currency === "USD" && contract.mailbox?.periodDays === 30, "contract mailbox costs 1000 micros per 30 days");
+  check(contract.mailbox?.trialMicros === 50000, "contract mailbox demo wallet starts at 50000 micros");
+  check(contract.mailbox?.maxMailboxesPerBoard === 12 && contract.mailbox?.maxMessagesPerMailbox === 100 && contract.mailbox?.maxNameLength === 40 && contract.mailbox?.maxTextLength === 280, "contract mailbox caps are 12 per board, 100 messages, 40-char name, 280-char text");
+  check(contract.mailbox?.keyAlg === "ECDH-P256" && contract.mailbox?.kdf === "HKDF-SHA256" && contract.mailbox?.cipher === "AES-256-GCM" && contract.mailbox?.hkdfInfo === "foodienod-mailbox-v1" && contract.mailbox?.envelopeVersion === 1, "contract mailbox encryption is ECDH-P256 + HKDF-SHA256 + AES-256-GCM v1");
 }
 if (regions) {
   check(regions.states?.length === 51, "regions have 51 states");
@@ -123,10 +127,12 @@ if (role === "web" || role === "all") {
   requireFiles([
     "components/usa-map/web/rules.ts",
     "components/usa-map/web/zk.ts",
+    "components/usa-map/web/mailbox.ts",
     "components/usa-map/web/freenet.ts",
     "components/usa-map/web/geo-runtime.ts",
     "components/usa-map/web/map-view.ts",
     "server/usa-store.js",
+    "server/usa-mailboxes.js",
     "server/index.js",
     "server/render.js",
     "src/state.js",
@@ -151,6 +157,13 @@ if (role === "web" || role === "all") {
     "initialView",
   ]);
   requireTokens("components/usa-map/web/zk.ts", ["PBKDF2", "AES-GCM", "deriveKey", "sealWithPreparedKey", "openPayloadPromise"]);
+  requireTokens("components/usa-map/web/mailbox.ts", ["createMailboxIdentity", "prepareMailboxKey", "sealMailboxPayload", "openMailboxEnvelope", "encryptMailboxMedia", "encryptBytes", "decryptBytes", "ECDH", "HKDF"]);
+  requireTokens("components/usa-map/web/rules.ts", ["mailboxPriceText", "mailboxActive", "validMailboxName", "cleanMailboxEnvelope", "validateMailboxText", "isValidOwnerKey"]);
+  requireTokens("server/usa-mailboxes.js", ["createMailboxStore", "getOrCreateWallet", "listBoard", "addMessage", "renew", "priceMicros", "hashToken", "renewHash"]);
+  requireTokens("server/index.js", ["/api/usa/mailboxes/wallet", "/api/usa/mailboxes/create", "/api/usa/mailboxes/renew", "/messages", "canPostToBoard", "parseBoardId", "createMailboxStore", "action === \"mailbox-open\""]);
+  requireTokens("server/render.js", ["usa-panel-tabs", "data-usa-panel-tab", "usa-mailbox-form", "data-usa-mailbox-open", "data-usa-mailbox-create", "data-usa-mailbox-renew", "data-mailbox-output"]);
+  requireTokens("src/client/main.js", ["syncUsaMailboxes", "createUsaMailbox", "renewUsaMailbox", "submitUsaMailboxMessage", "sealMailboxPayload", "openMailboxEnvelope", "decryptBytes", "MAILBOX_IDENTITY_KEY"]);
+  requireTokens("scripts/usa-map-cdp-check.mjs", ["personal mailbox tab", "Encrypted for the owner", "data-usa-mailbox-open"]);
   requireTokens("components/usa-map/web/freenet.ts", ["createRelayTransport", "freenetBoardAddress", "publishPost", "fetchBoard"]);
   requireTokens("components/usa-map/web/rules.ts", ["sampleBoards", "sampleBoardById", "sampleBoardPosts", "nearestSampleBoard", "recentMessageBadge", "BOARD_PIN_CLUSTER_RADIUS"]);
   requireTokens("components/usa-map/web/map-view.ts", ["createUsaMap", "locateMe", "showCountry", "flyToAddress", "setBoard", "setPins", "places", "MapLibre", "styleUrl", "onBoardSelect", "usa-board-pins", "usa-board-pin", "usa-board-clusters", "setSampleBoard", "showBoard"]);
@@ -168,6 +181,7 @@ if (role === "web" || role === "all") {
     "Freenet relay transport publishes and fetches board state",
     "sample boards are pinned at their cell",
     "board pins show recent message counts and cluster when close",
+    "personal mailboxes charge micro-payments",
   ]);
 }
 
@@ -219,6 +233,13 @@ if (role === "android" || role === "all") {
     "BOARD_PIN_CLUSTER_RADIUS",
   ]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaDataLoader.kt`, ["boards.json", "SampleBoard"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaRules.kt`, ["formatMicros", "mailboxPriceText", "mailboxActive", "renewedExpiry", "validMailboxName", "validateMailboxText", "mailboxBoardCenter"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaModels.kt`, ["MailboxConfig", "MailboxEnvelope", "MailboxMessage", "MailboxWallet"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaZk.kt`, ["generateMailboxIdentity", "prepareMailboxSeal", "sealMailboxPayload", "openMailboxEnvelope", "ECDH"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaRelay.kt`, ["interface MailboxTransport", "fetchWallet", "createMailbox", "renewMailbox", "fetchMailboxes", "fetchMailboxMessages", "sendMailboxMessage", "/api/usa/mailboxes"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMapState.kt`, ["selectPanelTab", "refreshMailboxes", "openMailbox", "createMailbox", "renewMailbox", "sendMailboxMessage", "mailboxTransport"]);
+  requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMap.kt`, ["MailboxPanel", "AndroidMailboxKeyStore", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message"]);
+  requireTokens(`${base}/usamap/src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt`, ["mailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys", "mailboxBoardCenterFollowsTheBoardCell"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/ui/UsaMapState.kt`, ["selectSampleBoard", "sampleGuide", "closeSampleBoard", "quickPost", "openOwnBoard", "panelRequest"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaZk.kt`, ["PBKDF2WithHmacSHA256", "AES/GCM/NoPadding", "prepareKey", "sealPayloadWithKey", "openPayload", "encryptBytes", "decryptBytes"]);
   requireTokens(`${base}/usamap/src/main/java/com/foodienod/usamap/core/UsaRelay.kt`, ["interface FreenetTransport", "RelayFreenetTransport", "fetchBoard", "publishPost", "uploadMedia", "fetchMedia", "/api/usa/media"]);
@@ -277,6 +298,12 @@ if (role === "ios" || role === "all") {
   ]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaData.swift`, ["boards", "sampleBoards"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaZk.swift`, ["PBKDF2-SHA256", "CCKeyDerivationPBKDF", "AES.GCM.seal", "AES.GCM.open", "prepareKey", "encryptBytes", "decryptBytes"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRules.swift`, ["formatMicros", "mailboxPriceText", "mailboxActive", "renewedExpiry", "validMailboxName", "validateMailboxText", "mailboxBoardCenter"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaModels.swift`, ["MailboxConfig", "MailboxEnvelope", "MailboxMessage", "MailboxWallet"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaZk.swift`, ["generateMailboxIdentity", "prepareMailboxSeal", "sealMailboxPayload", "openMailboxEnvelope", "P256.KeyAgreement"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRelay.swift`, ["protocol MailboxTransport", "fetchWallet", "createMailbox", "renewMailbox", "fetchMailboxes", "fetchMailboxMessages", "sendMailboxMessage", "/api/usa/mailboxes"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["mailboxPanel", "Create & pay", "Mailboxes (", "Encrypted for the owner", "Send encrypted message", "showMailboxPicker"]);
+  requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapController.swift`, ["selectPanelTab", "refreshMailboxes", "openMailbox", "createMailbox", "renewMailbox", "sendMailboxMessage", "mailboxTransport", "foodienod.usa.mailbox.identity.v1"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapCore/UsaRelay.swift`, ["protocol FreenetTransport", "RelayFreenetTransport", "fetchBoard", "publishPost", "uploadMedia", "fetchMedia", "/api/usa/media"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapView.swift`, ["FoodienodUsaMapScreen", "FoodienodUsaMapView", "UsaMapRepresentable", "Show this address", "Open sealed post", "How to add a simple post to this board", "Show board", "Leave a message on this board", "More options: photo, video, or sealed post"]);
   requireTokens(`${base}/Sources/FoodienodUsaMapUI/UsaMapController.swift`, ["selectSampleBoard", "sampleGuide", "closeSampleBoard", "quickPost", "openOwnBoard", "panelRequest"]);
@@ -293,6 +320,8 @@ if (role === "ios" || role === "all") {
     "testSealedPostFromWebOpensOnIOSAndBack",
     "testSampleBoardsAreSeededAtTheirCell",
     "testBoardPinsShowRecentMessageCountsAndClusterWhenClose",
+    "testMailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys",
+    "testMailboxBoardCenterFollowsTheBoardCell",
   ]) {
     check(tests.includes(name), `iOS tests contain ${name}`);
   }

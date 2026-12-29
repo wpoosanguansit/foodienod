@@ -662,3 +662,153 @@ button.usa-crumb {
     padding: 12px;
   }
 }
+
+/* Personal mailboxes tab (P-070) */
+.usa-panel-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 8px;
+  padding: 4px;
+  border: 1px solid #d7e0dc;
+  border-radius: 12px;
+  background: #f2f7f5;
+}
+.usa-panel-tab {
+  flex: 1;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #23433a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.usa-panel-tab.is-active {
+  background: #ffffff;
+  border-color: #0d9488;
+  color: #0b5f57;
+}
+.usa-tab-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 16px;
+}
+.usa-mailboxes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.usa-mailbox-create {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #d7e0dc;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+.usa-mailbox-wallet,
+.usa-mailbox-hint,
+.usa-mailbox-meta,
+.usa-mailbox-key {
+  margin: 0;
+  color: #4b625b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.usa-mailbox-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.usa-mailbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.usa-mailbox-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid #d7e0dc;
+  border-radius: 12px;
+  background: #ffffff;
+}
+.usa-mailbox-item.is-mine {
+  border-color: #f59e0b;
+  background: #fffbf1;
+}
+.usa-mailbox-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.usa-mailbox-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.usa-mailbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.usa-mailbox-back {
+  align-self: flex-start;
+}
+.usa-mailbox-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.usa-mailbox-msg {
+  padding: 10px;
+  border: 1px solid #d7e0dc;
+  border-radius: 12px;
+  background: #f7faf9;
+}
+.usa-mailbox-msg-head {
+  margin: 0 0 4px;
+  color: #4b625b;
+  font-size: 12px;
+}
+.usa-mailbox-msg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.usa-mailbox-locked {
+  margin: 0;
+  color: #6b7c76;
+  font-size: 13px;
+  font-style: italic;
+}
+.usa-mailbox-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.usa-mailbox-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #d7e0dc;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+.usa-mailbox-empty {
+  margin: 0;
+  color: #60736c;
+  font-size: 13px;
+}

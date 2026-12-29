@@ -5,11 +5,14 @@
     "map": "MapLibre",
     "tiles": "OpenFreeMap",
     "styleUrl": "https://tiles.openfreemap.org/styles/bright",
-    "attribution": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap",
+    "attribution": "OpenFreeMap \u00a9 OpenMapTiles Data from OpenStreetMap",
     "geocoder": "https://nominatim.openstreetmap.org"
   },
   "view": {
-    "fallbackCenter": [-98.5795, 39.8283],
+    "fallbackCenter": [
+      -98.5795,
+      39.8283
+    ],
     "fallbackZoom": 3.2,
     "locationZoom": 16,
     "minZoom": 2.5,
@@ -19,7 +22,12 @@
     "addressZoom": 18
   },
   "drill": {
-    "levels": ["country", "state", "city", "address"],
+    "levels": [
+      "country",
+      "state",
+      "city",
+      "address"
+    ],
     "levelMinZoom": {
       "country": 2.5,
       "state": 5,
@@ -33,13 +41,24 @@
     "maxTextLength": 280,
     "maxSnapshotBytes": 5242880,
     "maxVideoBytes": 26214400,
-    "allowedImageTypes": ["image/jpeg", "image/png", "image/webp"],
-    "allowedVideoTypes": ["video/mp4", "video/webm", "video/quicktime"],
+    "allowedImageTypes": [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ],
+    "allowedVideoTypes": [
+      "video/mp4",
+      "video/webm",
+      "video/quicktime"
+    ],
     "maxPostsPerBoard": 200,
     "publicBoardListLimit": 50
   },
   "visibility": {
-    "modes": ["public", "zk"],
+    "modes": [
+      "public",
+      "zk"
+    ],
     "default": "public"
   },
   "zk": {
@@ -59,8 +78,30 @@
     "stateVersion": 1
   },
   "places": {
-    "categories": ["restaurant", "cafe", "bakery", "bar", "grocery"],
+    "categories": [
+      "restaurant",
+      "cafe",
+      "bakery",
+      "bar",
+      "grocery"
+    ],
     "visibleMinZoom": 4,
     "addressSearchMinZoom": 13
+  },
+  "mailbox": {
+    "priceMicros": 1000,
+    "currency": "USD",
+    "periodDays": 30,
+    "trialMicros": 50000,
+    "maxMailboxesPerBoard": 12,
+    "maxMessagesPerMailbox": 100,
+    "maxNameLength": 40,
+    "maxTextLength": 280,
+    "maxEnvelopeChars": 24000,
+    "keyAlg": "ECDH-P256",
+    "kdf": "HKDF-SHA256",
+    "cipher": "AES-256-GCM",
+    "hkdfInfo": "foodienod-mailbox-v1",
+    "envelopeVersion": 1
   }
 }

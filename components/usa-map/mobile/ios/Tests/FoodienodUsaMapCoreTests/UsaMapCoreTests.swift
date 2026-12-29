@@ -420,4 +420,82 @@ final class UsaMapCoreTests: XCTestCase {
         XCTAssertTrue(UsaRules.canReadPost(sealedPost, hasKey: true))
         XCTAssertTrue(UsaRules.canReadPost(publicPost, hasKey: false))
     }
+
+    func testMailboxRulesPriceSealForOwnerOnlyAndRejectOtherKeys() throws {
+        let config = try loadData().contract
+        XCTAssertEqual(config.mailbox.priceMicros, 1000)
+        XCTAssertEqual(config.mailbox.currency, "USD")
+        XCTAssertEqual(config.mailbox.periodDays, 30)
+        XCTAssertEqual(config.mailbox.trialMicros, 50000)
+        XCTAssertEqual(config.mailbox.keyAlg, "ECDH-P256")
+        XCTAssertEqual(config.mailbox.kdf, "HKDF-SHA256")
+        XCTAssertEqual(config.mailbox.cipher, "AES-256-GCM")
+        XCTAssertEqual(config.mailbox.hkdfInfo, "foodienod-mailbox-v1")
+        XCTAssertEqual(UsaRules.formatMicros(1000), "$0.001")
+        XCTAssertEqual(UsaRules.formatMicros(50000), "$0.05")
+        XCTAssertEqual(UsaRules.formatMicros(0), "$0")
+        XCTAssertEqual(UsaRules.mailboxPriceText(config), "$0.001 / 30 days")
+        let now: Int64 = 1_767_000_000_000
+        XCTAssertTrue(UsaRules.mailboxActive(expiresAt: now + 1, now: now))
+        XCTAssertFalse(UsaRules.mailboxActive(expiresAt: now, now: now))
+        XCTAssertEqual(UsaRules.renewedExpiry(expiresAt: 0, now: now, periodDays: 30), now + 30 * 86_400_000)
+        XCTAssertEqual(UsaRules.renewedExpiry(expiresAt: now + 5 * 86_400_000, now: now, periodDays: 30), now + 35 * 86_400_000)
+        XCTAssertEqual(UsaRules.validMailboxName("  Sam’s   tips ", cfg: config), "Sam’s tips")
+        XCTAssertNil(UsaRules.validMailboxName("", cfg: config))
+        XCTAssertNil(UsaRules.validMailboxName(String(repeating: "x", count: 41), cfg: config))
+        XCTAssertTrue(UsaRules.validateMailboxText("hi", cfg: config).ok)
+        XCTAssertFalse(UsaRules.validateMailboxText(String(repeating: "x", count: 281), cfg: config).ok)
+
+        guard let owner = rightValue(UsaZk.generateMailboxIdentity()),
+              let other = rightValue(UsaZk.generateMailboxIdentity()) else {
+            return XCTFail("Could not create mailbox identities")
+        }
+        XCTAssertTrue(UsaRules.isValidOwnerKey(owner.publicKey))
+        XCTAssertTrue(UsaRules.isValidOwnerKey(other.publicKey))
+        XCTAssertFalse(UsaRules.isValidOwnerKey("nope"))
+        XCTAssertEqual(Data(base64Encoded: owner.publicKey)?.count, 65)
+        XCTAssertNotEqual(owner.publicKey, other.publicKey)
+
+        guard let prepared = rightValue(UsaZk.prepareMailboxSeal(ownerKeyBase64: owner.publicKey, contract: config)) else {
+            return XCTFail("Could not prepare the mailbox seal")
+        }
+        let payload = "{\"kind\":\"video\",\"text\":\"Only for Sam\",\"media\":{\"id\":\"m12345678\",\"mime\":\"video/mp4\",\"size\":2048,\"iv\":\"abcd1234abcd1234\"}}"
+        guard let envelope = rightValue(UsaZk.sealMailboxPayload(prepared, payloadJSON: payload, contract: config)) else {
+            return XCTFail("Could not seal the mailbox payload")
+        }
+        XCTAssertFalse(envelope.ciphertext.contains("Only for Sam"))
+        XCTAssertNotEqual(envelope.epk, owner.publicKey)
+        let opened = rightValue(UsaZk.openMailboxEnvelope(identity: owner, envelope: envelope, contract: config))
+        XCTAssertEqual(opened?.payloadJSON, payload)
+        XCTAssertNil(rightValue(UsaZk.openMailboxEnvelope(identity: other, envelope: envelope, contract: config)))
+        let tampered = MailboxEnvelope(
+            v: envelope.v, alg: envelope.alg, kdf: envelope.kdf, cipher: envelope.cipher,
+            epk: envelope.epk, salt: envelope.salt, iv: envelope.iv,
+            ciphertext: String(envelope.ciphertext.dropLast(4)) + "AAAA"
+        )
+        XCTAssertNil(rightValue(UsaZk.openMailboxEnvelope(identity: owner, envelope: tampered, contract: config)))
+        XCTAssertNil(rightValue(UsaZk.prepareMailboxSeal(ownerKeyBase64: "not-a-key", contract: config)))
+        if let key = opened?.key {
+            let encrypted = rightValue(UsaZk.encryptBytes(key, bytes: Data("hello image".utf8), ivBytes: config.zk.ivBytes))
+            XCTAssertNotNil(encrypted)
+            if let encrypted = encrypted {
+                let plain = rightValue(UsaZk.decryptBytes(key, ivBase64: encrypted.iv, bytes: encrypted.bytes))
+                XCTAssertEqual(plain.flatMap { String(data: $0, encoding: .utf8) }, "hello image")
+            }
+        } else {
+            XCTFail("Mailbox open returned no key")
+        }
+    }
+
+    func testMailboxBoardCenterFollowsTheBoardCell() throws {
+        let config = try loadData().contract
+        let sf = LatLng(lng: -122.4194, lat: 37.7749)
+        let id = UsaRules.boardIdFor(lng: sf.lng, lat: sf.lat, cellDegrees: config.board.cellDegrees)
+        guard let center = UsaRules.mailboxBoardCenter(boardId: id, cellDegrees: config.board.cellDegrees) else {
+            return XCTFail("No cell center for the board")
+        }
+        XCTAssertTrue(UsaRules.canPostToBoard(user: sf, boardCenter: center, radiusMeters: config.board.radiusMeters))
+        XCTAssertNil(UsaRules.mailboxBoardCenter(boardId: "not-a-board", cellDegrees: config.board.cellDegrees))
+    }
+
 }

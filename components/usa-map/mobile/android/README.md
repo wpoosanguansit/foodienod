@@ -41,7 +41,7 @@ usamap/
   src/main/java/com/foodienod/usamap/ui/
     UsaMapState.kt      Compose state, board actions, composer
     UsaMap.kt           FoodienodUsaMap composable (MapLibre + panels)
-  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   15 unit tests
+  src/test/java/com/foodienod/usamap/core/UsaRulesTest.kt   17 unit tests
   src/test/resources/usa/...                   copies of components/usa-map/shared
 sample/
   build.gradle.kts, src/main/java/com/foodienod/usamap/sample/MainActivity.kt
@@ -84,8 +84,9 @@ The unit tests cover: shared data and contract, default view (location or USA
 fallback), zoom-to-drill levels, the 150 m posting boundary, board cell
 stability, state/city/restaurant lookup and search, draft validation, 200-post
 board cap, commutative/idempotent merge, cleanPost, zero-knowledge sealing and
-opening, a sealed post produced by the web core opening on Android, and the six
-sample boards pinned at their cell centers.
+opening, a sealed post produced by the web core opening on Android, the six
+sample boards pinned at their cell centers, and the mailbox rules (price,
+renewal, expiry, caps, owner-only ECDH sealing, tile-center lookup).
 
 ## Run the sample on an emulator
 
@@ -144,3 +145,8 @@ of your current location; a sample board only opens in the panel.
   badge `18`; tapping it opened the panel with the quick Leave a message box,
   and Send added a post (19 posts, badge 19; see `doc/verification.md`
   section 48).
+  After P-070 the panel has Board / Mailboxes tabs and a `MailboxPanel` with
+  create-and-pay, renew, owner-decrypted messages and an encrypted composer;
+  the APK installed and launched, but the mailbox taps were not exercised on
+  the emulator (covered by unit tests and the web CDP flow; see
+  `doc/verification.md` section 49).

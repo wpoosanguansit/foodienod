@@ -323,6 +323,18 @@ private fun addUsaLayers(style: Style, data: UsaData) {
 }
 
 /** Ready-to-use USA map with current location, drill-down, restaurant pins, and boards. */
+/** Keeps the mailbox key and demo wallet id across app restarts. */
+class AndroidMailboxKeyStore(context: Context) : MailboxKeyStore {
+    private val prefs = context.getSharedPreferences("foodienod_usa_mailbox", Context.MODE_PRIVATE)
+    override fun get(key: String): String? = prefs.getString(key, null)
+    override fun put(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
+    }
+}
+
+private fun mailboxWhen(timestamp: Long): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(timestamp)) + " UTC"
+
 @Composable
 fun FoodienodUsaMap(
     data: UsaData,
@@ -338,7 +350,7 @@ fun FoodienodUsaMap(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val state = remember(data, transport) { UsaMapState(data, transport, scope) }
+    val state = remember(data, transport) { UsaMapState(data, transport, scope, AndroidMailboxKeyStore(context)) }
     val mapView = remember(context) {
         UsaMapLibreInitializer.ensure(context)
         MapView(context)
@@ -431,6 +443,19 @@ fun FoodienodUsaMap(
                 else state.attachMedia(bytes, mime)
             } catch (_: Exception) {
                 state.status = "Could not read that file."
+            }
+        }
+    }
+
+    val mailboxPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) state.mailboxStatus = "Could not read that file."
+                else state.attachMailboxMedia(bytes, mime)
+            } catch (_: Exception) {
+                state.mailboxStatus = "Could not read that file."
             }
         }
     }
@@ -714,7 +739,22 @@ fun FoodienodUsaMap(
                             }
                         }
                     }
-                    if (sample != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { state.selectPanelTab("board") }) {
+                            Text(if (state.panelTab == "board") "Board ✓" else "Board", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Button(onClick = { state.selectPanelTab("mailboxes") }) {
+                            Text("Mailboxes (${state.mailboxes.size})", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (state.panelTab == "mailboxes") {
+                        MailboxPanel(
+                            data = data,
+                            state = state,
+                            onPickImage = { mailboxPicker.launch(arrayOf("image/*")) },
+                            onPickVideo = { mailboxPicker.launch(arrayOf("video/*")) },
+                        )
+                    } else if (sample != null) {
                         Text(
                             "${sample.name} board — ${sample.address} · ${sample.boardId}",
                             fontWeight = FontWeight.SemiBold,
@@ -744,7 +784,7 @@ fun FoodienodUsaMap(
                         for (post in state.viewedPosts) {
                             PostCard(post = post, state = state)
                         }
-                    } else {
+                    } else if (state.panelTab != "mailboxes") {
             if (state.boardId.isNotEmpty()) {
                 Text("Your location board: ${state.boardId}", fontWeight = FontWeight.SemiBold)
                 Text(
@@ -926,5 +966,174 @@ private fun PostCard(post: BoardPost, state: UsaMapState) {
                 Text(if (state.openingPostId == post.id) "Opening…" else "Open sealed post")
             }
         }
+    }
+}
+
+@Composable
+private fun MailboxPanel(
+    data: UsaData,
+    state: UsaMapState,
+    onPickImage: () -> Unit,
+    onPickVideo: () -> Unit,
+) {
+    val cfg = data.contract.mailbox
+    val price = UsaRules.formatMicros(cfg.priceMicros, cfg.currency)
+    val target = state.mailboxTargetBoard
+    if (target.isEmpty()) {
+        Text("Allow location first to find this tile and its mailboxes.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val opened = state.openedMailbox
+    if (opened == null) {
+        Text("Mailboxes on this tile · $target", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value = state.mailboxName,
+            onValueChange = { if (it.length <= cfg.maxNameLength) state.mailboxName = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("New mailbox name (e.g. Sam’s tips)") },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { state.createMailbox() }, enabled = !state.mailboxPosting) {
+                Text("Create & pay $price", style = MaterialTheme.typography.bodySmall)
+            }
+            state.mailboxWallet?.let { wallet ->
+                Text(
+                    "Demo wallet: ${UsaRules.formatMicros(wallet.balanceMicros, wallet.currency)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Text(
+            "A mailbox costs $price / ${cfg.periodDays} days from a demo wallet and must be renewed to stay active. Anyone within ${data.contract.board.radiusMeters.toInt()} m of this tile can leave an encrypted text, image, or video for its owner.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (state.mailboxStatus.isNotEmpty()) Text(state.mailboxStatus, style = MaterialTheme.typography.bodySmall)
+        if (state.mailboxes.isEmpty()) {
+            Text("No mailboxes on this tile yet. Create the first one.", style = MaterialTheme.typography.bodySmall)
+        }
+        for (box in state.mailboxes) {
+            val mine = state.mailboxOwnerKey != null && box.ownerKey == state.mailboxOwnerKey
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (mine) Color(0xFFFFFBF1) else Color(0xFFFFFFFF), RoundedCornerShape(10.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    box.name + (if (box.active) " · Active" else " · Expired") + (if (mine) " · Yours" else ""),
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "${box.messageCount} messages · ${if (box.active) "Active until" else "Expired on"} ${mailboxWhen(box.expiresAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { state.openMailbox(box.id) }) {
+                        Text(
+                            if (box.active && state.mailboxInRange) "Open / leave message" else "Open messages",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (mine) {
+                        Button(onClick = { state.renewMailbox(box.id) }, enabled = !state.mailboxPosting) {
+                            Text("Renew — $price", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { state.closeMailbox() }) { Text("← All mailboxes", style = MaterialTheme.typography.bodySmall) }
+        Text(
+            opened.name + (if (opened.active) " · Active" else " · Expired") + (if (state.mailboxOwned) " · Yours" else ""),
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Text(
+        "${opened.messageCount} messages · ${if (opened.active) "Active until" else "Expired on"} ${mailboxWhen(opened.expiresAt)} · renew $price / ${cfg.periodDays} days",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    if (state.mailboxOwned) {
+        Button(onClick = { state.renewMailbox(opened.id) }, enabled = !state.mailboxPosting) {
+            Text("Renew — $price", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (state.mailboxStatus.isNotEmpty()) Text(state.mailboxStatus, style = MaterialTheme.typography.bodySmall)
+    if (state.mailboxMessages.isEmpty()) {
+        Text("No messages in this mailbox yet.", style = MaterialTheme.typography.bodySmall)
+    }
+    for (message in state.mailboxMessages) {
+        val decrypted = state.openedMailboxMessages[message.id]
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFFF7FAF9), RoundedCornerShape(8.dp))
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("Encrypted message · ${mailboxWhen(message.createdAt)}", style = MaterialTheme.typography.bodySmall)
+            if (decrypted == null) {
+                Text(
+                    if (state.mailboxOwned) "Could not open this message." else "Encrypted for the owner. Only the owner can open it.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                if (decrypted.text.isNotEmpty()) Text(decrypted.text, style = MaterialTheme.typography.bodySmall)
+                val bytes = decrypted.mediaBytes
+                if (bytes != null) {
+                    if (decrypted.kind == "video") {
+                        Text(
+                            "Video (${decrypted.mediaMime}, ${bytes.size / 1024} KB) decrypted. Open it on the web app to play.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "Decrypted mailbox image",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                            )
+                        } else {
+                            Text("Image could not be shown.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val canSend = opened.active && state.mailboxInRange
+    if (!opened.active) {
+        Text("This mailbox has expired. Only a renewal by its owner accepts new messages.", style = MaterialTheme.typography.bodySmall)
+    } else if (!state.mailboxInRange) {
+        Text("You must be within ${data.contract.board.radiusMeters.toInt()} m of this tile’s center to leave a message.", style = MaterialTheme.typography.bodySmall)
+    }
+    if (canSend) {
+        OutlinedTextField(
+            value = state.mailboxText,
+            onValueChange = { if (it.length <= cfg.maxTextLength) state.mailboxText = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Write a private message…") },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onPickImage) { Text("Image", style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = onPickVideo) { Text("Video", style = MaterialTheme.typography.bodySmall) }
+            state.mailboxMedia?.let { media ->
+                Text("${media.size / 1024} KB ${media.mime}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Button(onClick = { state.sendMailboxMessage() }, enabled = !state.mailboxPosting) {
+            Text(if (state.mailboxPosting) "Encrypting…" else "Send encrypted message", style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            "Encrypted on your device for the mailbox owner. Only the owner can open it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

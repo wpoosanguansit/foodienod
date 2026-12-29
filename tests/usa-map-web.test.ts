@@ -52,6 +52,24 @@ import {
 import { createRelayTransport, freenetBoardAddress } from "../components/usa-map/web/freenet.ts";
 import { decryptBytes, encryptBytes, openPost, prepareKey, sealWithPreparedKey } from "../components/usa-map/web/zk.ts";
 import { createUsaStore } from "../server/usa-store.js";
+import { createMailboxStore } from "../server/usa-mailboxes.js";
+import {
+  cleanMailboxEnvelope,
+  cleanMailboxMessage,
+  formatMicros,
+  isValidOwnerKey,
+  mailboxActive,
+  mailboxPriceText,
+  renewedExpiry,
+  validMailboxName,
+  validateMailboxText,
+} from "../components/usa-map/web/rules.ts";
+import {
+  createMailboxIdentity,
+  openMailboxEnvelope,
+  prepareMailboxKey,
+  sealMailboxPayload,
+} from "../components/usa-map/web/mailbox.ts";
 import { createState, applyUsaDrill, applyUsaLocation, applyUsaView, createUsaState } from "../src/state.js";
 import { SECTION_TABS, renderApp, renderPage, usaControlsHtml } from "../server/render.js";
 import { APP_SECTION_IDS } from "../src/logic.js";
@@ -533,4 +551,215 @@ test("public and sealed posts render safely in the board panel", () => {
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; Tacos here/);
   assert.match(html, /src="\/api\/usa\/media\/mabc123456"/);
   assert.match(html, /3 posts/);
+});
+
+test("personal mailbox rules price periods and validate fields", () => {
+  assert.equal(contract.mailbox.priceMicros, 1000);
+  assert.equal(contract.mailbox.currency, "USD");
+  assert.equal(contract.mailbox.periodDays, 30);
+  assert.equal(contract.mailbox.trialMicros, 50000);
+  assert.equal(contract.mailbox.keyAlg, "ECDH-P256");
+  assert.equal(contract.mailbox.kdf, "HKDF-SHA256");
+  assert.equal(contract.mailbox.cipher, "AES-256-GCM");
+  assert.equal(contract.mailbox.hkdfInfo, "foodienod-mailbox-v1");
+  assert.equal(formatMicros(1000), "$0.001");
+  assert.equal(formatMicros(50000), "$0.05");
+  assert.equal(formatMicros(0), "$0");
+  assert.equal(mailboxPriceText(), "$0.001 / 30 days");
+  const now = 1767000000000;
+  assert.equal(mailboxActive({ expiresAt: now + 1 }, now), true);
+  assert.equal(mailboxActive({ expiresAt: now }, now), false);
+  assert.equal(renewedExpiry(0, now), now + 30 * 86400000);
+  assert.equal(renewedExpiry(now + 5 * 86400000, now), now + 35 * 86400000);
+  assert.equal(validMailboxName("  Sam’s   tips "), "Sam’s tips");
+  assert.equal(validMailboxName(""), null);
+  assert.equal(validMailboxName("x".repeat(41)), null);
+  assert.equal(validateMailboxText("hi").ok, true);
+  assert.equal(validateMailboxText("x".repeat(281)).ok, false);
+  assert.equal(cleanMailboxMessage({ id: "bad", mailboxId: "mb-0123456789ab", boardId: "b:-81613:25183", createdAt: 1, envelope: {} }), null);
+});
+
+test("personal mailboxes charge micro-payments and require a paid renewal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "usa-mailboxes-"));
+  let now = 1767000000000;
+  try {
+    const store = createMailboxStore({ dir, now: () => now });
+    const identity = await createMailboxIdentity();
+    const wallet = store.getOrCreateWallet();
+    assert.equal(wallet.ok, true);
+    assert.equal(wallet.wallet.balanceMicros, contract.mailbox.trialMicros);
+    assert.equal(store.getOrCreateWallet(wallet.wallet.walletId).wallet.walletId, wallet.wallet.walletId);
+    const boardId = boardIdFor(SF.lng, SF.lat);
+    const made = store.create({
+      boardId,
+      name: "Sam’s tips",
+      ownerKey: identity.publicKey,
+      renewToken: identity.renewToken,
+      walletId: wallet.wallet.walletId,
+    });
+    assert.equal(made.ok, true);
+    assert.equal(made.mailbox.active, true);
+    assert.equal(made.mailbox.expiresAt, now + 30 * 86400000);
+    assert.equal(made.wallet.balanceMicros, contract.mailbox.trialMicros - contract.mailbox.priceMicros);
+    assert.equal(store.listBoard(boardId).length, 1);
+    assert.equal(store.listBoard(boardId)[0].name, "Sam’s tips");
+    assert.equal(
+      store.create({ boardId, name: "", ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: wallet.wallet.walletId }).ok,
+      false,
+    );
+    assert.equal(
+      store.create({ boardId, name: "Other", ownerKey: "not-a-key", renewToken: identity.renewToken, walletId: wallet.wallet.walletId }).ok,
+      false,
+    );
+    assert.equal(
+      store.create({ boardId: "not-a-board", name: "Other", ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: wallet.wallet.walletId }).ok,
+      false,
+    );
+
+    const sealed = await sealMailboxPayload(await prepareMailboxKey(identity.publicKey), { kind: "note", text: "private hello" });
+    const added = store.addMessage(made.mailbox.id, { envelope: sealed });
+    assert.equal(added.ok, true);
+    assert.equal(store.getView(made.mailbox.id).messageCount, 1);
+    assert.equal(store.listMessages(made.mailbox.id).length, 1);
+    assert.equal(store.addMessage(made.mailbox.id, { envelope: { ...sealed, alg: "none" } }).ok, false);
+
+    const stolen = await createMailboxIdentity();
+    assert.equal(
+      store.renew({ mailboxId: made.mailbox.id, renewToken: stolen.renewToken, walletId: wallet.wallet.walletId }).ok,
+      false,
+    );
+    const renewed = store.renew({ mailboxId: made.mailbox.id, renewToken: identity.renewToken, walletId: wallet.wallet.walletId });
+    assert.equal(renewed.ok, true);
+    assert.equal(renewed.mailbox.expiresAt, now + 60 * 86400000);
+    assert.equal(renewed.wallet.balanceMicros, contract.mailbox.trialMicros - 2 * contract.mailbox.priceMicros);
+
+    now += 61 * 86400000;
+    assert.equal(mailboxActive(store.get(made.mailbox.id), now), false);
+    assert.equal(store.getView(made.mailbox.id).active, false);
+    assert.equal(store.listBoard(boardId)[0].active, false);
+    assert.match(store.addMessage(made.mailbox.id, { envelope: sealed }).error, /expired/);
+    const reopened = store.renew({ mailboxId: made.mailbox.id, renewToken: identity.renewToken, walletId: wallet.wallet.walletId });
+    assert.equal(reopened.ok, true);
+    assert.equal(reopened.mailbox.active, true);
+    assert.equal(reopened.mailbox.expiresAt, now + 30 * 86400000);
+
+    while (store.listBoard(boardId).length < contract.mailbox.maxMailboxesPerBoard) {
+      const extra = store.create({
+        boardId,
+        name: `Box ${store.listBoard(boardId).length}`,
+        ownerKey: identity.publicKey,
+        renewToken: identity.renewToken,
+        walletId: wallet.wallet.walletId,
+      });
+      assert.equal(extra.ok, true);
+    }
+    assert.equal(
+      store.create({ boardId, name: "Too many", ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: wallet.wallet.walletId }).ok,
+      false,
+    );
+    assert.equal(
+      store.create({ boardId: boardIdFor(NYC.lng, NYC.lat), name: "Broke", ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: "w-nope" }).ok,
+      false,
+    );
+    assert.equal(store.getOrCreateWallet("w-nope").ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("mailbox messages are encrypted for the owner and open only with the owner key", async () => {
+  const owner = await createMailboxIdentity();
+  const other = await createMailboxIdentity();
+  assert.equal(isValidOwnerKey(owner.publicKey), true);
+  assert.equal(isValidOwnerKey(other.publicKey), true);
+  assert.equal(isValidOwnerKey("nope"), false);
+  const prepared = await prepareMailboxKey(owner.publicKey);
+  const payload = {
+    kind: "video" as const,
+    text: "Only for Sam",
+    media: { id: "m12345678", mime: "video/mp4", size: 2048, iv: "abcd1234abcd1234" },
+  };
+  const envelope = await sealMailboxPayload(prepared, payload);
+  assert.equal(JSON.stringify(envelope).includes("Only for Sam"), false);
+  assert.equal(JSON.stringify(envelope).includes("video/mp4"), false);
+  const clean = cleanMailboxEnvelope(envelope);
+  assert.ok(clean);
+  assert.equal(clean.epk, envelope.epk);
+  assert.equal(cleanMailboxEnvelope({ ...envelope, v: 9 }), null);
+  assert.equal(cleanMailboxEnvelope({ ...envelope, ciphertext: "!!" }), null);
+  const opened = await openMailboxEnvelope(owner, envelope);
+  assert.deepEqual(opened.payload, payload);
+  assert.ok(opened.key);
+  await assert.rejects(() => openMailboxEnvelope(other, envelope));
+  const tampered = { ...envelope, ciphertext: envelope.ciphertext.slice(0, -4) + "AAAA" };
+  await assert.rejects(() => openMailboxEnvelope(owner, tampered));
+});
+
+test("mailbox tab lists the tile's mailboxes and a composer with encryption", async () => {
+  const owner = await createMailboxIdentity();
+  const boardId = boardIdFor(SF.lng, SF.lat);
+  const state = createState();
+  assert.equal(state.usa.panelTab, "board");
+  applyUsaLocation(state, SF.lng, SF.lat);
+  state.usa.canPost = true;
+  state.usa.posts = [];
+  const envelope = await sealMailboxPayload(await prepareMailboxKey(owner.publicKey), {
+    kind: "note",
+    text: "Private note for the owner",
+  });
+  const now = Date.now();
+  const mailbox = {
+    id: "mb-0123456789ab",
+    boardId,
+    name: "Sam’s tips",
+    ownerKey: owner.publicKey,
+    createdAt: now,
+    expiresAt: now + 86400000,
+    active: true,
+    messageCount: 1,
+  };
+  state.usa.panelTab = "mailboxes";
+  state.usa.mailboxes = [mailbox];
+  const listHtml = usaControlsHtml(state);
+  assert.match(listHtml, /data-usa-panel-tab="mailboxes"/);
+  assert.match(listHtml, /All mailboxes for this map tile/);
+  assert.match(listHtml, /Sam’s tips/);
+  assert.match(listHtml, /Create &amp; pay \$0\.001/);
+  assert.match(listHtml, /data-usa-mailbox-open="mb-0123456789ab"/);
+  assert.match(listHtml, /\[data-usa-mailbox-renew\]|data-usa-mailbox-renew="mb-0123456789ab"/);
+  assert.equal(listHtml.includes("Private note for the owner"), false);
+
+  state.usa.mailbox = mailbox;
+  state.usa.mailboxMessages = [{ id: "mm-0123456789ab", mailboxId: mailbox.id, boardId, createdAt: now, envelope }];
+  const openedHtml = usaControlsHtml(state);
+  assert.match(openedHtml, /Send encrypted message/);
+  assert.match(openedHtml, /data-mailbox-msg/);
+  assert.match(openedHtml, /Encrypted for the owner\. Only the owner can open it\./);
+  assert.match(openedHtml, /maxlength="280"/);
+  assert.match(openedHtml, /data-usa-mailbox-back/);
+  assert.equal(openedHtml.includes("Private note for the owner"), false);
+
+  // Same tile, but the user's reported location is far away: no composer.
+  const farState = createState();
+  applyUsaLocation(farState, SF.lng, SF.lat);
+  farState.usa.userLng = NYC.lng;
+  farState.usa.userLat = NYC.lat;
+  farState.usa.canPost = true;
+  farState.usa.panelTab = "mailboxes";
+  farState.usa.mailbox = mailbox;
+  farState.usa.mailboxMessages = [];
+  const farHtml = usaControlsHtml(farState);
+  assert.match(farHtml, /must be within 150 m of this tile’s center to leave a message/);
+  assert.equal(farHtml.includes("Send encrypted message"), false);
+
+  // A mailbox from another tile is not opened in this tile's tab.
+  const otherTile = createState();
+  applyUsaLocation(otherTile, NYC.lng, NYC.lat);
+  otherTile.usa.canPost = true;
+  otherTile.usa.panelTab = "mailboxes";
+  otherTile.usa.mailbox = mailbox;
+  otherTile.usa.mailboxMessages = [];
+  const otherHtml = usaControlsHtml(otherTile);
+  assert.match(otherHtml, /All mailboxes for this map tile/);
+  assert.equal(otherHtml.includes("Sam’s tips"), false);
 });

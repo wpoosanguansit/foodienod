@@ -104,6 +104,22 @@ export interface UsaContract {
     relayPath: string;
     stateVersion: number;
   };
+  mailbox: {
+    priceMicros: number;
+    currency: string;
+    periodDays: number;
+    trialMicros: number;
+    maxMailboxesPerBoard: number;
+    maxMessagesPerMailbox: number;
+    maxNameLength: number;
+    maxTextLength: number;
+    maxEnvelopeChars: number;
+    keyAlg: string;
+    kdf: string;
+    cipher: string;
+    hkdfInfo: string;
+    envelopeVersion: number;
+  };
   places: { categories: string[]; visibleMinZoom: number; addressSearchMinZoom: number };
 }
 
@@ -627,6 +643,137 @@ export const RECENT_MESSAGE_BADGE_CAP = 99;
 export function recentMessageBadge(count: number, cap: number = RECENT_MESSAGE_BADGE_CAP): string {
   const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
   return n > cap ? `${cap}+` : String(n);
+}
+
+// ---------------------------------------------------------------------------
+// Personal mailboxes (P-070)
+// ---------------------------------------------------------------------------
+
+export interface Mailbox {
+  id: string;
+  boardId: string;
+  name: string;
+  ownerKey: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface MailboxView extends Mailbox {
+  active: boolean;
+  messageCount: number;
+}
+
+export interface MailboxEnvelope {
+  v: number;
+  alg: string;
+  kdf: string;
+  cipher: string;
+  epk: string;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface MailboxMessage {
+  id: string;
+  mailboxId: string;
+  boardId: string;
+  createdAt: number;
+  envelope: MailboxEnvelope;
+}
+
+const MICROS_PER_USD = 1_000_000;
+const DAY_MS = 86_400_000;
+
+/** Short USD text for a micro-payment amount (1000 micros -> "$0.001"). */
+export function formatMicros(micros: number, currency: string = contract.mailbox.currency): string {
+  const value = Number.isFinite(micros) ? Math.max(0, Math.floor(micros)) : 0;
+  const usd = (value / MICROS_PER_USD).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+  return currency === "USD" ? `$${usd || "0"}` : `${usd} ${currency}`;
+}
+
+export function mailboxPriceText(cfg: UsaContract = contract): string {
+  return `${formatMicros(cfg.mailbox.priceMicros, cfg.mailbox.currency)} / ${cfg.mailbox.periodDays} days`;
+}
+
+export function mailboxActive(mailbox: { expiresAt: number }, now: number = Date.now()): boolean {
+  return Number.isFinite(mailbox.expiresAt) && mailbox.expiresAt > now;
+}
+
+/** A renewal adds one period from now, or from the current end while active. */
+export function renewedExpiry(expiresAt: number, now: number, periodDays: number = contract.mailbox.periodDays): number {
+  const base = Math.max(Number.isFinite(expiresAt) ? expiresAt : 0, now);
+  return base + periodDays * DAY_MS;
+}
+
+export function validMailboxName(name: unknown, cfg: UsaContract = contract): string | null {
+  if (typeof name !== "string") return null;
+  const clean = name.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean || clean.length > cfg.mailbox.maxNameLength) return null;
+  return clean;
+}
+
+export function isValidMailboxId(id: unknown): boolean {
+  return typeof id === "string" && /^mb-[a-z0-9]{8,32}$/.test(id);
+}
+
+/** Raw P-256 public key: 65 bytes, uncompressed point (starts with 0x04), base64. */
+export function isValidOwnerKey(key: unknown): boolean {
+  if (typeof key !== "string" || key.length < 80 || key.length > 100) return false;
+  try {
+    const binary = atob(key);
+    return binary.length === 65 && binary.charCodeAt(0) === 4;
+  } catch {
+    return false;
+  }
+}
+
+/** Accepts only plain envelope fields with bounded base64 strings. */
+export function cleanMailboxEnvelope(raw: unknown, cfg: UsaContract = contract): MailboxEnvelope | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const b64 = (v: unknown, min: number, max: number): string | null => {
+    if (typeof v !== "string" || v.length < min || v.length > max) return null;
+    return /^[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : null;
+  };
+  const epk = b64(value.epk, 80, 100);
+  const salt = b64(value.salt, 16, 32);
+  const iv = b64(value.iv, 12, 24);
+  const ciphertext = b64(value.ciphertext, 16, cfg.mailbox.maxEnvelopeChars);
+  if (Number(value.v) !== cfg.mailbox.envelopeVersion) return null;
+  if (value.alg !== cfg.mailbox.keyAlg || value.kdf !== cfg.mailbox.kdf || value.cipher !== cfg.mailbox.cipher) return null;
+  if (!epk || !salt || !iv || !ciphertext) return null;
+  return {
+    v: cfg.mailbox.envelopeVersion,
+    alg: cfg.mailbox.keyAlg,
+    kdf: cfg.mailbox.kdf,
+    cipher: cfg.mailbox.cipher,
+    epk,
+    salt,
+    iv,
+    ciphertext,
+  };
+}
+
+/** Accepts only plain mailbox-message fields; the relay stores ciphertext only. */
+export function cleanMailboxMessage(raw: Record<string, unknown>, cfg: UsaContract = contract): MailboxMessage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const id = typeof raw.id === "string" && /^mm-[a-z0-9]{8,32}$/.test(raw.id) ? raw.id : "";
+  const mailboxId = isValidMailboxId(raw.mailboxId) ? String(raw.mailboxId) : "";
+  const boardId = typeof raw.boardId === "string" && isValidBoardId(raw.boardId) ? raw.boardId : "";
+  const createdAt = Number(raw.createdAt);
+  const envelope = cleanMailboxEnvelope(raw.envelope, cfg);
+  if (!id || !mailboxId || !boardId || !Number.isFinite(createdAt) || !envelope) return null;
+  return { id, mailboxId, boardId, createdAt, envelope };
+}
+
+/** Free-text message body for an encrypted mailbox message. */
+export function validateMailboxText(text: unknown, cfg: UsaContract = contract): { ok: boolean; text: string; error?: string } {
+  const clean = String(text ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+  if (clean.length > cfg.mailbox.maxTextLength) {
+    return { ok: false, text: clean, error: `A mailbox message can hold up to ${cfg.mailbox.maxTextLength} characters.` };
+  }
+  return { ok: true, text: clean };
 }
 
 export function makePostId(seed = 0): string {

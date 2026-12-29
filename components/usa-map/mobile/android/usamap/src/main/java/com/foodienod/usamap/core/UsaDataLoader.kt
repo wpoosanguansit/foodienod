@@ -65,6 +65,7 @@ object UsaDataLoader {
         val visibility = contractJson.getJSONObject("visibility")
         val zk = contractJson.getJSONObject("zk")
         val freenet = contractJson.getJSONObject("freenet")
+        val mailboxCfg = contractJson.optJSONObject("mailbox") ?: JSONObject()
         val placesCfg = contractJson.getJSONObject("places")
 
         val levelMinZoom = HashMap<DrillLevel, Double>()
@@ -122,6 +123,22 @@ object UsaDataLoader {
                 commandPath = freenet.optString("commandPath", ""),
                 relayPath = freenet.optString("relayPath", "/api/usa/freenet"),
                 stateVersion = freenet.optInt("stateVersion", 1),
+            ),
+            mailbox = MailboxConfig(
+                priceMicros = mailboxCfg.optLong("priceMicros", 1000L),
+                currency = mailboxCfg.optString("currency", "USD"),
+                periodDays = mailboxCfg.optInt("periodDays", 30),
+                trialMicros = mailboxCfg.optLong("trialMicros", 50000L),
+                maxMailboxesPerBoard = mailboxCfg.optInt("maxMailboxesPerBoard", 12),
+                maxMessagesPerMailbox = mailboxCfg.optInt("maxMessagesPerMailbox", 100),
+                maxNameLength = mailboxCfg.optInt("maxNameLength", 40),
+                maxTextLength = mailboxCfg.optInt("maxTextLength", 280),
+                maxEnvelopeChars = mailboxCfg.optInt("maxEnvelopeChars", 24000),
+                keyAlg = mailboxCfg.optString("keyAlg", "ECDH-P256"),
+                kdf = mailboxCfg.optString("kdf", "HKDF-SHA256"),
+                cipher = mailboxCfg.optString("cipher", "AES-256-GCM"),
+                hkdfInfo = mailboxCfg.optString("hkdfInfo", "foodienod-mailbox-v1"),
+                envelopeVersion = mailboxCfg.optInt("envelopeVersion", 1),
             ),
             places = PlacesConfig(
                 categories = strings(placesCfg.optJSONArray("categories")),

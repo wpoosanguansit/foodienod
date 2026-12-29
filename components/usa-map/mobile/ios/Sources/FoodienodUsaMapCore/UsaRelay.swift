@@ -135,3 +135,156 @@ public final class RelayFreenetTransport: FreenetTransport {
         })
     }
 }
+
+/// Personal mailbox relay calls (P-070).
+public protocol MailboxTransport {
+    func fetchWallet(walletId: String) -> Either<UsaError, MailboxWallet>
+    func createMailbox(boardId: String, name: String, ownerKey: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord>
+    func renewMailbox(mailboxId: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord>
+    func fetchMailboxes(boardId: String) -> Either<UsaError, [MailboxRecord]>
+    func fetchMailboxMessages(mailboxId: String) -> Either<UsaError, [MailboxMessage]>
+    func sendMailboxMessage(mailboxId: String, envelope: MailboxEnvelope, lng: Double, lat: Double) -> Either<UsaError, MailboxMessage>
+}
+
+extension RelayFreenetTransport: MailboxTransport {
+    private var baseString: String {
+        var text = baseURL.absoluteString
+        while text.hasSuffix("/") { text.removeLast() }
+        return text
+    }
+
+    private func mailboxCall(_ method: String, _ path: String, _ payload: [String: Any]? = nil) -> Either<UsaError, (Int, [String: Any])> {
+        guard let url = URL(string: baseString + path) else {
+            return Either.left(UsaError("The relay address is not valid."))
+        }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let payload = payload {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: payload, options: [])
+        }
+        return run(request).fold({ Either.left($0) }, { result in
+            let (code, data) = result
+            let obj = ((try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]) ?? [:]
+            return Either.right((code, obj))
+        })
+    }
+
+    private func mailboxFailure(_ code: Int, _ obj: [String: Any]) -> UsaError {
+        UsaError((obj["error"] as? String) ?? "Relay returned \(code).")
+    }
+
+    private func int64(_ value: Any?) -> Int64 {
+        if let number = value as? NSNumber { return number.int64Value }
+        if let value = value as? Int64 { return value }
+        if let value = value as? Int { return Int64(value) }
+        return 0
+    }
+
+    private func parseWallet(_ obj: [String: Any]) -> MailboxWallet {
+        MailboxWallet(
+            walletId: (obj["walletId"] as? String) ?? "",
+            balanceMicros: int64(obj["balanceMicros"]),
+            currency: (obj["currency"] as? String) ?? "USD",
+            trialMicros: int64(obj["trialMicros"]),
+            priceMicros: int64(obj["priceMicros"]),
+            periodDays: Int(int64(obj["periodDays"]))
+        )
+    }
+
+    private func parseMailbox(_ obj: [String: Any]) -> MailboxRecord {
+        MailboxRecord(
+            id: (obj["id"] as? String) ?? "",
+            boardId: (obj["boardId"] as? String) ?? "",
+            name: (obj["name"] as? String) ?? "",
+            ownerKey: (obj["ownerKey"] as? String) ?? "",
+            createdAt: int64(obj["createdAt"]),
+            expiresAt: int64(obj["expiresAt"]),
+            active: (obj["active"] as? Bool) ?? false,
+            messageCount: Int(int64(obj["messageCount"]))
+        )
+    }
+
+    private func parseMessage(_ obj: [String: Any]) -> MailboxMessage {
+        let env = (obj["envelope"] as? [String: Any]) ?? [:]
+        return MailboxMessage(
+            id: (obj["id"] as? String) ?? "",
+            mailboxId: (obj["mailboxId"] as? String) ?? "",
+            boardId: (obj["boardId"] as? String) ?? "",
+            createdAt: int64(obj["createdAt"]),
+            envelope: MailboxEnvelope(
+                v: Int(int64(env["v"])),
+                alg: (env["alg"] as? String) ?? "",
+                kdf: (env["kdf"] as? String) ?? "",
+                cipher: (env["cipher"] as? String) ?? "",
+                epk: (env["epk"] as? String) ?? "",
+                salt: (env["salt"] as? String) ?? "",
+                iv: (env["iv"] as? String) ?? "",
+                ciphertext: (env["ciphertext"] as? String) ?? ""
+            )
+        )
+    }
+
+    public func fetchWallet(walletId: String) -> Either<UsaError, MailboxWallet> {
+        mailboxCall("POST", "/api/usa/mailboxes/wallet", ["walletId": walletId]).fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code), let wallet = obj["wallet"] as? [String: Any] else {
+                return Either.left(self.mailboxFailure(code, obj))
+            }
+            return Either.right(self.parseWallet(wallet))
+        })
+    }
+
+    public func createMailbox(boardId: String, name: String, ownerKey: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord> {
+        mailboxCall("POST", "/api/usa/mailboxes/create", [
+            "boardId": boardId, "name": name, "ownerKey": ownerKey, "renewToken": renewToken, "walletId": walletId
+        ]).fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code), let mailbox = obj["mailbox"] as? [String: Any] else {
+                return Either.left(self.mailboxFailure(code, obj))
+            }
+            return Either.right(self.parseMailbox(mailbox))
+        })
+    }
+
+    public func renewMailbox(mailboxId: String, renewToken: String, walletId: String) -> Either<UsaError, MailboxRecord> {
+        mailboxCall("POST", "/api/usa/mailboxes/renew", [
+            "mailboxId": mailboxId, "renewToken": renewToken, "walletId": walletId
+        ]).fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code), let mailbox = obj["mailbox"] as? [String: Any] else {
+                return Either.left(self.mailboxFailure(code, obj))
+            }
+            return Either.right(self.parseMailbox(mailbox))
+        })
+    }
+
+    public func fetchMailboxes(boardId: String) -> Either<UsaError, [MailboxRecord]> {
+        mailboxCall("GET", "/api/usa/mailboxes?boardId=\(encoded(boardId))").fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code) else { return Either.left(self.mailboxFailure(code, obj)) }
+            let rows = (obj["mailboxes"] as? [[String: Any]]) ?? []
+            return Either.right(rows.map { self.parseMailbox($0) })
+        })
+    }
+
+    public func fetchMailboxMessages(mailboxId: String) -> Either<UsaError, [MailboxMessage]> {
+        mailboxCall("GET", "/api/usa/mailboxes/\(encoded(mailboxId))/messages").fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code) else { return Either.left(self.mailboxFailure(code, obj)) }
+            let rows = (obj["messages"] as? [[String: Any]]) ?? []
+            return Either.right(rows.map { self.parseMessage($0) })
+        })
+    }
+
+    public func sendMailboxMessage(mailboxId: String, envelope: MailboxEnvelope, lng: Double, lat: Double) -> Either<UsaError, MailboxMessage> {
+        let env: [String: Any] = [
+            "v": envelope.v, "alg": envelope.alg, "kdf": envelope.kdf, "cipher": envelope.cipher,
+            "epk": envelope.epk, "salt": envelope.salt, "iv": envelope.iv, "ciphertext": envelope.ciphertext
+        ]
+        return mailboxCall("POST", "/api/usa/mailboxes/\(encoded(mailboxId))/messages", [
+            "envelope": env, "lng": lng, "lat": lat
+        ]).fold({ Either.left($0) }, { code, obj in
+            guard (200...299).contains(code), let message = obj["message"] as? [String: Any] else {
+                return Either.left(self.mailboxFailure(code, obj))
+            }
+            return Either.right(self.parseMessage(message))
+        })
+    }
+}

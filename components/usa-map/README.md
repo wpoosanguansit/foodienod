@@ -11,7 +11,7 @@ The same rules and data run on three platforms:
 
 | Platform | Folder | Stack | Tests |
 | --- | --- | --- | --- |
-| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (18), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
+| Web | `web/` (+ Foodienod app wiring) | Effect-TS 4.2.2, htmx 2, MapLibre GL JS, OpenFreeMap Bright | `tests/usa-map-web.test.ts` (22), `scripts/usa-map-cdp-check.mjs` (headless Chrome) |
 | Android | `mobile/android/` | Kotlin, Arrow-KT 2.0.0, MapLibre Android 11.8.0, Compose, OpenFreeMap Bright | `UsaRulesTest.kt` (15), sample APK |
 | iOS | `mobile/ios/` | Swift, Bow 0.8.0, MapLibre Native, SwiftUI, OpenFreeMap Bright | `UsaMapCoreTests.swift` (16), Simulator build |
 | Proofs | `../../proofs/UsaMap.lean`, `UsaSeedData.lean` | Lean 4 (51 + 20 = 71 theorems) | `npm run proof` |
@@ -435,7 +435,7 @@ board, not a peer-to-peer Freenet board.
 From the repo root:
 
 ```bash
-npm run check                 # node --test: 61 tests (incl. 18 USA web tests)
+npm run check                 # node --test: 65 tests (incl. 22 USA web tests)
 npm run proof                 # Lean gate: 444 theorems (71 USA), no warnings, no escapes
 npm run build                 # proof gate, then Vite build
 
@@ -477,7 +477,7 @@ node scripts/usa-map-pi-check.mjs --role web|android|ios|proofs|all
 What was observed on 2026-12-28 (macOS, Node 26.15.1, Lean 4.37.1, JDK 27,
 Xcode 27.3):
 
-- `npm run check`: 61/61 tests pass (18 USA web tests: contract/data parity
+- `npm run check`: 65/65 tests pass (22 USA web tests: contract/data parity
   with Lean seeds, location/fallback view, drill thresholds, 150 m boundary,
   cell ids, state/city/place lookup, draft validation, 200-post cap, merge
   laws, `cleanPost`, ZK seal/open, relay store, state transitions, htmx
@@ -499,7 +499,7 @@ Xcode 27.3):
   11 relay posts load. After P-068 the map fills the screen, the board panel
   floats at the bottom (collapsed until **Show board**), and the "Tartine
   Bakery" sample chip opens the sample board with its guide.
-- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 16/16 core tests;
+- iOS: `xcodebuild … test` on the iPhone 15 Simulator passes 18/18 core tests;
   `xcodebuild -destination 'generic/platform=iOS Simulator' build` succeeds
   with no warnings in the component files. The sample in `mobile/ios/Sample/`
   ran in the iPhone 15 Simulator full screen: Bright map at San Francisco,
@@ -507,8 +507,7 @@ Xcode 27.3):
   the map fills the screen with a floating top bar and collapsible bottom
   panel; launched with `USA_SAMPLE_BOARD=sb-tartine`, the panel shows the
   Tartine Bakery sample board, its chips, and the posting guide.
-- Pi boards (Tailscale SSH, plain Node check script): pi03 web 103/0 and proofs
-  50/0; pi05 android 97/0; pi10 ios 83/0. See `doc/usa-map-pi-boards.md`.
+- Pi boards (Tailscale SSH, plain Node check script): see `doc/usa-map-pi-boards.md` for the latest per-board results.
 - Not checked: real Freenet node transport, Safari/Firefox, live device GPS,
   posting and sealed-post opening through the mobile UIs, the mobile media
   picker, media upload through the browser UI, tapping a sample board pin
@@ -547,3 +546,8 @@ Xcode 27.3):
 - **Media is type- and size-checked, not content-scanned.**
 - Keep `shared/` copies in sync in the three platforms; the Pi check script
   enforces it.
+- P-070 (2026-12-28): personal mailboxes with paid micro-payment subscriptions and
+  owner-only encryption. Web `npm run check` 65/65, CDP flow passed with zero
+  console errors (create and pay, owner decrypt, renew, non-owner locked);
+  Android 17/17 tests and sample APK; iOS 18/18 tests and Simulator launch
+  (mailbox UI not tapped); Pi check 526/0. See `doc/verification.md` section 49.

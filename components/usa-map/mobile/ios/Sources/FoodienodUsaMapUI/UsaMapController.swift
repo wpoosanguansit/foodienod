@@ -21,6 +21,20 @@ public struct UsaOpenedPost: Equatable {
     public let kind: PostKind
 }
 
+/// A decrypted mailbox message opened on the owner's device.
+public struct UsaOpenedMailboxMessage: Equatable {
+    public let text: String
+    public let kind: String
+    public let mediaBytes: Data?
+    public let mediaMime: String
+}
+
+private struct StoredMailboxIdentity: Codable {
+    let privateKeyRaw: String
+    let publicKey: String
+    let renewToken: String
+}
+
 /// Owns the USA map state: current location, drill-down, board posts, search,
 /// and the public/zero-knowledge composer. Blocking network and crypto work
 /// runs off the main thread; failures resolve to Bow `Either` and become status text.
@@ -56,7 +70,21 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
     @Published public private(set) var cameraCommand: UsaCameraCommand?
     @Published public private(set) var openingPostId = ""
     @Published public private(set) var posting = false
+    // Personal mailboxes (P-070)
+    @Published public private(set) var panelTab = "board"
+    @Published public private(set) var mailboxes: [MailboxRecord] = []
+    @Published public private(set) var openedMailbox: MailboxRecord?
+    @Published public private(set) var mailboxMessages: [MailboxMessage] = []
+    @Published public private(set) var openedMailboxMessages: [String: UsaOpenedMailboxMessage] = [:]
+    @Published public private(set) var mailboxWallet: MailboxWallet?
+    @Published public var mailboxStatus = ""
+    @Published public var mailboxName = ""
+    @Published public var mailboxText = ""
+    @Published public var mailboxMedia: MediaAttachment?
+    @Published public private(set) var mailboxPosting = false
     private var cameraCounter = 0
+    private static let mailboxIdentityKey = "foodienod.usa.mailbox.identity.v1"
+    private static let mailboxWalletKey = "foodienod.usa.mailbox.wallet.v1"
 
     /// Called after board or marker state changes so the map can redraw.
     public var onRender: (() -> Void)?
@@ -101,6 +129,29 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
             return "You are \(meters) m from this board’s center. You can post here."
         }
         return "You are \(meters) m from this board’s center. Posts are allowed within \(Int(contract.board.radiusMeters)) m."
+    }
+
+    public var mailboxTransport: MailboxTransport? { transport as? MailboxTransport }
+
+    /// The board tile whose mailboxes the Mailboxes tab shows.
+    public var mailboxTargetBoard: String { viewedSample?.boardId ?? boardId }
+
+    /// True when the user can leave a mailbox message on the viewed tile.
+    public var mailboxInRange: Bool {
+        guard let user = userLocation,
+              let center = UsaRules.mailboxBoardCenter(boardId: mailboxTargetBoard, cellDegrees: contract.board.cellDegrees) else {
+            return false
+        }
+        return UsaRules.canPostToBoard(user: user, boardCenter: center, radiusMeters: contract.board.radiusMeters)
+    }
+
+    /// Public key of this device's mailbox identity, or nil before the first key.
+    public var mailboxOwnerKey: String? { readIdentity()?.publicKey }
+
+    /// True when the open mailbox belongs to this device's key.
+    public var mailboxOwned: Bool {
+        guard let identity = readIdentity() else { return false }
+        return openedMailbox?.ownerKey == identity.publicKey
     }
 
     /// The sample board in the floating panel; nil when you stand on that board yourself.
@@ -216,6 +267,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         boardCenter = UsaRules.boardCenterFor(lng: lng, lat: lat, cellDegrees: cell)
         posts = []
         opened = [:]
+        resetMailboxForBoardChange()
         onRender?()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
@@ -250,6 +302,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         viewedPosts = []
         status = ""
         results = []
+        resetMailboxForBoardChange()
         let region = optionalOf(UsaRules.stateByCode(board.state, states: data.states))
         drill = DrillState(level: .address, stateCode: board.state, stateName: region?.name ?? "", city: board.city, address: board.address)
         notice = "Sample board: \(board.name)."
@@ -281,6 +334,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         status = ""
         notice = boardId.isEmpty ? "Showing the USA." : "Your location board."
         panelRequest += 1
+        resetMailboxForBoardChange()
     }
 
     /// Closes the sample board panel and returns to the location board.
@@ -288,6 +342,7 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         viewedBoard = nil
         viewedPosts = []
         notice = userLocation != nil ? "Showing your location board." : "Showing the USA."
+        resetMailboxForBoardChange()
     }
 
     public func showCountry() {
@@ -670,5 +725,315 @@ public final class UsaMapController: NSObject, ObservableObject, CLLocationManag
         }
         return Either.right(UsaOpenedPost(text: text, mediaBytes: mediaBytes, mediaMime: mime, kind: kind))
     }
+    // MARK: - Personal mailboxes (P-070)
+
+    private func resetMailboxForBoardChange() {
+        openedMailbox = nil
+        mailboxMessages = []
+        openedMailboxMessages = [:]
+        mailboxes = []
+        if panelTab == "mailboxes" { refreshMailboxes() }
+    }
+
+    private func readIdentity() -> MailboxIdentity? {
+        guard let data = UserDefaults.standard.data(forKey: Self.mailboxIdentityKey),
+              let stored = try? JSONDecoder().decode(StoredMailboxIdentity.self, from: data) else {
+            return nil
+        }
+        return MailboxIdentity(privateKeyRaw: stored.privateKeyRaw, publicKey: stored.publicKey, renewToken: stored.renewToken)
+    }
+
+    private func ensureIdentity() -> MailboxIdentity? {
+        if let existing = readIdentity() { return existing }
+        let result = UsaZk.generateMailboxIdentity()
+        if let error = errorOf(result) {
+            mailboxStatus = error.message
+            return nil
+        }
+        guard let created = valueOf(result) else { return nil }
+        let stored = StoredMailboxIdentity(privateKeyRaw: created.privateKeyRaw, publicKey: created.publicKey, renewToken: created.renewToken)
+        if let data = try? JSONEncoder().encode(stored) {
+            UserDefaults.standard.set(data, forKey: Self.mailboxIdentityKey)
+        }
+        return created
+    }
+
+    private func storedWalletId() -> String {
+        UserDefaults.standard.string(forKey: Self.mailboxWalletKey) ?? ""
+    }
+
+    private func storeWalletId(_ walletId: String) {
+        if !walletId.isEmpty { UserDefaults.standard.set(walletId, forKey: Self.mailboxWalletKey) }
+    }
+
+    private func mailboxWhen(_ timestamp: Int64) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp) / 1000)) + " UTC"
+    }
+
+    /// Switch the panel tab: Board or Mailboxes.
+    public func selectPanelTab(_ tab: String) {
+        panelTab = tab == "mailboxes" ? "mailboxes" : "board"
+        mailboxStatus = ""
+        if panelTab == "board" {
+            openedMailbox = nil
+            mailboxMessages = []
+            openedMailboxMessages = [:]
+        } else {
+            refreshMailboxes()
+        }
+    }
+
+    public func refreshMailboxes() {
+        loadMailboxTab(openedId: openedMailbox?.id)
+    }
+
+    public func openMailbox(_ id: String) {
+        panelTab = "mailboxes"
+        mailboxStatus = ""
+        openedMailboxMessages = [:]
+        loadMailboxTab(openedId: id)
+    }
+
+    public func closeMailbox() {
+        openedMailbox = nil
+        mailboxMessages = []
+        openedMailboxMessages = [:]
+        mailboxStatus = ""
+        refreshMailboxes()
+    }
+
+    private func loadMailboxTab(openedId: String?) {
+        guard let mt = mailboxTransport else { return }
+        let target = mailboxTargetBoard
+        if target.isEmpty {
+            mailboxes = []
+            openedMailbox = nil
+            mailboxMessages = []
+            openedMailboxMessages = [:]
+            return
+        }
+        let walletId = storedWalletId()
+        let identity = readIdentity()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let wallet = self.valueOf(mt.fetchWallet(walletId: walletId))
+            if let wallet = wallet { self.storeWalletId(wallet.walletId) }
+            let list = self.valueOf(mt.fetchMailboxes(boardId: target)) ?? []
+            let view = openedId.flatMap { id in list.first { $0.id == id } }
+            let messages = view.flatMap { self.valueOf(mt.fetchMailboxMessages(mailboxId: $0.id)) } ?? []
+            var opened: [String: UsaOpenedMailboxMessage] = [:]
+            if let view = view, let identity = identity, identity.publicKey == view.ownerKey {
+                for message in messages {
+                    if let decrypted = self.decryptMailboxMessage(identity: identity, message: message) {
+                        opened[message.id] = decrypted
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                if let wallet = wallet { self.mailboxWallet = wallet }
+                self.mailboxes = list
+                self.openedMailbox = view
+                self.mailboxMessages = messages
+                self.openedMailboxMessages = opened
+            }
+        }
+    }
+
+    private func decryptMailboxMessage(identity: MailboxIdentity, message: MailboxMessage) -> UsaOpenedMailboxMessage? {
+        guard let opened = valueOf(UsaZk.openMailboxEnvelope(identity: identity, envelope: message.envelope, contract: contract)) else {
+            return nil
+        }
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(opened.payloadJSON.utf8), options: [])) as? [String: Any] else {
+            return nil
+        }
+        let text = (obj["text"] as? String) ?? ""
+        let kind = (obj["kind"] as? String) ?? "note"
+        var bytes: Data?
+        var mime = ""
+        if let mediaObj = obj["media"] as? [String: Any] {
+            mime = (mediaObj["mime"] as? String) ?? ""
+            let mediaId = (mediaObj["id"] as? String) ?? ""
+            if let fetched = valueOf(transport.fetchMedia(mediaId: mediaId)) {
+                let iv = (mediaObj["iv"] as? String) ?? ""
+                bytes = iv.isEmpty ? fetched : valueOf(UsaZk.decryptBytes(opened.key, ivBase64: iv, bytes: fetched))
+            }
+        }
+        return UsaOpenedMailboxMessage(text: text, kind: kind, mediaBytes: bytes, mediaMime: mime)
+    }
+
+    /// Create a paid personal mailbox on the viewed tile.
+    public func createMailbox() {
+        guard !mailboxPosting else { return }
+        guard let mt = mailboxTransport else {
+            mailboxStatus = "This build has no mailbox relay."
+            return
+        }
+        let target = mailboxTargetBoard
+        guard !target.isEmpty else {
+            mailboxStatus = "Allow location first to find this tile."
+            return
+        }
+        guard let name = UsaRules.validMailboxName(mailboxName, cfg: contract) else {
+            mailboxStatus = "Enter a mailbox name of 1 to \(contract.mailbox.maxNameLength) characters."
+            return
+        }
+        guard let identity = ensureIdentity() else { return }
+        mailboxPosting = true
+        mailboxStatus = "Paying and creating your mailbox…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var message = ""
+            var walletId = self.storedWalletId()
+            if let wallet = self.valueOf(mt.fetchWallet(walletId: walletId)) {
+                walletId = wallet.walletId
+                self.storeWalletId(walletId)
+                let made = mt.createMailbox(boardId: target, name: name, ownerKey: identity.publicKey, renewToken: identity.renewToken, walletId: walletId)
+                if let error = self.errorOf(made) {
+                    message = error.message
+                } else if let mailbox = self.valueOf(made) {
+                    message = "Mailbox “\(mailbox.name)” created. Active until \(self.mailboxWhen(mailbox.expiresAt))."
+                }
+            } else {
+                message = "The demo wallet could not load."
+            }
+            DispatchQueue.main.async {
+                self.mailboxStatus = message
+                if message.hasPrefix("Mailbox “") { self.mailboxName = "" }
+                self.mailboxPosting = false
+                self.refreshMailboxes()
+            }
+        }
+    }
+
+    /// Renew the user's own mailbox with another micro-payment.
+    public func renewMailbox(_ mailboxId: String) {
+        guard !mailboxPosting else { return }
+        guard let mt = mailboxTransport else { return }
+        guard let identity = ensureIdentity() else { return }
+        mailboxPosting = true
+        mailboxStatus = "Paying and renewing the mailbox…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var message = ""
+            var walletId = self.storedWalletId()
+            if let wallet = self.valueOf(mt.fetchWallet(walletId: walletId)) {
+                walletId = wallet.walletId
+                self.storeWalletId(walletId)
+                let renewed = mt.renewMailbox(mailboxId: mailboxId, renewToken: identity.renewToken, walletId: walletId)
+                if let error = self.errorOf(renewed) {
+                    message = error.message
+                } else if let mailbox = self.valueOf(renewed) {
+                    message = "Mailbox renewed. Active until \(self.mailboxWhen(mailbox.expiresAt))."
+                }
+            } else {
+                message = "The demo wallet could not load."
+            }
+            DispatchQueue.main.async {
+                self.mailboxStatus = message
+                self.mailboxPosting = false
+                self.refreshMailboxes()
+            }
+        }
+    }
+
+    public func clearMailboxMedia() {
+        mailboxMedia = nil
+    }
+
+    /// Attach an image or video to the next encrypted mailbox message.
+    public func attachMailboxMedia(bytes: Data, mime: String) {
+        guard !bytes.isEmpty else {
+            mailboxStatus = "That file is empty."
+            return
+        }
+        let isImage = contract.board.allowedImageTypes.contains(mime) && bytes.count <= contract.board.maxSnapshotBytes
+        let isVideo = contract.board.allowedVideoTypes.contains(mime) && bytes.count <= contract.board.maxVideoBytes
+        guard isImage || isVideo else {
+            mailboxStatus = "Choose a JPEG, PNG, WebP image (up to 5 MB) or an MP4, WebM, QuickTime video (up to 25 MB)."
+            return
+        }
+        mailboxMedia = MediaAttachment(bytes: bytes, mime: mime, size: bytes.count)
+        mailboxStatus = ""
+    }
+
+    /// Encrypt the mailbox message (and optional media) for the owner and send it.
+    public func sendMailboxMessage() {
+        guard !mailboxPosting else { return }
+        guard let mt = mailboxTransport, let mailbox = openedMailbox, let user = userLocation else { return }
+        guard let center = UsaRules.mailboxBoardCenter(boardId: mailbox.boardId, cellDegrees: contract.board.cellDegrees),
+              UsaRules.canPostToBoard(user: user, boardCenter: center, radiusMeters: contract.board.radiusMeters) else {
+            mailboxStatus = "You must be within \(Int(contract.board.radiusMeters)) m of this tile’s center to leave a message."
+            return
+        }
+        let check = UsaRules.validateMailboxText(mailboxText, cfg: contract)
+        guard check.ok else {
+            mailboxStatus = "A mailbox message can hold up to \(contract.mailbox.maxTextLength) characters."
+            return
+        }
+        let text = check.text
+        let media = mailboxMedia
+        guard !text.isEmpty || media != nil else {
+            mailboxStatus = "Write a message or choose an image or video."
+            return
+        }
+        mailboxPosting = true
+        mailboxStatus = "Encrypting your message…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var message = ""
+            let preparedResult = UsaZk.prepareMailboxSeal(ownerKeyBase64: mailbox.ownerKey, contract: self.contract)
+            if let error = self.errorOf(preparedResult) {
+                message = error.message
+            } else if let prepared = self.valueOf(preparedResult) {
+                var payload: [String: Any] = ["text": text]
+                if let media = media {
+                    payload["kind"] = media.mime.hasPrefix("video/") ? "video" : "snapshot"
+                    let encResult = UsaZk.encryptBytes(prepared.key, bytes: media.bytes, ivBytes: self.contract.zk.ivBytes)
+                    if let error = self.errorOf(encResult) {
+                        message = error.message
+                    } else if let encrypted = self.valueOf(encResult) {
+                        let mediaId = "m" + UsaRules.makePostId(Int64(Date().timeIntervalSince1970 * 1000) + Int64(media.bytes.count))
+                        let upload = self.transport.uploadMedia(encrypted.bytes, mediaId: mediaId, mime: media.mime, encrypted: true, originalSize: media.bytes.count)
+                        if let error = self.errorOf(upload) {
+                            message = error.message
+                        } else if let uploaded = self.valueOf(upload) {
+                            payload["media"] = ["id": uploaded.id, "mime": media.mime, "size": media.bytes.count, "iv": encrypted.iv]
+                        }
+                    }
+                } else {
+                    payload["kind"] = "note"
+                }
+                if message.isEmpty {
+                    let jsonData = (try? JSONSerialization.data(withJSONObject: payload, options: [])) ?? Data()
+                    let json = String(data: jsonData, encoding: .utf8) ?? "{}"
+                    let sealed = UsaZk.sealMailboxPayload(prepared, payloadJSON: json, contract: self.contract)
+                    if let error = self.errorOf(sealed) {
+                        message = error.message
+                    } else if let envelope = self.valueOf(sealed) {
+                        let sent = mt.sendMailboxMessage(mailboxId: mailbox.id, envelope: envelope, lng: user.lng, lat: user.lat)
+                        if let error = self.errorOf(sent) {
+                            message = error.message
+                        }
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                if message.isEmpty {
+                    self.mailboxText = ""
+                    self.mailboxMedia = nil
+                    self.mailboxStatus = "Encrypted message sent. Only the owner can open it."
+                } else {
+                    self.mailboxStatus = message
+                }
+                self.mailboxPosting = false
+                self.loadMailboxTab(openedId: mailbox.id)
+            }
+        }
+    }
+
 }
 #endif

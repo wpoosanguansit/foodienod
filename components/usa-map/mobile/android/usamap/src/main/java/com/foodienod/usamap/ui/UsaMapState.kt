@@ -9,6 +9,11 @@ import com.foodienod.usamap.core.DrillLevel
 import com.foodienod.usamap.core.DrillState
 import com.foodienod.usamap.core.FreenetTransport
 import com.foodienod.usamap.core.LatLng
+import com.foodienod.usamap.core.Mailbox
+import com.foodienod.usamap.core.MailboxIdentity
+import com.foodienod.usamap.core.MailboxMessage
+import com.foodienod.usamap.core.MailboxTransport
+import com.foodienod.usamap.core.MailboxWallet
 import com.foodienod.usamap.core.MediaAttachment
 import com.foodienod.usamap.core.MediaRef
 import com.foodienod.usamap.core.Place
@@ -38,6 +43,27 @@ data class OpenedPost(
 
 data class CameraCommand(val id: Int, val lng: Double, val lat: Double, val zoom: Double)
 
+data class OpenedMailboxMessage(
+    val text: String,
+    val kind: String = "note",
+    val mediaBytes: ByteArray? = null,
+    val mediaMime: String = "",
+)
+
+/** Small key/value store for the device mailbox key and demo wallet id. */
+interface MailboxKeyStore {
+    fun get(key: String): String?
+    fun put(key: String, value: String)
+}
+
+class MemoryMailboxKeyStore : MailboxKeyStore {
+    private val values = HashMap<String, String>()
+    override fun get(key: String): String? = values[key]
+    override fun put(key: String, value: String) {
+        values[key] = value
+    }
+}
+
 /**
  * UI state and actions for the USA map: drill-down, current-location board,
  * search, and the public/zero-knowledge composer. Blocking network and crypto
@@ -47,6 +73,7 @@ class UsaMapState(
     val data: UsaData,
     val transport: FreenetTransport,
     private val scope: CoroutineScope,
+    private val keyStore: MailboxKeyStore = MemoryMailboxKeyStore(),
 ) {
     val contract: UsaContract get() = data.contract
 
@@ -90,6 +117,26 @@ class UsaMapState(
         private set
     var posting by mutableStateOf(false)
         private set
+    // Personal mailboxes (P-070)
+    var panelTab by mutableStateOf("board")
+        private set
+    var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
+        private set
+    var openedMailbox by mutableStateOf<Mailbox?>(null)
+        private set
+    var mailboxMessages by mutableStateOf<List<MailboxMessage>>(emptyList())
+        private set
+    var openedMailboxMessages by mutableStateOf<Map<String, OpenedMailboxMessage>>(emptyMap())
+        private set
+    var mailboxWallet by mutableStateOf<MailboxWallet?>(null)
+        private set
+    var mailboxStatus by mutableStateOf("")
+    var mailboxName by mutableStateOf("")
+    var mailboxText by mutableStateOf("")
+    var mailboxMedia by mutableStateOf<MediaAttachment?>(null)
+        private set
+    var mailboxPosting by mutableStateOf(false)
+        private set
     private var cameraCounter = 0
 
     val canPost: Boolean
@@ -109,6 +156,30 @@ class UsaMapState(
             } else {
                 "You are $meters m from this board’s center. Posts are allowed within ${contract.board.radiusMeters.toInt()} m."
             }
+        }
+
+    val mailboxTransport: MailboxTransport? get() = transport as? MailboxTransport
+
+    /** The board tile whose mailboxes the Mailboxes tab shows. */
+    val mailboxTargetBoard: String get() = viewedSample?.boardId ?: boardId
+
+    /** True when the user can leave a mailbox message on the viewed tile. */
+    val mailboxInRange: Boolean
+        get() {
+            val user = userLocation ?: return false
+            val center = UsaRules.mailboxBoardCenter(mailboxTargetBoard, contract.board.cellDegrees) ?: return false
+            return UsaRules.canPostToBoard(user, center, contract.board.radiusMeters)
+        }
+
+    /** Public key of this device's mailbox identity, or null before the first key. */
+    val mailboxOwnerKey: String?
+        get() = readIdentity()?.publicKey
+
+    /** True when the open mailbox belongs to this device's key. */
+    val mailboxOwned: Boolean
+        get() {
+            val identity = readIdentity() ?: return false
+            return openedMailbox?.ownerKey == identity.publicKey
         }
 
     /** The sample board in the floating panel; null when you are on that board yourself. */
@@ -190,6 +261,11 @@ class UsaMapState(
         boardCenter = UsaRules.boardCenterFor(lng, lat, cell)
         posts = emptyList()
         opened = emptyMap()
+        openedMailbox = null
+        mailboxMessages = emptyList()
+        openedMailboxMessages = emptyMap()
+        mailboxes = emptyList()
+        if (panelTab == "mailboxes") refreshMailboxes()
         scope.launch {
             val fetched = withContext(Dispatchers.IO) { transport.fetchBoard(id) }
             fetched.fold(
@@ -210,6 +286,10 @@ class UsaMapState(
         drill = DrillState(DrillLevel.ADDRESS, board.state, region?.name ?: "", board.city, board.address)
         notice = "Sample board: ${board.name}."
         panelRequest += 1
+        openedMailbox = null
+        mailboxMessages = emptyList()
+        openedMailboxMessages = emptyMap()
+        if (panelTab == "mailboxes") refreshMailboxes()
         moveCamera(board.center.lng, board.center.lat, contract.view.locationZoom)
         scope.launch {
             val fetched = withContext(Dispatchers.IO) { transport.fetchBoard(board.boardId) }
@@ -227,6 +307,10 @@ class UsaMapState(
         status = ""
         notice = if (boardId.isNotEmpty()) "Your location board." else "Showing the USA."
         panelRequest += 1
+        openedMailbox = null
+        mailboxMessages = emptyList()
+        openedMailboxMessages = emptyMap()
+        if (panelTab == "mailboxes") refreshMailboxes()
     }
 
     /** Closes the sample board panel and returns to the location board. */
@@ -234,6 +318,10 @@ class UsaMapState(
         viewedBoard = null
         viewedPosts = emptyList()
         notice = if (userLocation != null) "Showing your location board." else "Showing the USA."
+        openedMailbox = null
+        mailboxMessages = emptyList()
+        openedMailboxMessages = emptyMap()
+        if (panelTab == "mailboxes") refreshMailboxes()
     }
 
     fun runSearch() {
@@ -545,4 +633,314 @@ class UsaMapState(
             Either.Left(UsaError("This sealed post is damaged."))
         }
     }
+
+    // ---- Personal mailboxes (P-070) ------------------------------------------
+
+    private fun readIdentity(): MailboxIdentity? {
+        val raw = keyStore.get("identity") ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            MailboxIdentity(
+                privateKeyBase64 = obj.getString("privateKeyBase64"),
+                publicKey = obj.getString("publicKey"),
+                renewToken = obj.getString("renewToken"),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun ensureIdentity(): MailboxIdentity? {
+        readIdentity()?.let { return it }
+        return when (val created = UsaZk.generateMailboxIdentity()) {
+            is Either.Left -> {
+                mailboxStatus = created.value.message
+                null
+            }
+            is Either.Right -> {
+                val id = created.value
+                keyStore.put(
+                    "identity",
+                    JSONObject()
+                        .put("privateKeyBase64", id.privateKeyBase64)
+                        .put("publicKey", id.publicKey)
+                        .put("renewToken", id.renewToken)
+                        .toString(),
+                )
+                id
+            }
+        }
+    }
+
+    private fun mailboxDate(timestamp: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(timestamp)) + " UTC"
+
+    /** Switch the panel tab: Board or Mailboxes. */
+    fun selectPanelTab(tab: String) {
+        panelTab = if (tab == "mailboxes") "mailboxes" else "board"
+        mailboxStatus = ""
+        if (panelTab == "board") {
+            openedMailbox = null
+            mailboxMessages = emptyList()
+            openedMailboxMessages = emptyMap()
+        } else {
+            refreshMailboxes()
+        }
+    }
+
+    fun refreshMailboxes() {
+        scope.launch { loadMailboxTab(openedMailbox?.id) }
+    }
+
+    fun openMailbox(id: String) {
+        panelTab = "mailboxes"
+        mailboxStatus = ""
+        openedMailboxMessages = emptyMap()
+        scope.launch { loadMailboxTab(id) }
+    }
+
+    fun closeMailbox() {
+        openedMailbox = null
+        mailboxMessages = emptyList()
+        openedMailboxMessages = emptyMap()
+        mailboxStatus = ""
+        refreshMailboxes()
+    }
+
+    private suspend fun loadMailboxTab(openedId: String?) {
+        val mt = mailboxTransport ?: return
+        val target = mailboxTargetBoard
+        if (target.isEmpty()) {
+            mailboxes = emptyList()
+            openedMailbox = null
+            mailboxMessages = emptyList()
+            openedMailboxMessages = emptyMap()
+            return
+        }
+        val result = withContext(Dispatchers.IO) {
+            val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
+            if (wallet != null && wallet.walletId.isNotEmpty()) keyStore.put("wallet", wallet.walletId)
+            val list = mt.fetchMailboxes(target).fold({ emptyList() }, { it })
+            val view = if (openedId != null) list.firstOrNull { it.id == openedId } else null
+            val messages = if (view != null) mt.fetchMailboxMessages(view.id).fold({ emptyList() }, { it }) else emptyList()
+            val identity = readIdentity()
+            val opened = if (view != null && identity != null && identity.publicKey == view.ownerKey) {
+                val map = HashMap<String, OpenedMailboxMessage>()
+                for (message in messages) {
+                    decryptMailboxMessageBlocking(identity, message)?.let { map[message.id] = it }
+                }
+                map
+            } else {
+                emptyMap()
+            }
+            Pair(wallet, Pair(list, Pair(view, Pair(messages, opened))))
+        }
+        val wallet = result.first
+        val (list, rest) = result.second
+        val (view, tail) = rest
+        val (messages, opened) = tail
+        if (wallet != null) mailboxWallet = wallet
+        mailboxes = list
+        openedMailbox = view
+        mailboxMessages = messages
+        openedMailboxMessages = opened
+    }
+
+    private fun decryptMailboxMessageBlocking(identity: MailboxIdentity, message: MailboxMessage): OpenedMailboxMessage? {
+        val opened = when (val result = UsaZk.openMailboxEnvelope(identity, message.envelope, contract)) {
+            is Either.Left -> return null
+            is Either.Right -> result.value
+        }
+        return try {
+            val obj = JSONObject(opened.payloadJson)
+            val text = obj.optString("text", "")
+            val mediaObj = obj.optJSONObject("media")
+            var bytes: ByteArray? = null
+            var mime = ""
+            if (mediaObj != null) {
+                mime = mediaObj.optString("mime", "")
+                val mediaId = mediaObj.optString("id", "")
+                val fetched = transport.fetchMedia(mediaId).fold({ null }, { it })
+                if (fetched != null) {
+                    val iv = mediaObj.optString("iv", "")
+                    bytes = if (iv.isNotEmpty()) {
+                        UsaZk.decryptBytes(opened.key, iv, fetched).fold({ null }, { it })
+                    } else {
+                        fetched
+                    }
+                }
+            }
+            OpenedMailboxMessage(text = text, kind = obj.optString("kind", "note"), mediaBytes = bytes, mediaMime = mime)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Create a paid personal mailbox on the viewed tile. */
+    fun createMailbox() {
+        if (mailboxPosting) return
+        val mt = mailboxTransport ?: run { mailboxStatus = "This build has no mailbox relay."; return }
+        val target = mailboxTargetBoard
+        if (target.isEmpty()) {
+            mailboxStatus = "Allow location first to find this tile."
+            return
+        }
+        val name = UsaRules.validMailboxName(mailboxName, contract)
+        if (name == null) {
+            mailboxStatus = "Enter a mailbox name of 1 to ${contract.mailbox.maxNameLength} characters."
+            return
+        }
+        val identity = ensureIdentity() ?: return
+        mailboxPosting = true
+        mailboxStatus = "Paying and creating your mailbox…"
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
+                    ?: return@withContext "The demo wallet could not load."
+                keyStore.put("wallet", wallet.walletId)
+                val action = mt.createMailbox(target, name, identity.publicKey, identity.renewToken, wallet.walletId)
+                action.fold(
+                    { it.message },
+                    { result ->
+                        if (result.wallet != null) mailboxWallet = result.wallet
+                        if (result.ok) {
+                            mailboxName = ""
+                            "Mailbox “${result.mailbox?.name ?: name}” created. Active until ${mailboxDate(result.mailbox?.expiresAt ?: 0L)}."
+                        } else {
+                            result.error.ifEmpty { "Could not create the mailbox." }
+                        }
+                    },
+                )
+            }
+            mailboxStatus = outcome
+            mailboxPosting = false
+            loadMailboxTab(openedMailbox?.id)
+        }
+    }
+
+    /** Renew the user's own mailbox with another micro-payment. */
+    fun renewMailbox(mailboxId: String) {
+        if (mailboxPosting) return
+        val mt = mailboxTransport ?: return
+        val identity = ensureIdentity() ?: return
+        mailboxPosting = true
+        mailboxStatus = "Paying and renewing the mailbox…"
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val wallet = mt.fetchWallet(keyStore.get("wallet") ?: "").fold({ null }, { it })
+                    ?: return@withContext "The demo wallet could not load."
+                keyStore.put("wallet", wallet.walletId)
+                val action = mt.renewMailbox(mailboxId, identity.renewToken, wallet.walletId)
+                action.fold(
+                    { it.message },
+                    { result ->
+                        if (result.wallet != null) mailboxWallet = result.wallet
+                        if (result.ok) {
+                            "Mailbox renewed. Active until ${mailboxDate(result.mailbox?.expiresAt ?: 0L)}."
+                        } else {
+                            result.error.ifEmpty { "Could not renew the mailbox." }
+                        }
+                    },
+                )
+            }
+            mailboxStatus = outcome
+            mailboxPosting = false
+            loadMailboxTab(openedMailbox?.id)
+        }
+    }
+
+    fun clearMailboxMedia() {
+        mailboxMedia = null
+    }
+
+    /** Attach an image or video to the next encrypted mailbox message. */
+    fun attachMailboxMedia(bytes: ByteArray, mime: String) {
+        val isImage = contract.board.allowedImageTypes.contains(mime) && bytes.size <= contract.board.maxSnapshotBytes
+        val isVideo = contract.board.allowedVideoTypes.contains(mime) && bytes.size <= contract.board.maxVideoBytes
+        if (!isImage && !isVideo) {
+            mailboxStatus = "Choose a JPEG, PNG, WebP image (up to 5 MB) or an MP4, WebM, QuickTime video (up to 25 MB)."
+            return
+        }
+        mailboxMedia = MediaAttachment(bytes, mime, bytes.size.toLong())
+        mailboxStatus = ""
+    }
+
+    /** Encrypt the mailbox message (and optional media) for the owner and send it. */
+    fun sendMailboxMessage() {
+        if (mailboxPosting) return
+        val mt = mailboxTransport ?: return
+        val mailbox = openedMailbox ?: return
+        val user = userLocation
+        val center = UsaRules.mailboxBoardCenter(mailbox.boardId, contract.board.cellDegrees)
+        if (user == null || center == null || !UsaRules.canPostToBoard(user, center, contract.board.radiusMeters)) {
+            mailboxStatus = "You must be within ${contract.board.radiusMeters.toInt()} m of this tile’s center to leave a message."
+            return
+        }
+        val check = UsaRules.validateMailboxText(mailboxText, contract)
+        if (!check.first) {
+            mailboxStatus = "A mailbox message can hold up to ${contract.mailbox.maxTextLength} characters."
+            return
+        }
+        val text = check.second
+        val media = mailboxMedia
+        if (text.isEmpty() && media == null) {
+            mailboxStatus = "Write a message or choose an image or video."
+            return
+        }
+        mailboxPosting = true
+        mailboxStatus = "Encrypting your message…"
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    val prepared = when (val result = UsaZk.prepareMailboxSeal(mailbox.ownerKey, contract)) {
+                        is Either.Left -> return@withContext result.value.message
+                        is Either.Right -> result.value
+                    }
+                    val payload = JSONObject().put("text", text)
+                    if (media == null) {
+                        payload.put("kind", "note")
+                    } else {
+                        payload.put("kind", if (media.mime.startsWith("video/")) "video" else "snapshot")
+                        val mediaId = "m" + UsaRules.makePostId(System.currentTimeMillis() + media.size)
+                        val encrypted = when (val enc = UsaZk.encryptBytes(prepared.key, media.bytes, contract.zk.ivBytes)) {
+                            is Either.Left -> return@withContext enc.value.message
+                            is Either.Right -> enc.value
+                        }
+                        val upload = when (val up = transport.uploadMedia(encrypted.bytes, mediaId, media.mime, true, media.size)) {
+                            is Either.Left -> return@withContext up.value.message
+                            is Either.Right -> up.value
+                        }
+                        payload.put(
+                            "media",
+                            JSONObject()
+                                .put("id", upload.id)
+                                .put("mime", media.mime)
+                                .put("size", media.size)
+                                .put("iv", encrypted.iv),
+                        )
+                    }
+                    val envelope = when (val sealed = UsaZk.sealMailboxPayload(prepared, payload.toString(), contract)) {
+                        is Either.Left -> return@withContext sealed.value.message
+                        is Either.Right -> sealed.value
+                    }
+                    when (val sent = mt.sendMailboxMessage(mailbox.id, envelope, user.lng, user.lat)) {
+                        is Either.Left -> sent.value.message
+                        is Either.Right -> ""
+                    }
+                } catch (_: Exception) {
+                    "Could not encrypt the message."
+                }
+            }
+            if (outcome.isEmpty()) {
+                mailboxText = ""
+                mailboxMedia = null
+                mailboxStatus = "Encrypted message sent. Only the owner can open it."
+            } else {
+                mailboxStatus = outcome
+            }
+            mailboxPosting = false
+            loadMailboxTab(mailbox.id)
+        }
+    }
+
 }

@@ -43,6 +43,7 @@ public struct FoodienodUsaMapScreen: View {
 public struct FoodienodUsaMapView: View {
     @StateObject private var controller: UsaMapController
     @State private var showMediaPicker = false
+    @State private var showMailboxPicker = false
     @State private var panelOpen = false
     @State private var showMore = false
     private let initialSampleBoardID: String?
@@ -67,6 +68,11 @@ public struct FoodienodUsaMapView: View {
                 }
                 Spacer()
                 boardPanel
+                    .sheet(isPresented: $showMailboxPicker) {
+                        UsaMediaPicker { data, mime in
+                            controller.attachMailboxMedia(bytes: data, mime: mime)
+                        }
+                    }
             }
             .padding(8)
             zoomControls
@@ -203,7 +209,19 @@ public struct FoodienodUsaMapView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         sampleChips
-                        if let sample = controller.viewedSample {
+                        HStack(spacing: 6) {
+                            Button(controller.panelTab == "board" ? "Board ✓" : "Board") {
+                                controller.selectPanelTab("board")
+                            }
+                            .font(.caption2.weight(.semibold))
+                            Button("Mailboxes (\(controller.mailboxes.count))") {
+                                controller.selectPanelTab("mailboxes")
+                            }
+                            .font(.caption2.weight(.semibold))
+                        }
+                        if controller.panelTab == "mailboxes" {
+                            mailboxPanel
+                        } else if let sample = controller.viewedSample {
                             sampleBoard(sample)
                         } else {
                             ownBoard
@@ -217,6 +235,181 @@ public struct FoodienodUsaMapView: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.95)))
         .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: 4)
+    }
+
+    @ViewBuilder
+    private var mailboxPanel: some View {
+        let cfg = controller.contract.mailbox
+        let price = UsaRules.formatMicros(cfg.priceMicros, currency: cfg.currency)
+        let target = controller.mailboxTargetBoard
+        if target.isEmpty {
+            Text("Allow location first to find this tile and its mailboxes.")
+                .font(.caption2)
+        } else if let opened = controller.openedMailbox {
+            HStack(spacing: 6) {
+                Button("← All mailboxes") {
+                    controller.closeMailbox()
+                }
+                .font(.caption2.weight(.semibold))
+                Text("\(opened.name) · \(opened.active ? "Active" : "Expired")\(controller.mailboxOwned ? " · Yours" : "")")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+            }
+            Text("\(opened.messageCount) messages · \(opened.active ? "Active until" : "Expired on") \(mailboxWhen(opened.expiresAt)) · renew \(price) / \(cfg.periodDays) days")
+                .font(.caption2)
+            if controller.mailboxOwned {
+                Button(controller.mailboxPosting ? "Renewing…" : "Renew — \(price)") {
+                    controller.renewMailbox(opened.id)
+                }
+                .font(.caption2.weight(.semibold))
+                .disabled(controller.mailboxPosting)
+            }
+            if !controller.mailboxStatus.isEmpty {
+                Text(controller.mailboxStatus)
+                    .font(.caption2)
+            }
+            if controller.mailboxMessages.isEmpty {
+                Text("No messages in this mailbox yet.")
+                    .font(.caption2)
+            }
+            ForEach(controller.mailboxMessages, id: \.id) { message in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Encrypted message · \(mailboxWhen(message.createdAt))")
+                        .font(.caption2)
+                    if let decrypted = controller.openedMailboxMessages[message.id] {
+                        if !decrypted.text.isEmpty {
+                            Text(decrypted.text)
+                                .font(.caption)
+                        }
+                        if let bytes = decrypted.mediaBytes {
+                            if decrypted.kind == "video" {
+                                Text("Video (\(decrypted.mediaMime), \(bytes.count / 1024) KB) decrypted. Open it on the web app to play.")
+                                    .font(.caption2)
+                            } else if let image = UIImage(data: bytes) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxHeight: 160)
+                            } else {
+                                Text("Image could not be shown.")
+                                    .font(.caption2)
+                            }
+                        }
+                    } else {
+                        Text(controller.mailboxOwned
+                            ? "Could not open this message."
+                            : "Encrypted for the owner. Only the owner can open it.")
+                            .font(.caption2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.97, green: 0.98, blue: 0.98)))
+            }
+            if !opened.active {
+                Text("This mailbox has expired. Only a renewal by its owner accepts new messages.")
+                    .font(.caption2)
+            } else if !controller.mailboxInRange {
+                Text("You must be within \(Int(controller.contract.board.radiusMeters)) m of this tile’s center to leave a message.")
+                    .font(.caption2)
+            }
+            if opened.active && controller.mailboxInRange {
+                TextField("Write a private message…", text: $controller.mailboxText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .onChange(of: controller.mailboxText) { value in
+                        if value.count > cfg.maxTextLength {
+                            controller.mailboxText = String(value.prefix(cfg.maxTextLength))
+                        }
+                    }
+                HStack(spacing: 6) {
+                    Button("Image or video") {
+                        showMailboxPicker = true
+                    }
+                    .font(.caption2.weight(.semibold))
+                    if let media = controller.mailboxMedia {
+                        Text("\(media.size / 1024) KB \(media.mime)")
+                            .font(.caption2)
+                        Button("Clear") {
+                            controller.clearMailboxMedia()
+                        }
+                        .font(.caption2.weight(.semibold))
+                    }
+                }
+                Button(controller.mailboxPosting ? "Encrypting…" : "Send encrypted message") {
+                    controller.sendMailboxMessage()
+                }
+                .font(.caption.weight(.semibold))
+                .disabled(controller.mailboxPosting)
+                Text("Encrypted on your device for the mailbox owner. Only the owner can open it.")
+                    .font(.caption2)
+            }
+        } else {
+            Text("Mailboxes on this tile · \(target)")
+                .font(.caption.weight(.semibold))
+            TextField("New mailbox name (e.g. Sam’s tips)", text: $controller.mailboxName)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+                .onChange(of: controller.mailboxName) { value in
+                    if value.count > cfg.maxNameLength {
+                        controller.mailboxName = String(value.prefix(cfg.maxNameLength))
+                    }
+                }
+            HStack(spacing: 8) {
+                Button(controller.mailboxPosting ? "Paying…" : "Create & pay \(price)") {
+                    controller.createMailbox()
+                }
+                .font(.caption2.weight(.semibold))
+                .disabled(controller.mailboxPosting)
+                if let wallet = controller.mailboxWallet {
+                    Text("Demo wallet: \(UsaRules.formatMicros(wallet.balanceMicros, currency: wallet.currency))")
+                        .font(.caption2)
+                }
+            }
+            Text("A mailbox costs \(price) / \(cfg.periodDays) days from a demo wallet and must be renewed to stay active. Anyone within \(Int(controller.contract.board.radiusMeters)) m of this tile can leave an encrypted text, image, or video for its owner.")
+                .font(.caption2)
+            if !controller.mailboxStatus.isEmpty {
+                Text(controller.mailboxStatus)
+                    .font(.caption2)
+            }
+            if controller.mailboxes.isEmpty {
+                Text("No mailboxes on this tile yet. Create the first one.")
+                    .font(.caption2)
+            }
+            ForEach(controller.mailboxes, id: \.id) { box in
+                let mine = controller.mailboxOwnerKey != nil && box.ownerKey == controller.mailboxOwnerKey
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(box.name) · \(box.active ? "Active" : "Expired")\(mine ? " · Yours" : "")")
+                        .font(.caption.weight(.semibold))
+                    Text("\(box.messageCount) messages · \(box.active ? "Active until" : "Expired on") \(mailboxWhen(box.expiresAt))")
+                        .font(.caption2)
+                    HStack(spacing: 6) {
+                        Button(box.active && controller.mailboxInRange ? "Open / leave message" : "Open messages") {
+                            controller.openMailbox(box.id)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        if mine {
+                            Button("Renew — \(price)") {
+                                controller.renewMailbox(box.id)
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .disabled(controller.mailboxPosting)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(mine ? Color(red: 1, green: 0.98, blue: 0.94) : Color.white))
+            }
+        }
+    }
+
+    private func mailboxWhen(_ timestamp: Int64) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp) / 1000)) + " UTC"
     }
 
     private var sampleChips: some View {

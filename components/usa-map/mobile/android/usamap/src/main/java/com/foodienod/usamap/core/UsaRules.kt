@@ -363,4 +363,49 @@ object UsaRules {
         }
         return out.toString()
     }
+
+    // Personal mailboxes (P-070)
+    fun formatMicros(micros: Long, currency: String = "USD"): String {
+        val value = if (micros < 0) 0L else micros
+        val decimal = java.math.BigDecimal.valueOf(value)
+            .divide(java.math.BigDecimal.valueOf(1_000_000L), 4, java.math.RoundingMode.DOWN)
+            .stripTrailingZeros()
+            .toPlainString()
+        return if (currency == "USD") "$" + decimal else "$decimal $currency"
+    }
+
+    fun mailboxPriceText(cfg: UsaContract): String =
+        "${formatMicros(cfg.mailbox.priceMicros, cfg.mailbox.currency)} / ${cfg.mailbox.periodDays} days"
+
+    fun mailboxActive(expiresAt: Long, now: Long = System.currentTimeMillis()): Boolean = expiresAt > now
+
+    fun renewedExpiry(expiresAt: Long, now: Long, periodDays: Int = 30): Long =
+        Math.max(expiresAt, now) + periodDays.toLong() * 86_400_000L
+
+    fun validMailboxName(name: String?, cfg: UsaContract): String? {
+        if (name == null) return null
+        val clean = name.replace(Regex("[\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim()
+        return if (clean.isEmpty() || clean.length > cfg.mailbox.maxNameLength) null else clean
+    }
+
+    fun validateMailboxText(text: String?, cfg: UsaContract): Pair<Boolean, String> {
+        val clean = (text ?: "").trim()
+        return Pair(clean.length <= cfg.mailbox.maxTextLength, clean)
+    }
+
+    fun isValidOwnerKey(key: String?): Boolean {
+        if (key == null) return false
+        return try {
+            val bytes = java.util.Base64.getDecoder().decode(key)
+            bytes.size == 65 && bytes[0] == 4.toByte()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun mailboxBoardCenter(boardId: String, cellDegrees: Double): LatLng? {
+        val cell = parseBoardId(boardId) ?: return null
+        return boardCenterAtCell(cell.first, cell.second, cellDegrees)
+    }
+
 }

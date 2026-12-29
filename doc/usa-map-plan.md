@@ -101,3 +101,4 @@ was kept); pi10 ios 83/0. Total 333 checks, 0 failures. Details in
   and falls back to the bundled states, cities, and places.
 - Media bytes are capped and type-checked but not decoded or scanned for
   content. Moderation and reporting are out of scope.
+| 11 | Personal mailboxes on each board tile: paid micro-payment subscription from a demo wallet, Mailboxes tab on the panel, and owner-only encrypted text/image/video messages (P-070) | Mac + Pi boards | `shared/contract.json`, `web/mailbox.ts`, `web/rules.ts`, `server/usa-mailboxes.js`, `server/index.js`, `server/render.js`, `src/client/main.js`, `assets/usa-map.css`, Android `UsaModels.kt`, `UsaRules.kt`, `UsaZk.kt`, `UsaRelay.kt`, `UsaMapState.kt`, `UsaMap.kt`, iOS `UsaModels.swift`, `UsaRules.swift`, `UsaZk.swift`, `UsaRelay.swift`, `UsaMapController.swift`, `UsaMapView.swift` | Done |

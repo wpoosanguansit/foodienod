@@ -132,6 +132,23 @@ data class PlacesConfig(
     val addressSearchMinZoom: Double,
 )
 
+data class MailboxConfig(
+    val priceMicros: Long,
+    val currency: String,
+    val periodDays: Int,
+    val trialMicros: Long,
+    val maxMailboxesPerBoard: Int,
+    val maxMessagesPerMailbox: Int,
+    val maxNameLength: Int,
+    val maxTextLength: Int,
+    val maxEnvelopeChars: Int,
+    val keyAlg: String,
+    val kdf: String,
+    val cipher: String,
+    val hkdfInfo: String,
+    val envelopeVersion: Int,
+)
+
 data class UsaContract(
     val version: Int,
     val name: String,
@@ -142,6 +159,7 @@ data class UsaContract(
     val visibility: VisibilityConfig,
     val zk: ZkConfig,
     val freenet: FreenetConfig,
+    val mailbox: MailboxConfig,
     val places: PlacesConfig,
 )
 
@@ -225,3 +243,49 @@ data class MediaAttachment(val bytes: ByteArray, val mime: String, val size: Lon
 
     override fun hashCode(): Int = 31 * (31 * bytes.contentHashCode() + mime.hashCode()) + size.hashCode()
 }
+
+data class Mailbox(
+    val id: String,
+    val boardId: String,
+    val name: String,
+    val ownerKey: String,
+    val createdAt: Long,
+    val expiresAt: Long,
+    val active: Boolean,
+    val messageCount: Int,
+)
+
+data class MailboxEnvelope(
+    val v: Int,
+    val alg: String,
+    val kdf: String,
+    val cipher: String,
+    val epk: String,
+    val salt: String,
+    val iv: String,
+    val ciphertext: String,
+)
+
+data class MailboxMessage(
+    val id: String,
+    val mailboxId: String,
+    val boardId: String,
+    val createdAt: Long,
+    val envelope: MailboxEnvelope,
+)
+
+data class MailboxWallet(
+    val walletId: String,
+    val balanceMicros: Long,
+    val currency: String,
+    val trialMicros: Long,
+    val priceMicros: Long,
+    val periodDays: Int,
+)
+
+data class MailboxAction(
+    val ok: Boolean,
+    val error: String = "",
+    val mailbox: Mailbox? = null,
+    val wallet: MailboxWallet? = null,
+)

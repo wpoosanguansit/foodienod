@@ -173,6 +173,23 @@ public struct FreenetConfig: Codable, Equatable {
     public let stateVersion: Int
 }
 
+public struct MailboxConfig: Codable, Equatable {
+    public let priceMicros: Int64
+    public let currency: String
+    public let periodDays: Int
+    public let trialMicros: Int64
+    public let maxMailboxesPerBoard: Int
+    public let maxMessagesPerMailbox: Int
+    public let maxNameLength: Int
+    public let maxTextLength: Int
+    public let maxEnvelopeChars: Int
+    public let keyAlg: String
+    public let kdf: String
+    public let cipher: String
+    public let hkdfInfo: String
+    public let envelopeVersion: Int
+}
+
 public struct PlacesConfig: Codable, Equatable {
     public let categories: [String]
     public let visibleMinZoom: Double
@@ -189,6 +206,7 @@ public struct UsaContract: Codable, Equatable {
     public let visibility: VisibilityConfig
     public let zk: ZkConfig
     public let freenet: FreenetConfig
+    public let mailbox: MailboxConfig
     public let places: PlacesConfig
 }
 
@@ -395,4 +413,52 @@ public struct MediaAttachment: Equatable {
         self.mime = mime
         self.size = size
     }
+}
+
+/// A personal mailbox on one board tile, paid by subscription.
+public struct MailboxRecord: Codable, Equatable {
+    public let id: String
+    public let boardId: String
+    public let name: String
+    public let ownerKey: String
+    public let createdAt: Int64
+    public let expiresAt: Int64
+    public let active: Bool
+    public let messageCount: Int
+}
+
+/// Encrypted mailbox message envelope; the relay stores ciphertext only.
+public struct MailboxEnvelope: Codable, Equatable {
+    public let v: Int
+    public let alg: String
+    public let kdf: String
+    public let cipher: String
+    public let epk: String
+    public let salt: String
+    public let iv: String
+    public let ciphertext: String
+}
+
+public struct MailboxMessage: Codable, Equatable {
+    public let id: String
+    public let mailboxId: String
+    public let boardId: String
+    public let createdAt: Int64
+    public let envelope: MailboxEnvelope
+}
+
+public struct MailboxWallet: Equatable {
+    public let walletId: String
+    public let balanceMicros: Int64
+    public let currency: String
+    public let trialMicros: Int64
+    public let priceMicros: Int64
+    public let periodDays: Int
+}
+
+public struct MailboxAction: Equatable {
+    public let ok: Bool
+    public let error: String
+    public let mailbox: MailboxRecord?
+    public let wallet: MailboxWallet?
 }

@@ -1,6 +1,7 @@
 package com.foodienod.usamap.core
 
 import arrow.core.Either
+import arrow.core.flatMap
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -25,12 +26,21 @@ interface FreenetTransport {
     fun fetchMedia(mediaId: String): Either<UsaError, ByteArray>
 }
 
+interface MailboxTransport {
+    fun fetchWallet(walletId: String = ""): Either<UsaError, MailboxWallet>
+    fun createMailbox(boardId: String, name: String, ownerKey: String, renewToken: String, walletId: String): Either<UsaError, MailboxAction>
+    fun renewMailbox(mailboxId: String, renewToken: String, walletId: String): Either<UsaError, MailboxAction>
+    fun fetchMailboxes(boardId: String): Either<UsaError, List<Mailbox>>
+    fun fetchMailboxMessages(mailboxId: String): Either<UsaError, List<MailboxMessage>>
+    fun sendMailboxMessage(mailboxId: String, envelope: MailboxEnvelope, lng: Double, lat: Double): Either<UsaError, MailboxMessage>
+}
+
 class RelayFreenetTransport(
     baseUrl: String,
     private val contract: UsaContract,
     private val relayPath: String = contract.freenet.relayPath,
     private val mediaPath: String = "/api/usa/media",
-) : FreenetTransport {
+) : FreenetTransport, MailboxTransport {
     private val base: String = baseUrl.trimEnd('/')
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
@@ -141,4 +151,162 @@ class RelayFreenetTransport(
             }
         }
     }
+
+    // ---- Personal mailboxes (P-070) ------------------------------------------
+
+    private fun jsonCall(
+        method: String,
+        path: String,
+        payload: JSONObject? = null,
+        okCodes: IntRange = 200..299,
+    ): Either<UsaError, JSONObject> {
+        val body = payload?.toString()?.toByteArray(Charsets.UTF_8)
+        val headers = if (body != null) {
+            mapOf("Content-Type" to "application/json", "Accept" to "application/json")
+        } else {
+            mapOf("Accept" to "application/json")
+        }
+        return when (val result = request(method, "$base$path", headers, body)) {
+            is Either.Left -> result
+            is Either.Right -> {
+                val (code, bytes) = result.value
+                val obj = try {
+                    JSONObject(String(bytes, Charsets.UTF_8))
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                if (code in okCodes) Either.Right(obj)
+                else Either.Left(UsaError(obj.optString("error", "Relay returned $code.")))
+            }
+        }
+    }
+
+    private fun parseWallet(obj: JSONObject): MailboxWallet = MailboxWallet(
+        walletId = obj.optString("walletId", ""),
+        balanceMicros = obj.optLong("balanceMicros", 0L),
+        currency = obj.optString("currency", "USD"),
+        trialMicros = obj.optLong("trialMicros", 0L),
+        priceMicros = obj.optLong("priceMicros", 0L),
+        periodDays = obj.optInt("periodDays", 30),
+    )
+
+    private fun parseMailbox(obj: JSONObject): Mailbox = Mailbox(
+        id = obj.optString("id", ""),
+        boardId = obj.optString("boardId", ""),
+        name = obj.optString("name", ""),
+        ownerKey = obj.optString("ownerKey", ""),
+        createdAt = obj.optLong("createdAt", 0L),
+        expiresAt = obj.optLong("expiresAt", 0L),
+        active = obj.optBoolean("active", false),
+        messageCount = obj.optInt("messageCount", 0),
+    )
+
+    private fun envelopeToJson(envelope: MailboxEnvelope): JSONObject = JSONObject()
+        .put("v", envelope.v)
+        .put("alg", envelope.alg)
+        .put("kdf", envelope.kdf)
+        .put("cipher", envelope.cipher)
+        .put("epk", envelope.epk)
+        .put("salt", envelope.salt)
+        .put("iv", envelope.iv)
+        .put("ciphertext", envelope.ciphertext)
+
+    private fun parseEnvelope(obj: JSONObject): MailboxEnvelope = MailboxEnvelope(
+        v = obj.optInt("v", 1),
+        alg = obj.optString("alg", ""),
+        kdf = obj.optString("kdf", ""),
+        cipher = obj.optString("cipher", ""),
+        epk = obj.optString("epk", ""),
+        salt = obj.optString("salt", ""),
+        iv = obj.optString("iv", ""),
+        ciphertext = obj.optString("ciphertext", ""),
+    )
+
+    private fun parseMessage(obj: JSONObject): MailboxMessage = MailboxMessage(
+        id = obj.optString("id", ""),
+        mailboxId = obj.optString("mailboxId", ""),
+        boardId = obj.optString("boardId", ""),
+        createdAt = obj.optLong("createdAt", 0L),
+        envelope = parseEnvelope(obj.optJSONObject("envelope") ?: JSONObject()),
+    )
+
+    private fun parseAction(obj: JSONObject): MailboxAction = MailboxAction(
+        ok = obj.optBoolean("ok", false),
+        error = obj.optString("error", ""),
+        mailbox = obj.optJSONObject("mailbox")?.let { parseMailbox(it) },
+        wallet = obj.optJSONObject("wallet")?.let { parseWallet(it) },
+    )
+
+    private fun <T> parseOrError(block: () -> T): Either<UsaError, T> = try {
+        Either.Right(block())
+    } catch (error: Exception) {
+        Either.Left(UsaError("The relay sent an invalid mailbox response."))
+    }
+
+    override fun fetchWallet(walletId: String): Either<UsaError, MailboxWallet> =
+        jsonCall("POST", "/api/usa/mailboxes/wallet", JSONObject().put("walletId", walletId))
+            .flatMap { obj -> parseOrError { parseWallet(obj.getJSONObject("wallet")) } }
+
+    override fun createMailbox(
+        boardId: String,
+        name: String,
+        ownerKey: String,
+        renewToken: String,
+        walletId: String,
+    ): Either<UsaError, MailboxAction> = jsonCall(
+        "POST",
+        "/api/usa/mailboxes/create",
+        JSONObject()
+            .put("boardId", boardId)
+            .put("name", name)
+            .put("ownerKey", ownerKey)
+            .put("renewToken", renewToken)
+            .put("walletId", walletId),
+        okCodes = 200..299,
+    ).flatMap { obj -> parseOrError { parseAction(obj) } }
+
+    override fun renewMailbox(mailboxId: String, renewToken: String, walletId: String): Either<UsaError, MailboxAction> =
+        jsonCall(
+            "POST",
+            "/api/usa/mailboxes/renew",
+            JSONObject().put("mailboxId", mailboxId).put("renewToken", renewToken).put("walletId", walletId),
+            okCodes = 200..299,
+        ).flatMap { obj -> parseOrError { parseAction(obj) } }
+
+    override fun fetchMailboxes(boardId: String): Either<UsaError, List<Mailbox>> =
+        jsonCall("GET", "/api/usa/mailboxes?boardId=${encode(boardId)}")
+            .flatMap { obj ->
+                parseOrError {
+                    val array = obj.optJSONArray("mailboxes") ?: org.json.JSONArray()
+                    val list = ArrayList<Mailbox>()
+                    for (i in 0 until array.length()) list.add(parseMailbox(array.getJSONObject(i)))
+                    list
+                }
+            }
+
+    override fun fetchMailboxMessages(mailboxId: String): Either<UsaError, List<MailboxMessage>> =
+        jsonCall("GET", "/api/usa/mailboxes/${encode(mailboxId)}/messages")
+            .flatMap { obj ->
+                parseOrError {
+                    val array = obj.optJSONArray("messages") ?: org.json.JSONArray()
+                    val list = ArrayList<MailboxMessage>()
+                    for (i in 0 until array.length()) list.add(parseMessage(array.getJSONObject(i)))
+                    list
+                }
+            }
+
+    override fun sendMailboxMessage(
+        mailboxId: String,
+        envelope: MailboxEnvelope,
+        lng: Double,
+        lat: Double,
+    ): Either<UsaError, MailboxMessage> = jsonCall(
+        "POST",
+        "/api/usa/mailboxes/${encode(mailboxId)}/messages",
+        JSONObject().put("envelope", envelopeToJson(envelope)).put("lng", lng).put("lat", lat),
+        okCodes = 200..299,
+    ).flatMap { obj ->
+        parseOrError { parseMessage(obj.getJSONObject("message")) }
+    }
+
 }
