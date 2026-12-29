@@ -187,3 +187,9 @@ the updated Pi check script; the browser flow ran on the Mac with
 `node scripts/usa-map-cdp-check.mjs http://127.0.0.1:4173` (passed) and the
 fresh-relay API check passed. A real paid top-up still needs a Stripe
 test-mode or Circle sandbox key. See `doc/verification.md` section 53.
+
+## Re-run (P-074, commit `157598a`)
+
+After the CDP check script was updated, the boards pulled `157598a`:
+pi03 web 272/0 and proofs 60/0, pi05 android 188/0, pi10 ios 175/0 (695/0).
+No app code changed between `51435f2` and `157598a`.
