@@ -168,3 +168,22 @@ checks were re-run:
 | **Total** | | | **695** | **0** | | |
 
 No code changed in `4479b5c`, so the counts match the `22d36be` run.
+
+## Results (P-074, commit `51435f2`)
+
+| Board | Role | Commit checked | Passed | Failed | Exit | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| pi03 | web | `51435f2` | 272 | 0 | 0 | main; pulled `51435f2` over Tailscale SSH |
+| pi03 | proofs | `51435f2` | 60 | 0 | 0 | 51 theorems in `UsaMap.lean`, 20 in `UsaSeedData.lean`, 444 mapped |
+| pi05 | android | `51435f2` | 188 | 0 | 0 | fetched and detached at `origin/main` |
+| pi10 | ios | `51435f2` | 175 | 0 | 0 | main; pulled `51435f2` |
+| **Total** | | | **695** | **0** | | |
+
+The P-074 run removed the demo trial credit (contract `mailbox.trialMicros`
+is 0 on web, Android, and iOS), added `mailboxNameTaken` and duplicate-name
+rejection in the relay store, added the mailbox key block and temporary
+howto to the Mailboxes tab, and added `doc/mailbox-howto.md`. The boards ran
+the updated Pi check script; the browser flow ran on the Mac with
+`node scripts/usa-map-cdp-check.mjs http://127.0.0.1:4173` (passed) and the
+fresh-relay API check passed. A real paid top-up still needs a Stripe
+test-mode or Circle sandbox key. See `doc/verification.md` section 53.

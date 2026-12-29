@@ -80,6 +80,7 @@ function check(condition, label) {
   console.log(`ok - ${label}`);
 }
 
+let expected400 = false;
 try {
   ws = new WebSocket(await getWsUrl());
   await new Promise((resolve, reject) => {
@@ -98,7 +99,10 @@ try {
     } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
       errors.push(msg.params.args.map((a) => a.value ?? a.description ?? "").join(" "));
     } else if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error") {
-      errors.push(msg.params.entry.text);
+      // The unfunded-create check expects one 400 response from the relay.
+      const text = msg.params.entry.text || "";
+      if (!text.includes("status of 400") || expected400) errors.push(text);
+      else expected400 = true;
     }
   };
 
@@ -268,6 +272,15 @@ try {
   const boxText = `Private note ${Date.now()}`;
   await evaluate(`document.querySelector('[data-usa-panel-tab="mailboxes"]').click()`);
   await waitFor(`document.getElementById('usa-mailbox-name') !== null`, "mailbox tab", 10000);
+  const walletBefore = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
+  check(walletBefore.includes("Wallet: $0 "), `a new demo wallet starts at $0 (${walletBefore})`);
+  await evaluate(`(() => {
+    document.getElementById('usa-mailbox-name').value = "Unfunded box";
+    document.querySelector('[data-usa-mailbox-create]').click();
+  })()`);
+  await waitFor(`document.getElementById('usa-mailbox-status')?.textContent.includes("Not enough wallet balance") === true`, "create without funds is refused", 10000);
+  await evaluate(`document.querySelector('[data-usa-topup] button').click()`);
+  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("Wallet: $5 ") === true`, "first top-up credits the wallet", 10000);
   await evaluate(`(() => {
     document.getElementById('usa-mailbox-name').value = ${JSON.stringify(boxName)};
     document.querySelector('[data-usa-mailbox-create]').click();
@@ -275,7 +288,11 @@ try {
   await waitFor(`document.getElementById('usa-mailbox-status')?.textContent.includes("created") === true`, "mailbox created", 10000);
   await waitFor(`document.querySelector('.usa-mailbox-list')?.textContent.includes(${JSON.stringify(boxName)}) === true`, "mailbox listed", 8000);
   const walletAfterCreate = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
-  check(walletAfterCreate.includes("$0.049"), `mailbox creation charges $0.001 from the demo wallet (${walletAfterCreate})`);
+  check(walletAfterCreate.includes("$4.999"), `mailbox creation charges $0.001 from the funded wallet (${walletAfterCreate})`);
+  const pubKeyShown = await evaluate(`document.querySelector('[data-usa-mailbox-pubkey]')?.textContent || ''`);
+  check(pubKeyShown.length > 60, `mailbox tab shows the generated public key (${pubKeyShown.slice(0, 16)}…, ${pubKeyShown.length} chars)`);
+  const howtoShown = await evaluate(`document.body.textContent.includes('How to create and pay for a mailbox')`);
+  check(howtoShown === true, "mailbox tab shows the temporary howto");
   await evaluate(`(() => {
     const item = [...document.querySelectorAll('.usa-mailbox-item')].find((el) => el.textContent.includes(${JSON.stringify(boxName)}));
     item.querySelector('[data-usa-mailbox-open]').click();
@@ -303,17 +320,17 @@ try {
   const afterRenew = await evaluate(`document.querySelector('.usa-mailbox-meta')?.textContent || ''`);
   check(beforeRenew !== afterRenew, "renewal moves the mailbox expiry forward");
   await evaluate(`document.querySelector('[data-usa-mailbox-back]').click()`);
-  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$0.048") === true`, "wallet shows the renewal charge", 10000);
+  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$4.998") === true`, "wallet shows the renewal charge", 10000);
   const walletAfterRenew = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
-  check(walletAfterRenew.includes("$0.048"), `renewing charges another $0.001 (${walletAfterRenew})`);
+  check(walletAfterRenew.includes("$4.998"), `renewing charges another $0.001 (${walletAfterRenew})`);
   // Wallet top-up through the payment provider (demo mode here: no real charge).
   const topUpLabel = await evaluate(`document.querySelector('[data-usa-topup] button')?.textContent || ''`);
   check(topUpLabel.includes("Add $"), `wallet shows a provider top-up button (${topUpLabel})`);
   check(walletAfterRenew.includes("Demo mode") && walletAfterRenew.includes("no real charge"), "demo mode says it takes no real charge");
   await evaluate(`document.querySelector('[data-usa-topup] button').click()`);
-  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$5.048") === true`, "top-up credits the wallet", 10000);
+  await waitFor(`document.querySelector('[data-usa-wallet]')?.textContent.includes("$9.998") === true`, "top-up credits the wallet", 10000);
   const walletAfterTopUp = await evaluate(`document.querySelector('[data-usa-wallet]')?.textContent || ''`);
-  check(walletAfterTopUp.includes("$5.048"), `top-up adds $5.00 to the wallet (${walletAfterTopUp})`);
+  check(walletAfterTopUp.includes("$9.998"), `a second top-up adds $5.00 to the wallet (${walletAfterTopUp})`);
   // A stranger (fresh browser identity) sees the message locked.
   await evaluate(`localStorage.removeItem('foodienod:usa-mailbox-identity:v1')`);
   await evaluate(`document.querySelector('[data-usa-panel-tab="board"]').click()`);
