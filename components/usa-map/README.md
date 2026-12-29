@@ -626,3 +626,10 @@ Xcode 27.3):
   made-up key. `server/index.js` adds `USA_DATA_DIR` and reports `underpaid` on
   failed checkouts. No real Circle payment or USDC transfer was run. See
   `doc/verification.md` section 52.
+- P-074 (2026-12-29): every mailbox wallet now starts at $0 (the demo trial
+  credit is gone), duplicate mailbox names on a board are rejected before any
+  charge, the Mailboxes tab shows the public key and has Download keys, Upload
+  key file, and Use public key, and a temporary howto is in the tab and
+  `doc/mailbox-howto.md`. The howto covers demo mode and adding a Stripe
+  test-mode or Circle sandbox key to `.env`. See `doc/verification.md`
+  section 53.

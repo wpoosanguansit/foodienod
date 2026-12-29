@@ -69,12 +69,12 @@ const DATA_DIR = process.env.USA_DATA_DIR ? resolve(process.env.USA_DATA_DIR) : 
 const usaStore = createUsaStore({ dir: DATA_DIR });
 // Payment provider: USA_PAYMENT_PROVIDER=demo|stripe|circle (default: circle
 // when CIRCLE_API_KEY is set, else stripe when STRIPE_SECRET_KEY is set, else
-// demo). A real provider starts wallets at 0; demo keeps the trial credit and
-// takes no money.
+// demo). Every wallet starts at 0: a mailbox needs a confirmed top-up in every
+// provider mode. Demo mode top-ups are explicitly labelled and take no money.
 const paymentProvider = createPaymentProvider();
 const mailboxStore = createMailboxStore({
   dir: DATA_DIR,
-  trialMicros: paymentProvider.real ? 0 : usaContract.mailbox.trialMicros,
+  trialMicros: 0,
   funding: paymentProvider.info(),
 });
 

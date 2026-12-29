@@ -933,6 +933,30 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
         </label>
         <button class="usa-btn usa-btn--primary" type="button" data-usa-mailbox-create data-mailbox-board="${esc(targetBoardId)}">Create &amp; pay ${esc(price)}</button>
         ${walletLine}
+        <div class="usa-mailbox-keys" data-usa-mailbox-keys>
+          <h4>Your mailbox keys</h4>
+          <p class="usa-mailbox-hint" data-usa-mailbox-keys-status>Your browser keeps your mailbox private key. Download the key file and keep it safe; the relay never sees the private key.</p>
+          <p class="usa-mailbox-key">Public key <code data-usa-mailbox-pubkey>created on your first mailbox</code></p>
+          <div class="usa-mailbox-actions">
+            <button class="usa-btn" type="button" data-usa-mailbox-export>Download keys</button>
+            <button class="usa-btn" type="button" data-usa-mailbox-import>Upload key file</button>
+          </div>
+          <input type="file" accept="application/json,.json" data-usa-mailbox-keyfile hidden>
+          <label class="usa-field" for="usa-mailbox-pubkey-input"><span>Or use your own public key</span>
+            <input id="usa-mailbox-pubkey-input" data-usa-mailbox-pubkey-input type="text" placeholder="Paste your 65-byte base64 mailbox public key" autocomplete="off">
+          </label>
+          <button class="usa-btn" type="button" data-usa-mailbox-use-pubkey>Use public key</button>
+        </div>
+        <details class="usa-mailbox-howto">
+          <summary>How to create and pay for a mailbox</summary>
+          <ol>
+            <li>Allow location so the map finds your tile.</li>
+            <li>Your browser creates your mailbox key pair. Press Download keys and keep the file private, or upload a saved key file, or paste a public key you already own.</li>
+            <li>Add funds to your wallet. In demo mode the Add button credits play money and says “Demo mode — no real charge”. With Circle set, the Add button opens a Circle USDC checkout page; pay the exact USDC amount on BASE and wait for confirmation.</li>
+            <li>Type a mailbox name (unique on this tile) and press Create &amp; pay. ${esc(price)} goes from your wallet for ${mailboxCfg.periodDays} days.</li>
+            <li>To renew, open your mailbox and press Renew — ${esc(price)}. Messages open only with the key that matches the mailbox public key; the relay never sees plaintext.</li>
+          </ol>
+        </details>
         <p class="usa-mailbox-hint">A mailbox costs ${esc(priceText)} from your wallet and must be renewed to stay active. Add funds to your wallet with the buttons above. Anyone within ${usaContract.board.radiusMeters} m of this tile can leave an encrypted text, image, or video for its owner.</p>
       </div>
       <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>

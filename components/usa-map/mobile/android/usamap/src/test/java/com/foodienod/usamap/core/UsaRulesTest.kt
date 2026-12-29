@@ -412,7 +412,7 @@ class UsaRulesTest {
         assertEquals(1000L, c.mailbox.priceMicros)
         assertEquals("USD", c.mailbox.currency)
         assertEquals(30, c.mailbox.periodDays)
-        assertEquals(50000L, c.mailbox.trialMicros)
+        assertEquals(0L, c.mailbox.trialMicros)
         assertEquals("ECDH-P256", c.mailbox.keyAlg)
         assertEquals("HKDF-SHA256", c.mailbox.kdf)
         assertEquals("AES-256-GCM", c.mailbox.cipher)

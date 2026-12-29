@@ -92,7 +92,7 @@
     "priceMicros": 1000,
     "currency": "USD",
     "periodDays": 30,
-    "trialMicros": 50000,
+    "trialMicros": 0,
     "maxMailboxesPerBoard": 12,
     "maxMessagesPerMailbox": 100,
     "maxNameLength": 40,

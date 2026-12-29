@@ -713,6 +713,15 @@ export function validMailboxName(name: unknown, cfg: UsaContract = contract): st
   return clean;
 }
 
+/** True when the board already has a mailbox with the same name (case-insensitive). */
+export function mailboxNameTaken(mailboxes: Array<{ name: string }>, name: string): boolean {
+  const normalize = (value: unknown) =>
+    String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  const clean = normalize(name);
+  if (!clean) return false;
+  return (Array.isArray(mailboxes) ? mailboxes : []).some((mailbox) => normalize(mailbox?.name) === clean);
+}
+
 export function isValidMailboxId(id: unknown): boolean {
   return typeof id === "string" && /^mb-[a-z0-9]{8,32}$/.test(id);
 }

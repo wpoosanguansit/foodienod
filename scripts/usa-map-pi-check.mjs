@@ -78,7 +78,7 @@ if (contract) {
   check(contract.zk?.kdf === "PBKDF2-SHA256" && contract.zk?.iterations === 210000 && contract.zk?.cipher === "AES-256-GCM", "contract ZK is PBKDF2-SHA256 x210000 + AES-256-GCM");
   check(contract.freenet?.relayPath === "/api/usa/freenet", "contract relay path is /api/usa/freenet");
   check(contract.mailbox?.priceMicros === 1000 && contract.mailbox?.currency === "USD" && contract.mailbox?.periodDays === 30, "contract mailbox costs 1000 micros per 30 days");
-  check(contract.mailbox?.trialMicros === 50000, "contract mailbox demo wallet starts at 50000 micros");
+  check(contract.mailbox?.trialMicros === 0, "contract mailbox wallet starts with no free credit");
   check(contract.mailbox?.maxMailboxesPerBoard === 12 && contract.mailbox?.maxMessagesPerMailbox === 100 && contract.mailbox?.maxNameLength === 40 && contract.mailbox?.maxTextLength === 280, "contract mailbox caps are 12 per board, 100 messages, 40-char name, 280-char text");
   check(contract.mailbox?.keyAlg === "ECDH-P256" && contract.mailbox?.kdf === "HKDF-SHA256" && contract.mailbox?.cipher === "AES-256-GCM" && contract.mailbox?.hkdfInfo === "foodienod-mailbox-v1" && contract.mailbox?.envelopeVersion === 1, "contract mailbox encryption is ECDH-P256 + HKDF-SHA256 + AES-256-GCM v1");
 }

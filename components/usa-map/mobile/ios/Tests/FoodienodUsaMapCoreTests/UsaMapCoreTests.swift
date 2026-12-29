@@ -426,7 +426,7 @@ final class UsaMapCoreTests: XCTestCase {
         XCTAssertEqual(config.mailbox.priceMicros, 1000)
         XCTAssertEqual(config.mailbox.currency, "USD")
         XCTAssertEqual(config.mailbox.periodDays, 30)
-        XCTAssertEqual(config.mailbox.trialMicros, 50000)
+        XCTAssertEqual(config.mailbox.trialMicros, 0)
         XCTAssertEqual(config.mailbox.keyAlg, "ECDH-P256")
         XCTAssertEqual(config.mailbox.kdf, "HKDF-SHA256")
         XCTAssertEqual(config.mailbox.cipher, "AES-256-GCM")

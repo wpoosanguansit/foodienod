@@ -1,7 +1,8 @@
 // Relay store for personal mailboxes on USA map boards. A mailbox belongs to
 // one board (map tile) and one owner public key. Creation and renewal cost a
-// micro-payment from a wallet; the wallet is credited only by a payment
-// provider top-up (server/payments) or, in demo mode, a trial credit.
+// micro-payment from a wallet; every wallet starts at 0 and is credited only by
+// a payment provider top-up (server/payments). Mailbox names are unique on a
+// board (case-insensitive).
 // Messages are encrypted envelopes sent by people within 150 m of the board
 // center. The relay never sees plaintext.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -16,6 +17,7 @@ import {
   mailboxActive,
   renewedExpiry,
   validMailboxName,
+  mailboxNameTaken,
   formatMicros,
 } from "../components/usa-map/web/rules.ts";
 
@@ -187,6 +189,9 @@ export function createMailboxStore({
       if (!cleanName) return error(`Use a mailbox name of 1 to ${cfg.maxNameLength} characters.`);
       if (!isValidOwnerKey(ownerKey)) return error("The mailbox key is not valid.");
       if (typeof renewToken !== "string" || renewToken.length < 16) return error("The renewal secret is too short.");
+      if (data.mailboxes.some((mailbox) => mailbox.boardId === boardId && mailboxNameTaken([mailbox], cleanName))) {
+        return error(`This tile already has a mailbox named “${cleanName}”. Choose another name.`);
+      }
       if (data.mailboxes.filter((mailbox) => mailbox.boardId === boardId).length >= cfg.maxMailboxesPerBoard) {
         return error(`This tile can hold ${cfg.maxMailboxesPerBoard} mailboxes.`);
       }

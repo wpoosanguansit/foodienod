@@ -15,7 +15,7 @@ import {
   prepareMailboxKey,
   sealMailboxPayload,
 } from "../../components/usa-map/web/mailbox.ts";
-import { formatMicros, validateMailboxText, validatePost } from "../../components/usa-map/web/rules.ts";
+import { formatMicros, isValidOwnerKey, validateMailboxText, validatePost } from "../../components/usa-map/web/rules.ts";
 import { Effect } from "effect";
 
 window.htmx = htmx;
@@ -550,22 +550,116 @@ const MAILBOX_WALLET_KEY = "foodienod:usa-mailbox-wallet:v1";
 function readMailboxIdentity() {
   try {
     const id = JSON.parse(localStorage.getItem(MAILBOX_IDENTITY_KEY) || "null");
-    return id && id.privateJwk && id.publicKey && id.renewToken ? id : null;
+    return id && typeof id.publicKey === "string" && typeof id.renewToken === "string" ? id : null;
   } catch {
     return null;
   }
+}
+
+function storeMailboxIdentity(identity) {
+  try {
+    localStorage.setItem(MAILBOX_IDENTITY_KEY, JSON.stringify(identity));
+  } catch {
+    // Private mode: the key lives for this page only.
+  }
+}
+
+function newRenewToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 async function ensureMailboxIdentity() {
   const existing = readMailboxIdentity();
   if (existing) return existing;
   const identity = await createMailboxIdentity();
-  try {
-    localStorage.setItem(MAILBOX_IDENTITY_KEY, JSON.stringify(identity));
-  } catch {
-    // Private mode: the key lives for this page only.
-  }
+  storeMailboxIdentity(identity);
+  showMailboxIdentity();
   return identity;
+}
+
+/** Show which public key this device uses for mailboxes. */
+function showMailboxIdentity() {
+  const code = document.querySelector("[data-usa-mailbox-pubkey]");
+  const status = document.querySelector("[data-usa-mailbox-keys-status]");
+  if (!code) return;
+  const identity = readMailboxIdentity();
+  if (!identity) {
+    code.textContent = "created on your first mailbox, or download / import one below";
+    if (status) status.textContent = "Your browser keeps your mailbox private key. Download the key file and keep it safe; the relay never sees the private key.";
+    return;
+  }
+  code.textContent = identity.publicKey;
+  if (status) {
+    status.textContent = identity.privateJwk
+      ? "Keys are on this device. Download the key file to keep a copy. The relay never sees your private key."
+      : "This device uses your imported public key. Messages open only where you keep the matching private key.";
+  }
+}
+
+/** Download the key file (public key, private key, renewal secret) to keep. */
+async function downloadMailboxKeys() {
+  try {
+    const identity = await ensureMailboxIdentity();
+    const payload = {
+      version: 1,
+      kind: "foodienod-mailbox-key",
+      publicKey: identity.publicKey,
+      privateJwk: identity.privateJwk ?? null,
+      renewToken: identity.renewToken,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "foodienod-mailbox-key.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showMailboxIdentity();
+    setMailboxStatus("Key file downloaded. Keep it private: it opens your mailbox messages and renews your mailbox.");
+  } catch {
+    setMailboxStatus("Could not download the key file.");
+  }
+}
+
+/** Load a saved key file (public key + private key) or another public key. */
+async function importMailboxKeysFile(file) {
+  let data = null;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    data = null;
+  }
+  if (!data || !isValidOwnerKey(data.publicKey)) {
+    setMailboxStatus("That key file is not valid. Use the foodienod-mailbox-key.json file saved from this app.");
+    return;
+  }
+  const identity = {
+    publicKey: data.publicKey,
+    ...(data.privateJwk && typeof data.privateJwk === "object" ? { privateJwk: data.privateJwk } : {}),
+    renewToken: typeof data.renewToken === "string" && data.renewToken.length >= 16 ? data.renewToken : newRenewToken(),
+  };
+  storeMailboxIdentity(identity);
+  showMailboxIdentity();
+  setMailboxStatus("Mailbox key loaded on this device.");
+}
+
+/** Use a public key you already own; this browser then has no private key. */
+function usePastedMailboxKey() {
+  const input = document.querySelector("[data-usa-mailbox-pubkey-input]");
+  const publicKey = (input?.value || "").trim();
+  if (!isValidOwnerKey(publicKey)) {
+    setMailboxStatus("Paste a valid mailbox public key (65-byte base64 key).");
+    return;
+  }
+  storeMailboxIdentity({ publicKey, renewToken: newRenewToken(), imported: true });
+  showMailboxIdentity();
+  setMailboxStatus("Using your public key. Messages open only where you keep the matching private key.");
 }
 
 async function loadMailboxWallet() {
@@ -711,6 +805,7 @@ async function renderMailboxMessage(msg, identity) {
 /** Mark the user's own mailboxes and open their encrypted messages. */
 async function syncUsaMailboxes() {
   if (!document.getElementById("usa-controls")) return;
+  showMailboxIdentity();
   const identity = readMailboxIdentity();
   if (identity) {
     for (const el of document.querySelectorAll("[data-owner-key]")) {
@@ -722,7 +817,13 @@ async function syncUsaMailboxes() {
       }
     }
     for (const msg of document.querySelectorAll("[data-mailbox-msg]")) {
-      if (msg.dataset.ownerKey === identity.publicKey) await renderMailboxMessage(msg, identity);
+      if (msg.dataset.ownerKey !== identity.publicKey) continue;
+      if (!identity.privateJwk) {
+        const output = msg.querySelector("[data-mailbox-output]");
+        if (output) output.textContent = "This device uses an imported public key. Open this message on the device that keeps the private key.";
+        continue;
+      }
+      await renderMailboxMessage(msg, identity);
     }
   }
   if (document.querySelector("[data-usa-wallet]")) {
@@ -880,6 +981,21 @@ document.addEventListener("click", (event) => {
   const mailboxTopUpBtn = target.closest("[data-usa-topup]");
   if (mailboxTopUpBtn) {
     topUpUsaWallet(mailboxTopUpBtn);
+    return;
+  }
+  const mailboxExportBtn = target.closest("[data-usa-mailbox-export]");
+  if (mailboxExportBtn) {
+    downloadMailboxKeys();
+    return;
+  }
+  const mailboxImportBtn = target.closest("[data-usa-mailbox-import]");
+  if (mailboxImportBtn) {
+    document.querySelector("[data-usa-mailbox-keyfile]")?.click();
+    return;
+  }
+  const mailboxUseKeyBtn = target.closest("[data-usa-mailbox-use-pubkey]");
+  if (mailboxUseKeyBtn) {
+    usePastedMailboxKey();
     return;
   }
   const locateBtn = target.closest("[data-usa-locate]");
@@ -1554,6 +1670,14 @@ document.addEventListener("htmx:afterSwap", (event) => {
 document.addEventListener("htmx:afterSettle", (event) => {
   const target = event.detail.target;
   if (target && target.id === "map-controls") syncLiveMapControls();
+});
+
+document.addEventListener("change", (event) => {
+  const input = event.target?.closest?.("[data-usa-mailbox-keyfile]");
+  if (!input) return;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (file) importMailboxKeysFile(file);
 });
 
 // ---------------------------------------------------------------------------

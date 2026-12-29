@@ -563,7 +563,7 @@ test("personal mailbox rules price periods and validate fields", () => {
   assert.equal(contract.mailbox.priceMicros, 1000);
   assert.equal(contract.mailbox.currency, "USD");
   assert.equal(contract.mailbox.periodDays, 30);
-  assert.equal(contract.mailbox.trialMicros, 50000);
+  assert.equal(contract.mailbox.trialMicros, 0);
   assert.equal(contract.mailbox.keyAlg, "ECDH-P256");
   assert.equal(contract.mailbox.kdf, "HKDF-SHA256");
   assert.equal(contract.mailbox.cipher, "AES-256-GCM");
@@ -593,9 +593,21 @@ test("personal mailboxes charge micro-payments and require a paid renewal", asyn
     const identity = await createMailboxIdentity();
     const wallet = store.getOrCreateWallet();
     assert.equal(wallet.ok, true);
-    assert.equal(wallet.wallet.balanceMicros, contract.mailbox.trialMicros);
+    assert.equal(wallet.wallet.balanceMicros, 0);
     assert.equal(store.getOrCreateWallet(wallet.wallet.walletId).wallet.walletId, wallet.wallet.walletId);
     const boardId = boardIdFor(SF.lng, SF.lat);
+    const unfunded = store.create({
+      boardId,
+      name: "Sam’s tips",
+      ownerKey: identity.publicKey,
+      renewToken: identity.renewToken,
+      walletId: wallet.wallet.walletId,
+    });
+    assert.equal(unfunded.ok, false);
+    assert.match(unfunded.error, /Not enough wallet balance/);
+    const topUp = 5_000_000;
+    assert.equal(store.recordPayment({ paymentId: "cs_mailbox_1", walletId: wallet.wallet.walletId, amountMicros: topUp, provider: "stripe" }).ok, true);
+    assert.equal(store.creditPayment("cs_mailbox_1").ok, true);
     const made = store.create({
       boardId,
       name: "Sam’s tips",
@@ -606,7 +618,18 @@ test("personal mailboxes charge micro-payments and require a paid renewal", asyn
     assert.equal(made.ok, true);
     assert.equal(made.mailbox.active, true);
     assert.equal(made.mailbox.expiresAt, now + 30 * 86400000);
-    assert.equal(made.wallet.balanceMicros, contract.mailbox.trialMicros - contract.mailbox.priceMicros);
+    assert.equal(made.wallet.balanceMicros, topUp - contract.mailbox.priceMicros);
+    const beforeDup = store.getOrCreateWallet(wallet.wallet.walletId).wallet.balanceMicros;
+    const dup = store.create({
+      boardId,
+      name: "  SAM’S   TIPS ",
+      ownerKey: identity.publicKey,
+      renewToken: identity.renewToken,
+      walletId: wallet.wallet.walletId,
+    });
+    assert.equal(dup.ok, false);
+    assert.match(dup.error, /already has a mailbox named/);
+    assert.equal(store.getOrCreateWallet(wallet.wallet.walletId).wallet.balanceMicros, beforeDup);
     assert.equal(store.listBoard(boardId).length, 1);
     assert.equal(store.listBoard(boardId)[0].name, "Sam’s tips");
     assert.equal(
@@ -637,7 +660,7 @@ test("personal mailboxes charge micro-payments and require a paid renewal", asyn
     const renewed = store.renew({ mailboxId: made.mailbox.id, renewToken: identity.renewToken, walletId: wallet.wallet.walletId });
     assert.equal(renewed.ok, true);
     assert.equal(renewed.mailbox.expiresAt, now + 60 * 86400000);
-    assert.equal(renewed.wallet.balanceMicros, contract.mailbox.trialMicros - 2 * contract.mailbox.priceMicros);
+    assert.equal(renewed.wallet.balanceMicros, topUp - 2 * contract.mailbox.priceMicros);
 
     now += 61 * 86400000;
     assert.equal(mailboxActive(store.get(made.mailbox.id), now), false);
@@ -1104,9 +1127,9 @@ test("wallet top-ups credit only paid payments, once, and real mode starts at ze
     assert.equal(made.wallet.balanceMicros, 5_000_000 - contract.mailbox.priceMicros);
     assert.equal(made.wallet.funding.real, false);
 
-    // A second wallet with demo trial credit keeps the old trial path.
-    const trialStore = createMailboxStore({ dir: trialDir });
-    assert.equal(trialStore.getOrCreateWallet().wallet.balanceMicros, contract.mailbox.trialMicros);
+    // A default store also starts every wallet at zero.
+    const plainStore = createMailboxStore({ dir: trialDir });
+    assert.equal(plainStore.getOrCreateWallet().wallet.balanceMicros, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(trialDir, { recursive: true, force: true });
