@@ -28,31 +28,38 @@ the Android and iOS resource copies, the platform's required files and wiring
 tokens, the platform test names, and the Lean proof files (51 + 20 theorems,
 no `sorry`, README maps 444 total, gate scripts listed).
 
-## Results
+## Results (P-070, commit `43ea00f`)
 
 | Board | Role | Commit checked | Passed | Failed | Exit | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| pi03 | web | `236817c` | 103 | 0 | 0 | main; pulled `236817c` |
-| pi03 | proofs | `236817c` | 50 | 0 | 0 | 51 theorems in `UsaMap.lean`, 20 in `UsaSeedData.lean`, 444 mapped |
-| pi05 | android | `236817c` | 97 | 0 | 0 | first run failed: local clone was on `map/pi05-android` (clean worktree, branch kept), so `git pull --ff-only origin main` refused; fetched and detached at `origin/main`, then passed |
-| pi10 | ios | `236817c` | 83 | 0 | 0 | main; pulled `236817c` |
-| **Total** | | | **333** | **0** | | |
+| pi03 | web | `43ea00f` | 208 | 0 | 0 | main; pulled `43ea00f` over Tailscale SSH |
+| pi03 | proofs | `43ea00f` | 60 | 0 | 0 | 51 theorems in `UsaMap.lean`, 20 in `UsaSeedData.lean`, 444 mapped |
+| pi05 | android | `43ea00f` | 179 | 0 | 0 | fetched and detached at `origin/main` (clone stays on detached HEAD) |
+| pi10 | ios | `43ea00f` | 166 | 0 | 0 | main; pulled `43ea00f` |
+| **Total** | | | **613** | **0** | | |
 
-Raw logs on the Mac: `/tmp/usa-pi-pi03-web.log`, `/tmp/usa-pi-pi03-proofs.log`,
-`/tmp/usa-pi-pi05-android.log`, `/tmp/usa-pi-pi10-ios.log`.
+The P-066 baseline on `236817c` was pi03 web 103/0 and proofs 50/0, pi05
+android 97/0, pi10 ios 83/0 (total 333/0). The P-070 run added the mailbox
+contract values (price 1000 micros / 30 days, 50000 trial, caps, ECDH-P256 +
+HKDF-SHA256 + AES-256-GCM), the new web files (`web/mailbox.ts`,
+`server/usa-mailboxes.js`) and routes, the Board / Mailboxes tab and
+mailbox UI tokens on all three platforms, the mailbox tests, and the CDP
+mailbox flow tokens.
 
-## Work split
+## Work split (P-070)
 
 | Board | Packet | Output checked by the board |
 | --- | --- | --- |
-| pi03 | Shared contract and data, web rules/ZK/Freenet/server wiring, proofs file and theorem counts | 103 web checks, 50 proof checks |
-| pi05 | Android task packet: shared data copies, Gradle/Compose wiring, Kotlin rule/ZK/relay/UI tokens, test names | 97 checks |
-| pi10 | iOS task packet: SwiftPM/Bow/MapLibre wiring, Swift rule/ZK/relay/UI tokens, test names, resource copies | 83 checks |
+| pi03 | Shared contract/data parity, mailbox contract values, web rules/mailbox/ZK/relay store/server routes/render/client wiring, mailbox web tests, CDP mailbox tokens, proofs file and theorem counts | 208 web checks, 60 proof checks |
+| pi05 | Android task packet: shared data copies, Gradle/Compose wiring, Kotlin mailbox rule/ZK/relay/UI tokens, mailbox test names | 179 checks |
+| pi10 | iOS task packet: SwiftPM/Bow/MapLibre wiring, Swift mailbox rule/ZK/relay/UI tokens, mailbox test names, resource copies | 166 checks |
 
 The boards did not run Lean, Gradle, or Xcode. Those checks ran on the Mac:
-`npm run check` 59/59, `npm run proof` 444 theorems, `npm run build` exit 0,
-headless Chrome flow passed, Android 13/13 unit tests + debug APK, iOS
-Simulator 14/14 tests + generic build. See `doc/verification.md` section 45.
+`npm run check` 65/65 (22 USA web tests), `npm run proof` 444 theorems,
+`npm run build` exit 0, headless Chrome flow passed (including the mailbox
+create/pay/decrypt/renew/locked flow), Android 17/17 unit tests + debug APK
+installed on the emulator, iOS 18/18 Simulator tests + Sample installed and
+launched. See `doc/verification.md` section 49.
 
 ## Follow-up
 

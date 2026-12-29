@@ -550,4 +550,5 @@ Xcode 27.3):
   owner-only encryption. Web `npm run check` 65/65, CDP flow passed with zero
   console errors (create and pay, owner decrypt, renew, non-owner locked);
   Android 17/17 tests and sample APK; iOS 18/18 tests and Simulator launch
-  (mailbox UI not tapped); Pi check 526/0. See `doc/verification.md` section 49.
+  (mailbox UI not tapped); Pi check 526/0 locally and Pi boards 613/0 on
+  `43ea00f`. See `doc/verification.md` section 49.
