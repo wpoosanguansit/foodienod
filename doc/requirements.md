@@ -1418,3 +1418,20 @@ This file records every user prompt in order, with the requirements taken from i
   - AC252. The Save key button exists on web, Android, and iOS and uses the platform password-manager/passkey wallet APIs (web `navigator.credentials.store`, Android `CreatePasswordRequest`, iOS synchronizable Keychain). The button clicks are not claimed as browser/device-verified unless a run says so.
   - AC253. `npm run check`, the Pi check script, `npx vite build`, and the CDP check pass; the commit is pushed; the Pi boards run their role checks and the results are recorded.
 - **Result:** Done. `npm run check` 70/70, `node scripts/usa-map-pi-check.mjs --role all` 619/0, `npx vite build` exit 0, and the headless Chrome CDP flow passed with zero console errors (wallet $0 → $4.99 after create ($0.01) → $4.98 after renew ($0.01) → $9.98 after a $5.00 demo top-up; payment step and Save key button found). The password-manager buttons were not clicked in a browser, on an Android emulator, or on an iOS simulator; Android unit tests (`./gradlew :usamap:testDebugUnitTest`) and iOS package tests (18/18) pass. Pi boards on `f02d78c`: pi03 web 276/0 + proofs 60/0, pi05 android 193/0, pi10 ios 177/0 (706/0). A real paid top-up still needs a Stripe test-mode or Circle sandbox key. See `doc/verification.md` section 54.
+
+## P-076 — A wallet top-up must not add fake money when no payment provider is set
+
+- **Prompt:** "i still don't see the real payment workflow.  i can add money into the wallet which is bogus."
+- **Requirement taken from this prompt:**
+  - R105. With no payment provider key, the relay must not credit a wallet: the Mailboxes tab shows no Add buttons, and a top-up request is refused with a message that names `STRIPE_SECRET_KEY` (Stripe card), `CIRCLE_API_KEY` (USDC), and `USA_PAYMENT_PROVIDER=demo` (local play money only).
+  - R106. When `STRIPE_SECRET_KEY` is set, the Add button opens Stripe Checkout for a real card payment and the wallet is credited once, only after the relay confirms the paid session with Stripe server-side. Demo play money is available only with an explicit `USA_PAYMENT_PROVIDER=demo` and stays labelled "Demo mode — no real charge".
+- **Changes:**
+  - New `server/payments/unconfigured.js` provider with no top-up packs; `createTopUp` returns a refusal error and never credits. `server/payments/index.js` makes it the fallback when no key is set; `demo` now requires `USA_PAYMENT_PROVIDER=demo`. `server/index.js` comment is updated.
+  - `src/client/main.js` shows the "Real payment is not active" note in the top-up box when the provider is `unconfigured`; `server/render.js` payment hints no longer assume an Add button is always present and the howto explains the three modes.
+  - `scripts/usa-map-pi-check.mjs` checks the new provider and client tokens; `tests/usa-map-web.test.ts` expects the `unconfigured` default and adds a test that its top-up is refused.
+  - `.env.example`, `README.md`, `doc/mailbox-howto.md`, `doc/README.md`, and `components/usa-map/README.md` describe the real Stripe card flow and the explicit demo opt-in.
+- **Acceptance criteria:**
+  - AC254. A relay started with no payment keys reports `funding.provider = "unconfigured"`, has no top-up options, refuses `POST /api/usa/mailboxes/wallet/topup`, and keeps the wallet balance at $0.
+  - AC255. `USA_PAYMENT_PROVIDER=demo` still credits labelled play money, and with `STRIPE_SECRET_KEY` set the Add button leads to Stripe Checkout and the return flow credits only a paid session.
+  - AC256. `npm run check`, the Pi check script, `npx vite build`, the demo-mode CDP check, and the Pi board role checks pass; the commit is pushed; results are recorded.
+- **Result:** Done for the no-fake-money refusal. `npm run check` 71/71, `node scripts/usa-map-pi-check.mjs --role all` 629/0, `npx vite build` exit 0. A relay with no keys refused the top-up and kept the balance at $0; the demo-mode CDP flow passed with zero console errors. A real Stripe card top-up was not run because no Stripe test or live key is available here. See `doc/verification.md` section 55.

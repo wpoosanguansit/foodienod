@@ -642,3 +642,9 @@ Xcode 27.3):
   (synchronizable iCloud Keychain). The CDP flow passed with zero console
   errors (create and renew each charge $0.01); the password-manager clicks
   and native builds were not run here. See `doc/verification.md` section 54.
+- P-076 (2026-12-29): with no payment keys the relay now uses an
+  `unconfigured` provider that shows no Add buttons and refuses wallet
+  top-ups; it never adds play money without payment. Demo play money needs an
+  explicit `USA_PAYMENT_PROVIDER=demo`. Real card payment uses Stripe Checkout
+  once `STRIPE_SECRET_KEY` is in `.env`; Circle USDC uses `CIRCLE_API_KEY`.
+  See `doc/verification.md` section 55.

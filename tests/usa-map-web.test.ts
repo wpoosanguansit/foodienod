@@ -804,26 +804,41 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 test("payment provider registry switches providers with one env value", () => {
-  assert.deepEqual(PAYMENT_PROVIDERS, ["demo", "stripe", "circle"]);
-  assert.equal(resolvePaymentProviderName("", {}), "demo");
+  assert.deepEqual(PAYMENT_PROVIDERS, ["demo", "stripe", "circle", "unconfigured"]);
+  assert.equal(resolvePaymentProviderName("", {}), "unconfigured");
+  assert.equal(resolvePaymentProviderName("", { USA_PAYMENT_PROVIDER: "demo" }), "demo");
   assert.equal(resolvePaymentProviderName("", { STRIPE_SECRET_KEY: "sk_test_x" }), "stripe");
   assert.equal(resolvePaymentProviderName("", { CIRCLE_API_KEY: "TEST_API_KEY:x" }), "circle");
   assert.equal(resolvePaymentProviderName("", { CIRCLE_API_KEY: "TEST_API_KEY:x", STRIPE_SECRET_KEY: "sk_test_x" }), "circle");
   assert.equal(resolvePaymentProviderName("stripe", { CIRCLE_API_KEY: "TEST_API_KEY:x" }), "stripe");
   assert.equal(resolvePaymentProviderName("demo", { STRIPE_SECRET_KEY: "sk_test_x" }), "demo");
   assert.equal(resolvePaymentProviderName("STRIPE", {}), "stripe");
-  assert.equal(createPaymentProvider({ env: {} }).id, "demo");
+  assert.equal(createPaymentProvider({ env: {} }).id, "unconfigured");
   assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x" } }).id, "stripe");
   assert.equal(createPaymentProvider({ env: { CIRCLE_API_KEY: "TEST_API_KEY:x" } }).id, "circle");
   assert.equal(createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "demo", STRIPE_SECRET_KEY: "sk_test_x" } }).real, false);
   assert.throws(() => createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "paypal" } }), /Unknown payment provider/);
-  const demo = createPaymentProvider({ env: { USA_TOPUP_PACKS_USD: "0.2,5,10,5" } });
+  const demo = createPaymentProvider({ env: { USA_PAYMENT_PROVIDER: "demo", USA_TOPUP_PACKS_USD: "0.2,5,10,5" } });
   assert.equal(demo.real, false);
   assert.equal(demo.info().provider, "demo");
   assert.deepEqual(demo.topUpOptions, [
     { amountMicros: 5_000_000, label: "$5.00" },
     { amountMicros: 10_000_000, label: "$10.00" },
   ]);
+});
+
+test("unconfigured provider refuses top-ups and never credits a wallet", async () => {
+  const provider = createPaymentProvider({ env: {} });
+  assert.equal(provider.id, "unconfigured");
+  assert.equal(provider.real, false);
+  assert.deepEqual(provider.topUpOptions, []);
+  assert.equal(provider.info().provider, "unconfigured");
+  const refused = await provider.createTopUp({ walletId: "w-1", amountMicros: 5_000_000, returnUrl: "http://127.0.0.1:4173/" });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /STRIPE_SECRET_KEY/);
+  assert.match(refused.error, /CIRCLE_API_KEY/);
+  assert.match(refused.error, /USA_PAYMENT_PROVIDER=demo/);
+  assert.equal(provider.verifyWebhook("{}", {}).ok, false);
 });
 
 test("demo provider credits at once and takes no money", async () => {

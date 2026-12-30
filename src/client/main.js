@@ -734,8 +734,17 @@ function showMailboxWallet(wallet) {
 function renderMailboxTopUp(wallet) {
   const box = document.querySelector("[data-usa-topup]");
   if (!box) return;
-  const options = Array.isArray(wallet.funding?.topUpOptions) ? wallet.funding.topUpOptions : [];
+  const funding = wallet.funding || {};
   box.replaceChildren();
+  if (funding.provider === "unconfigured") {
+    const note = document.createElement("p");
+    note.className = "usa-mailbox-hint";
+    note.dataset.usaTopupNote = "";
+    note.textContent = "Real payment is not active. Set STRIPE_SECRET_KEY (Stripe card) or CIRCLE_API_KEY (USDC) in .env and restart the relay. For local play money only, set USA_PAYMENT_PROVIDER=demo.";
+    box.append(note);
+    return;
+  }
+  const options = Array.isArray(funding.topUpOptions) ? funding.topUpOptions : [];
   for (const option of options) {
     const button = document.createElement("button");
     button.type = "button";

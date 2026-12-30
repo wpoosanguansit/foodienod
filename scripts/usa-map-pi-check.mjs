@@ -136,6 +136,7 @@ if (role === "web" || role === "all") {
     "server/payments/index.js",
     "server/payments/demo.js",
     "server/payments/stripe.js",
+    "server/payments/unconfigured.js",
     "server/payments/options.js",
     "server/index.js",
     "server/render.js",
@@ -164,7 +165,8 @@ if (role === "web" || role === "all") {
   requireTokens("components/usa-map/web/mailbox.ts", ["createMailboxIdentity", "prepareMailboxKey", "sealMailboxPayload", "openMailboxEnvelope", "encryptMailboxMedia", "encryptBytes", "decryptBytes", "ECDH", "HKDF"]);
   requireTokens("components/usa-map/web/rules.ts", ["mailboxPriceText", "mailboxActive", "validMailboxName", "cleanMailboxEnvelope", "validateMailboxText", "isValidOwnerKey"]);
   requireTokens("server/usa-mailboxes.js", ["createMailboxStore", "getOrCreateWallet", "listBoard", "addMessage", "renew", "priceMicros", "hashToken", "renewHash", "recordPayment", "creditPayment", "pendingPayments"]);
-  requireTokens("server/payments/index.js", ["PAYMENT_PROVIDERS", "createPaymentProvider", "resolvePaymentProviderName", "USA_PAYMENT_PROVIDER", "demo", "stripe", "circle"]);
+  requireTokens("server/payments/index.js", ["PAYMENT_PROVIDERS", "createPaymentProvider", "resolvePaymentProviderName", "USA_PAYMENT_PROVIDER", "demo", "stripe", "circle", "unconfigured"]);
+  requireTokens("server/payments/unconfigured.js", ["createUnconfiguredPaymentProvider", "STRIPE_SECRET_KEY", "CIRCLE_API_KEY", "USA_PAYMENT_PROVIDER=demo", "topUpOptions: []"]);
   requireTokens("server/payments/stripe.js", ["createStripePaymentProvider", "checkout/sessions", "createHmac", "timingSafeEqual", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "verifyWebhook", "fetchPayment"]);
   requireTokens("server/payments/circle.js", ["createCirclePaymentProvider", "CIRCLE_API_KEY", "paymentIntents", "transient", "verifyWebhook", "fetchPayment", "x-circle-signature", "ECDSA_SHA_256", "Circle USDC"]);
   requireTokens("server/payments/demo.js", ["createDemoPaymentProvider", "no real charge", "immediate"]);
@@ -172,7 +174,7 @@ if (role === "web" || role === "all") {
   requireTokens("server/index.js", ["/api/usa/mailboxes/wallet", "/api/usa/mailboxes/wallet/topup", "/api/usa/mailboxes/wallet/sync", "/api/usa/payments/webhook", "/api/usa/payments/", "/pay/circle/", "circleCheckoutHtml", "loadEnvFile", "/api/usa/mailboxes/create", "/api/usa/mailboxes/renew", "/messages", "canPostToBoard", "parseBoardId", "createMailboxStore", "createPaymentProvider", "syncWalletPayments", "action === \"mailbox-open\""]);
   requireTokens("server/render.js", ["usa-panel-tabs", "data-usa-panel-tab", "usa-mailbox-form", "data-usa-mailbox-open", "data-usa-mailbox-create", "data-usa-mailbox-renew", "data-mailbox-output", "data-usa-topup", "data-usa-mailbox-pay", "data-usa-mailbox-save-passwords", "circleCheckoutHtml", "data-circle-checkout", "pay-status"]);
   check(!read("server/render.js").includes("data-usa-view-board"), "the Sample boards chip section is removed from web render");
-  requireTokens("src/client/main.js", ["syncUsaMailboxes", "createUsaMailbox", "renewUsaMailbox", "submitUsaMailboxMessage", "sealMailboxPayload", "openMailboxEnvelope", "decryptBytes", "MAILBOX_IDENTITY_KEY", "topUpUsaWallet", "renderMailboxTopUp", "saveMailboxKeyToPasswords", "mailboxKeyPayload", "funding.real", "USA_PAID_ID", "paymentId"]);
+  requireTokens("src/client/main.js", ["syncUsaMailboxes", "createUsaMailbox", "renewUsaMailbox", "submitUsaMailboxMessage", "sealMailboxPayload", "openMailboxEnvelope", "decryptBytes", "MAILBOX_IDENTITY_KEY", "topUpUsaWallet", "renderMailboxTopUp", "saveMailboxKeyToPasswords", "mailboxKeyPayload", "funding.real", "USA_PAID_ID", "paymentId", "usaTopupNote", "funding.provider === \"unconfigured\""]);
   requireTokens("scripts/usa-map-cdp-check.mjs", ["personal mailbox tab", "Encrypted for the owner", "data-usa-mailbox-open", "provider top-up button", "top-up adds $5.00", "sample-board chip section is removed"]);
   requireTokens("components/usa-map/web/freenet.ts", ["createRelayTransport", "freenetBoardAddress", "publishPost", "fetchBoard"]);
   requireTokens("components/usa-map/web/rules.ts", ["sampleBoards", "sampleBoardById", "sampleBoardPosts", "nearestSampleBoard", "recentMessageBadge", "BOARD_PIN_CLUSTER_RADIUS"]);

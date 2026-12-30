@@ -1212,3 +1212,12 @@ Section 28 is reserved for the live car map (P-051) merge record.
 - **Pi boards (commit `f02d78c`, Tailscale SSH as `infra@<board>`):** pi03 web 276/0 and proofs 60/0; pi05 android 193/0 (fetched and detached at `origin/main`); pi10 ios 177/0; total 706 passed, 0 failed. `doc/usa-map-pi-boards.md` records the split and results.
 - **Not checked:** clicking Save key to Passwords in a real browser (the button is rendered and wired; the Credential Management API prompt and the key-file fallback path were not observed); the Android `CreatePasswordRequest` dialog on an emulator (the module compiles and unit tests pass); the iOS Keychain save on a simulator (the package compiles and tests pass); a real paid top-up (still no Stripe test-mode or Circle sandbox key).
 - **Record audit:** P 1–75 (75), R 1–104 (104), T 1–62 (62), D 1–85 (85), A 1–90 (90), CSV 113 rows (Done 90, Backlog 21, Blocked 2), plan steps 1–116, verification sections 1–54.
+
+## 55. No fake wallet top-ups without a payment provider key (P-076)
+
+- **Date:** 2026-12-29 (macOS, Node 26.15.1).
+- **Checks:** `npm run check` 71/71 pass (includes the new unconfigured-provider test); `node scripts/usa-map-pi-check.mjs --role all` 629 passed, 0 failed; `npx vite build` exit 0.
+- **Relay with no keys (port 4190, temp data folder, no `.env`):** the wallet reported `funding.provider = "unconfigured"`, `topUpOptions: []`, and `balanceMicros: 0`; `POST /api/usa/mailboxes/wallet/topup` returned `ok: false` with the refusal naming `STRIPE_SECRET_KEY`, `CIRCLE_API_KEY`, and `USA_PAYMENT_PROVIDER=demo`; the wallet balance stayed $0.
+- **Demo CDP flow (port 4173, `USA_PAYMENT_PROVIDER=demo`, temp data folder):** `node scripts/usa-map-cdp-check.mjs http://127.0.0.1:4173` passed with zero console errors. It saw the Add $5.00 button, the "Demo mode — no real charge" label, and the create/pay/encrypt/renew flow at $0.01.
+- **Not checked:** a real Stripe card top-up (no Stripe test or live key is available here); the "Real payment is not active" note was only checked through the relay API response and unit tests, not viewed in a browser; the Stripe return path stays covered by the unit test with a mocked Stripe API.
+- **Record audit:** P 1–76 (76), R 1–106 (106), T 1–63 (63), D 1–86 (86), A 1–91 (91), CSV 114 rows (Done 91, Backlog 21, Blocked 2), plan steps 1–117, verification sections 1–55.

@@ -888,7 +888,7 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
       <div class="usa-mailbox-pay" data-usa-mailbox-pay>
         <h4>Pay to renew · ${esc(priceText)}</h4>
         ${walletLine}
-        <p class="usa-mailbox-hint">Step 1: press an Add button to put money in your wallet. Step 2: press Renew — ${esc(price)} to take ${esc(price)} from your wallet.</p>
+        <p class="usa-mailbox-hint">Step 1: add money to your wallet. Step 2: press Renew — ${esc(price)} to take ${esc(price)} from your wallet.</p>
       </div>
       <button class="usa-btn usa-mailbox-renew" type="button" data-usa-mailbox-renew="${esc(opened.id)}" hidden>Renew — ${esc(price)}</button>
       <p class="usa-post-status" id="usa-mailbox-status" role="status"></p>
@@ -939,7 +939,7 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
         <div class="usa-mailbox-pay" data-usa-mailbox-pay>
           <h4>Pay for your mailbox · ${esc(priceText)}</h4>
           ${walletLine}
-          <p class="usa-mailbox-hint">Step 1: press an Add button to put money in your wallet. Step 2: press Create &amp; pay ${esc(price)} to take ${esc(price)} from your wallet.</p>
+          <p class="usa-mailbox-hint">Step 1: add money to your wallet. Step 2: press Create &amp; pay ${esc(price)} to take ${esc(price)} from your wallet.</p>
         </div>
         <button class="usa-btn usa-btn--primary" type="button" data-usa-mailbox-create data-mailbox-board="${esc(targetBoardId)}">Create &amp; pay ${esc(price)}</button>
         <div class="usa-mailbox-keys" data-usa-mailbox-keys>
@@ -962,7 +962,7 @@ function usaMailboxesHtml(u, { targetBoardId, targetCenter, inRange, hasLocation
           <ol>
             <li>Allow location so the map finds your tile.</li>
             <li>Your browser creates your mailbox key pair. Press Save key to Apple Passwords / Google Password Manager, or Download keys and keep the file private, or upload a saved key file, or paste a public key you already own.</li>
-            <li>Pay: press an Add button to put money in your wallet. In demo mode the Add button credits play money and says “Demo mode — no real charge”. With Circle set, the Add button opens a Circle USDC checkout page; pay the exact USDC amount on BASE and wait for confirmation.</li>
+            <li>Pay: add money to your wallet with an Add button. With Stripe keys set, the Add button opens Stripe Checkout for a card payment. With Circle keys set, it opens a Circle USDC checkout page; pay the exact USDC amount on BASE and wait for confirmation. With no payment keys, no Add button appears and the relay refuses top-ups; local play money needs USA_PAYMENT_PROVIDER=demo and says “Demo mode — no real charge”.</li>
             <li>Type a mailbox name (unique on this tile) and press Create &amp; pay. ${esc(price)} goes from your wallet for ${mailboxCfg.periodDays} days.</li>
             <li>To renew, open your mailbox and press Renew — ${esc(price)}. Messages open only with the key that matches the mailbox public key; the relay never sees plaintext.</li>
           </ol>
