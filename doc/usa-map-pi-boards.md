@@ -220,3 +220,22 @@ box and password-manager key saving tokens on web, Android, and iOS, and the
 updated CDP check tokens. The Mac also ran `npm run check` 70/70, the CDP flow
 on port 4173 (passed, zero console errors), Android `./gradlew
 :usamap:testDebugUnitTest` (BUILD SUCCESSFUL), and iOS package tests (18/18).
+
+## Results (P-076, commit `676f6f2`)
+
+After the push of `676f6f2`, the boards pulled the commit and ran their role
+checks:
+
+| Board | Role | Commit | Passed | Failed | Notes |
+| --- | --- | --- | --- | --- | --- |
+| pi03 | web, proofs | `676f6f2` | 286 + 60 | 0 | main; pulled `676f6f2` |
+| pi05 | android | `676f6f2` | 193 | 0 | fetched and detached at `origin/main` |
+| pi10 | ios | `676f6f2` | 177 | 0 | main; pulled `676f6f2` |
+| **Total** | | | **716** | **0** | |
+
+The P-076 run checked the new `unconfigured` payment provider file and token,
+the client note for a relay with no payment key, and the updated test and
+static check tokens on web, Android, and iOS. The Mac also ran `npm run check`
+71/71, `npx vite build` exit 0, a no-key relay check (top-up refused, wallet
+$0), and the demo-mode CDP flow on port 4173 (passed, zero console errors). A
+real Stripe card top-up was not run because no Stripe key is available here.
